@@ -1,5 +1,6 @@
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 
+import { DEMO_MODE } from "@/constants/app-mode";
 import { getStudyStorageItem, setStudyStorageItem } from "@/lib/study-storage";
 import { syncScheduledStudyNotifications } from "@/lib/local-notifications";
 import { trpc } from "@/lib/trpc";
@@ -10,11 +11,11 @@ export type UserRole = "student" | "teacher" | "parent" | "admin";
 
 export const roleLabels: Record<UserRole, string> = { student: "الطالب", teacher: "المعلم", parent: "ولي الأمر", admin: "إدارة المدرسة" };
 export type Subject = { id: string; name: string; teacher: string; color: string; icon: string };
-export type StudyTask = { id: string; subjectId: string; title: string; type: TaskType; day: string; time: string; duration: number; priority: "عالية" | "متوسطة" | "منخفضة"; status: TaskStatus };
+export type StudyTask = { id: string; subjectId: string; title: string; type: TaskType; day: string; dueDate?: string | null; time: string; duration: number; priority: "عالية" | "متوسطة" | "منخفضة"; status: TaskStatus };
 
 const STORAGE_KEY = "talebstudy-plan-v2";
 const ROLE_KEY = "talebstudy-role-v1";
-export const subjects: Subject[] = [
+const baseSubjects: Subject[] = [
   { id: "math", name: "الرياضيات", teacher: "أ. خالد", color: "#1D5FAF", icon: "calculate" },
   { id: "science", name: "العلوم", teacher: "أ. نورة", color: "#16865A", icon: "science" },
   { id: "arabic", name: "اللغة العربية", teacher: "أ. مريم", color: "#946200", icon: "menu-book" },
@@ -27,57 +28,181 @@ const initialTasks: StudyTask[] = [
   { id: "t4", subjectId: "english", title: "حفظ كلمات الوحدة الثالثة", type: "درس", day: "اليوم", time: "7:00 م", duration: 25, priority: "منخفضة", status: "not_started" },
 ];
 
-type StudyContextValue = { tasks: StudyTask[]; subjects: Subject[]; role: UserRole; hydrated: boolean; setRole: (role: UserRole) => void; toggleTask: (id: string) => void; addTask: (input: { title: string; type: TaskType; subjectId: string }) => void; resetPlan: () => void; getSubject: (id: string) => Subject };
+/** حالة مصدر البيانات المعروض، لتظهر الواجهة حالة خطأ صريحة بدل بيانات وهمية. */
+export type StudyDataState = "demo" | "loading" | "ready" | "signed-out" | "error";
+
+type StudyContextValue = {
+  tasks: StudyTask[];
+  subjects: Subject[];
+  role: UserRole;
+  hydrated: boolean;
+  dataState: StudyDataState;
+  setRole: (role: UserRole) => void;
+  toggleTask: (id: string) => void;
+  addTask: (input: { title: string; type: TaskType; subjectId: string }) => void;
+  resetPlan: () => void;
+  getSubject: (id: string) => Subject;
+};
 const StudyContext = createContext<StudyContextValue | null>(null);
 
-function cloudTaskToStudyTask(task: { id: string; subjectId?: string | null; title: string; type: TaskType; dueAt?: Date | string | null; priority?: string | null; status?: TaskStatus | null; minutesSpent?: number | null }): StudyTask {
-  const due = task.dueAt ? new Date(task.dueAt) : null;
-  const day = due ? due.toDateString() === new Date().toDateString() ? "اليوم" : due.toLocaleDateString("ar-SA", { weekday: "long" }) : "اليوم";
-  const time = due ? due.toLocaleTimeString("ar-SA", { hour: "numeric", minute: "2-digit" }) : "بدون موعد";
-  const priority = task.priority === "عالية" || task.priority === "منخفضة" ? task.priority : "متوسطة";
-  return { id: task.id, subjectId: task.subjectId ?? "math", title: task.title, type: task.type, day, time, duration: Math.max(15, task.minutesSpent ?? 30), priority, status: task.status ?? "not_started" };
+type CloudTask = {
+  id: string;
+  subjectId?: string | null;
+  subjectName?: string | null;
+  subjectColor?: string | null;
+  title: string;
+  type: TaskType;
+  dueAt?: Date | string | null;
+  estimatedMinutes?: number | null;
+  minutesSpent?: number | null;
+  priority?: string | null;
+  status?: TaskStatus | null;
+};
+
+const startOfLocalDay = (date: Date) => new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime();
+
+const toDateKey = (date: Date) =>
+  `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+
+/** تنسيق 12 ساعة بأرقام لاتينية حتى يعمل التحليل في الإشعارات المحلية. */
+export function formatClockTime(date: Date): string {
+  const hours24 = date.getHours();
+  const minutes = String(date.getMinutes()).padStart(2, "0");
+  const period = hours24 >= 12 ? "م" : "ص";
+  const hours12 = hours24 % 12 === 0 ? 12 : hours24 % 12;
+  return `${hours12}:${minutes} ${period}`;
 }
 
+function cloudTaskToStudyTask(task: CloudTask): StudyTask {
+  const due = task.dueAt ? new Date(task.dueAt) : null;
+  const today = startOfLocalDay(new Date());
+  const diffDays = due ? Math.round((startOfLocalDay(due) - today) / 86_400_000) : 0;
+  const day = !due || diffDays === 0 ? "اليوم" : diffDays === 1 ? "غدًا" : due.toLocaleDateString("ar-SA", { weekday: "long" });
+  const priority = task.priority === "عالية" || task.priority === "منخفضة" ? task.priority : "متوسطة";
+  return {
+    id: task.id,
+    subjectId: task.subjectId ?? "general",
+    title: task.title,
+    type: task.type,
+    day,
+    dueDate: due ? toDateKey(due) : null,
+    time: due ? formatClockTime(due) : "بدون موعد",
+    duration: Math.max(5, task.estimatedMinutes ?? task.minutesSpent ?? 30),
+    priority,
+    status: task.status ?? "not_started",
+  };
+}
+
+const fallbackSubject: Subject = {
+  id: "general",
+  name: "مادة دراسية",
+  teacher: "",
+  color: "#1D5FAF",
+  icon: "menu-book",
+};
+
 export function StudyProvider({ children }: { children: ReactNode }) {
-  const [tasks, setTasks] = useState<StudyTask[]>(initialTasks);
+  const [tasks, setTasks] = useState<StudyTask[]>(DEMO_MODE ? initialTasks : []);
   const [role, setRoleState] = useState<UserRole>("student");
   const [hydrated, setHydrated] = useState(false);
   const meQuery = trpc.auth.me.useQuery(undefined, { retry: false });
-  const cloudTasks = trpc.tasks.myTasks.useQuery(undefined, { enabled: Boolean(meQuery.data), retry: false });
+  const serverRole = role === "admin" ? "school_admin" : role;
+  const cloudTasks = trpc.tasks.myTasks.useQuery(
+    { asRole: serverRole },
+    { enabled: Boolean(meQuery.data) && !DEMO_MODE, retry: false },
+  );
   const updateProgress = trpc.tasks.updateProgress.useMutation();
   const utils = trpc.useUtils();
 
+  // التخزين المحلي مخصص لوضع المعاينة فقط؛ لا نخلط خطة محلية قديمة ببيانات حساب حقيقي.
   useEffect(() => {
-    Promise.all([getStudyStorageItem(STORAGE_KEY), getStudyStorageItem(ROLE_KEY)]).then(([savedTasks, savedRole]) => {
-      if (savedTasks) { try { setTasks(JSON.parse(savedTasks) as StudyTask[]); } catch { setTasks(initialTasks); } }
-      if (savedRole && savedRole in roleLabels) setRoleState(savedRole as UserRole);
-    }).finally(() => setHydrated(true));
+    if (!DEMO_MODE) {
+      setHydrated(true);
+      return;
+    }
+    Promise.all([getStudyStorageItem(STORAGE_KEY), getStudyStorageItem(ROLE_KEY)])
+      .then(([savedTasks, savedRole]) => {
+        if (savedTasks) {
+          try {
+            setTasks(JSON.parse(savedTasks) as StudyTask[]);
+          } catch {
+            setTasks(initialTasks);
+          }
+        }
+        if (savedRole && savedRole in roleLabels) setRoleState(savedRole as UserRole);
+      })
+      .finally(() => setHydrated(true));
   }, []);
 
   useEffect(() => {
-    if (cloudTasks.isSuccess) setTasks(cloudTasks.data.map(cloudTaskToStudyTask));
-  }, [cloudTasks.data, cloudTasks.isSuccess]);
+    if (DEMO_MODE) return;
+    if (cloudTasks.isSuccess) {
+      setTasks(cloudTasks.data.map(cloudTaskToStudyTask));
+    } else if (!meQuery.data) {
+      setTasks([]);
+    }
+  }, [cloudTasks.data, cloudTasks.isSuccess, meQuery.data]);
 
   useEffect(() => {
-    if (hydrated && !cloudTasks.isSuccess) void setStudyStorageItem(STORAGE_KEY, JSON.stringify(tasks));
-    if (hydrated) void setStudyStorageItem(ROLE_KEY, role);
-  }, [cloudTasks.isSuccess, hydrated, role, tasks]);
-  useEffect(() => { if (hydrated) void syncScheduledStudyNotifications(tasks); }, [hydrated, tasks]);
+    if (!DEMO_MODE || !hydrated) return;
+    void setStudyStorageItem(STORAGE_KEY, JSON.stringify(tasks));
+    void setStudyStorageItem(ROLE_KEY, role);
+  }, [hydrated, role, tasks]);
+
+  useEffect(() => {
+    if (hydrated) void syncScheduledStudyNotifications(tasks);
+  }, [hydrated, tasks]);
+
+  const subjects = useMemo<Subject[]>(() => {
+    const map = new Map<string, Subject>(
+      DEMO_MODE ? baseSubjects.map((subject) => [subject.id, subject]) : [],
+    );
+    for (const task of cloudTasks.data ?? []) {
+      if (task.subjectId && task.subjectName && !map.has(task.subjectId)) {
+        map.set(task.subjectId, {
+          id: task.subjectId,
+          name: task.subjectName,
+          teacher: "",
+          color: task.subjectColor ?? "#1D5FAF",
+          icon: "menu-book",
+        });
+      }
+    }
+    return Array.from(map.values());
+  }, [cloudTasks.data]);
+
+  const dataState = useMemo<StudyDataState>(() => {
+    if (DEMO_MODE) return "demo";
+    if (meQuery.isLoading) return "loading";
+    if (meQuery.isError) return "error";
+    if (!meQuery.data) return "signed-out";
+    if (cloudTasks.isError) return "error";
+    if (cloudTasks.isLoading) return "loading";
+    return "ready";
+  }, [cloudTasks.isError, cloudTasks.isLoading, meQuery.data, meQuery.isError, meQuery.isLoading]);
 
   const value = useMemo<StudyContextValue>(() => ({
-    tasks, subjects, role, hydrated, setRole: setRoleState,
+    tasks, subjects, role, hydrated, dataState, setRole: setRoleState,
     toggleTask: (id) => {
       const current = tasks.find((task) => task.id === id);
       if (!current) return;
       const next: Record<TaskStatus, TaskStatus> = { not_started: "in_progress", in_progress: "completed", completed: "not_started" };
       const status = next[current.status];
       setTasks((items) => items.map((task) => task.id === id ? { ...task, status } : task));
-      if (meQuery.data && !id.startsWith("t")) void updateProgress.mutateAsync({ taskId: id, status }).catch(() => { void utils.tasks.myTasks.invalidate(); });
+      if (meQuery.data && !DEMO_MODE) {
+        void updateProgress.mutateAsync({ taskId: id, status }).catch(() => {
+          void utils.tasks.myTasks.invalidate();
+        });
+      }
     },
-    addTask: ({ title, type, subjectId }) => setTasks((current) => [...current, { id: `task-${Date.now()}`, subjectId, title, type, day: "اليوم", time: "8:00 م", duration: type === "امتحان" ? 60 : 30, priority: type === "امتحان" ? "عالية" : "متوسطة", status: "not_started" }]),
-    resetPlan: () => setTasks(initialTasks),
-    getSubject: (id) => subjects.find((subject) => subject.id === id) ?? subjects[0],
-  }), [meQuery.data, role, tasks, hydrated, updateProgress, utils]);
+    addTask: ({ title, type, subjectId }) => {
+      if (!DEMO_MODE) return;
+      setTasks((current) => [...current, { id: `task-${Date.now()}`, subjectId, title, type, day: "اليوم", dueDate: toDateKey(new Date()), time: "8:00 م", duration: type === "امتحان" ? 60 : 30, priority: type === "امتحان" ? "عالية" : "متوسطة", status: "not_started" }]);
+    },
+    resetPlan: () => setTasks(DEMO_MODE ? initialTasks : []),
+    getSubject: (id) => subjects.find((subject) => subject.id === id) ?? subjects[0] ?? fallbackSubject,
+  }), [dataState, hydrated, meQuery.data, role, subjects, tasks, updateProgress, utils]);
+
   return <StudyContext.Provider value={value}>{children}</StudyContext.Provider>;
 }
 export function useStudy() { const value = useContext(StudyContext); if (!value) throw new Error("useStudy must be used inside StudyProvider"); return value; }

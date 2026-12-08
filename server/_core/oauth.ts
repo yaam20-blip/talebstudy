@@ -1,15 +1,32 @@
-import { ONE_YEAR_MS } from "../../shared/const.js";
+import { CSRF_COOKIE_NAME, CSRF_STATE_TTL_MS, SESSION_TTL_MS } from "../../shared/const.js";
+import { parse as parseCookieHeader } from "cookie";
 import type { Express, Request, Response } from "express";
 import { getUserByOpenId, upsertUser } from "../db";
 import {
   getSessionCookieName,
   getSessionCookieOptions,
 } from "./cookies";
+import { isAllowedRedirectUri, signOAuthState, verifyOAuthState } from "./oauth-state";
 import { sdk } from "./sdk";
 
 function getQueryParam(req: Request, key: string): string | undefined {
   const value = req.query[key];
   return typeof value === "string" ? value : undefined;
+}
+
+function readStateCookie(req: Request): string | undefined {
+  if (!req.headers.cookie) return undefined;
+  return parseCookieHeader(req.headers.cookie)[CSRF_COOKIE_NAME];
+}
+
+function validateOAuthState(req: Request, state: string, requireCookie: boolean) {
+  const payload = verifyOAuthState(state);
+  if (!payload) return null;
+  const cookieNonce = readStateCookie(req);
+  // على الويب يجب وجود كوكي CSRF ومطابقته لمنع هجوم Login CSRF.
+  if (requireCookie && !cookieNonce) return null;
+  if (cookieNonce && cookieNonce !== payload.nonce) return null;
+  return payload;
 }
 
 async function syncUser(userInfo: {
@@ -65,6 +82,26 @@ function buildUserResponse(
 }
 
 export function registerOAuthRoutes(app: Express) {
+  app.get("/api/oauth/state", (req: Request, res: Response) => {
+    const redirectUri = getQueryParam(req, "redirectUri");
+    if (!redirectUri || !isAllowedRedirectUri(redirectUri, req.get("host"))) {
+      res.status(400).json({ error: "invalid_redirect_uri" });
+      return;
+    }
+    try {
+      const { state, nonce } = signOAuthState(redirectUri);
+      const cookieOptions = getSessionCookieOptions(req);
+      res.cookie(CSRF_COOKIE_NAME, nonce, {
+        ...cookieOptions,
+        maxAge: CSRF_STATE_TTL_MS,
+      });
+      res.json({ state });
+    } catch {
+      console.error("[OAuth] Failed to create signed state");
+      res.status(500).json({ error: "oauth_state_failed" });
+    }
+  });
+
   app.get("/api/oauth/callback", async (req: Request, res: Response) => {
     const code = getQueryParam(req, "code");
     const state = getQueryParam(req, "state");
@@ -74,19 +111,26 @@ export function registerOAuthRoutes(app: Express) {
       return;
     }
 
+    const statePayload = validateOAuthState(req, state, true);
+    if (!statePayload) {
+      res.status(400).json({ error: "invalid_state" });
+      return;
+    }
+
     try {
-      const tokenResponse = await sdk.exchangeCodeForToken(code, state);
+      const tokenResponse = await sdk.exchangeCodeForToken(code, statePayload.redirectUri);
       const userInfo = await sdk.getUserInfo(tokenResponse.accessToken);
       await syncUser(userInfo);
       const sessionToken = await sdk.createSessionToken(userInfo.openId!, {
         name: userInfo.name || "",
-        expiresInMs: ONE_YEAR_MS,
+        expiresInMs: SESSION_TTL_MS,
       });
 
       const cookieOptions = getSessionCookieOptions(req);
+      res.clearCookie(CSRF_COOKIE_NAME, { ...cookieOptions, maxAge: -1 });
       res.cookie(getSessionCookieName(req), sessionToken, {
         ...cookieOptions,
-        maxAge: ONE_YEAR_MS,
+        maxAge: SESSION_TTL_MS,
       });
 
       // Redirect to the paired Expo web origin. The session cookie remains host-only on
@@ -111,20 +155,27 @@ export function registerOAuthRoutes(app: Express) {
       return;
     }
 
+    const statePayload = validateOAuthState(req, state, false);
+    if (!statePayload) {
+      res.status(400).json({ error: "invalid_state" });
+      return;
+    }
+
     try {
-      const tokenResponse = await sdk.exchangeCodeForToken(code, state);
+      const tokenResponse = await sdk.exchangeCodeForToken(code, statePayload.redirectUri);
       const userInfo = await sdk.getUserInfo(tokenResponse.accessToken);
       const user = await syncUser(userInfo);
 
       const sessionToken = await sdk.createSessionToken(userInfo.openId!, {
         name: userInfo.name || "",
-        expiresInMs: ONE_YEAR_MS,
+        expiresInMs: SESSION_TTL_MS,
       });
 
       const cookieOptions = getSessionCookieOptions(req);
+      res.clearCookie(CSRF_COOKIE_NAME, { ...cookieOptions, maxAge: -1 });
       res.cookie(getSessionCookieName(req), sessionToken, {
         ...cookieOptions,
-        maxAge: ONE_YEAR_MS,
+        maxAge: SESSION_TTL_MS,
       });
 
       res.json({
@@ -177,7 +228,7 @@ export function registerOAuthRoutes(app: Express) {
       const cookieOptions = getSessionCookieOptions(req);
       res.cookie(getSessionCookieName(req), token, {
         ...cookieOptions,
-        maxAge: ONE_YEAR_MS,
+        maxAge: SESSION_TTL_MS,
       });
 
       res.json({ success: true, user: buildUserResponse(user) });

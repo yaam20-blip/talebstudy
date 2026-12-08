@@ -1,4 +1,5 @@
 import { TRPCError } from "@trpc/server";
+import { writeAuditLog } from "./audit-db";
 import { ensureNotificationUser, getNotificationPool } from "./notifications-db";
 import type { RoleMembership } from "./roles-db";
 
@@ -53,12 +54,28 @@ export async function listSchoolClasses(user: SchoolUser, schoolId: string) {
 
 export async function createSchoolClass(user: SchoolUser, input: { schoolId: string; name: string; grade?: string; academicYear?: string }) {
   await findSchoolAdminMembership(user, input.schoolId);
-  const result = await getNotificationPool().query(
-    `INSERT INTO classes (school_id, name, grade, academic_year)
-     VALUES ($1, $2, $3, $4)
-     RETURNING id, name, grade, academic_year AS "academicYear"`,
-    [input.schoolId, input.name.trim(), input.grade?.trim() || null, input.academicYear?.trim() || null],
-  );
+  let result;
+  try {
+    result = await getNotificationPool().query(
+      `INSERT INTO classes (school_id, name, grade, academic_year)
+       VALUES ($1, $2, $3, $4)
+       RETURNING id, name, grade, academic_year AS "academicYear"`,
+      [input.schoolId, input.name.trim(), input.grade?.trim() || null, input.academicYear?.trim() || null],
+    );
+  } catch (error) {
+    if ((error as { code?: string })?.code === "23505") {
+      throw new TRPCError({ code: "CONFLICT", message: "يوجد صف بهذا الاسم في المدرسة بالفعل." });
+    }
+    throw error;
+  }
+  await writeAuditLog({
+    schoolId: input.schoolId,
+    actorOpenId: user.openId,
+    action: "class.create",
+    targetType: "class",
+    targetId: result.rows[0]?.id as string | undefined,
+    after: result.rows[0],
+  });
   return result.rows[0];
 }
 
@@ -73,11 +90,27 @@ export async function listSchoolSubjects(user: SchoolUser, schoolId: string) {
 
 export async function createSchoolSubject(user: SchoolUser, input: { schoolId: string; name: string; color?: string }) {
   await findSchoolAdminMembership(user, input.schoolId);
-  const result = await getNotificationPool().query(
-    `INSERT INTO subjects (school_id, name, color) VALUES ($1, $2, $3)
-     RETURNING id, name, color, active`,
-    [input.schoolId, input.name.trim(), input.color?.trim() || "#1D5FAF"],
-  );
+  let result;
+  try {
+    result = await getNotificationPool().query(
+      `INSERT INTO subjects (school_id, name, color) VALUES ($1, $2, $3)
+       RETURNING id, name, color, active`,
+      [input.schoolId, input.name.trim(), input.color?.trim() || "#1D5FAF"],
+    );
+  } catch (error) {
+    if ((error as { code?: string })?.code === "23505") {
+      throw new TRPCError({ code: "CONFLICT", message: "توجد مادة بهذا الاسم في المدرسة بالفعل." });
+    }
+    throw error;
+  }
+  await writeAuditLog({
+    schoolId: input.schoolId,
+    actorOpenId: user.openId,
+    action: "subject.create",
+    targetType: "subject",
+    targetId: result.rows[0]?.id as string | undefined,
+    after: result.rows[0],
+  });
   return result.rows[0];
 }
 
@@ -88,5 +121,13 @@ export async function archiveSchoolSubject(user: SchoolUser, input: { schoolId: 
     [input.subjectId, input.schoolId, input.active],
   );
   if (!result.rows[0]) throw new TRPCError({ code: "NOT_FOUND", message: "المادة غير موجودة في هذه المدرسة." });
+  await writeAuditLog({
+    schoolId: input.schoolId,
+    actorOpenId: user.openId,
+    action: "subject.setActive",
+    targetType: "subject",
+    targetId: input.subjectId,
+    after: { active: input.active },
+  });
   return result.rows[0];
 }

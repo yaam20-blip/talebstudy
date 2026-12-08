@@ -57,6 +57,7 @@ const publicRuntime = {
     "",
   apiBaseUrl: process.env.EXPO_PUBLIC_API_BASE_URL ?? "",
   expoProjectId: process.env.EXPO_PUBLIC_EXPO_PROJECT_ID ?? "",
+  sentryDsn: process.env.EXPO_PUBLIC_SENTRY_DSN ?? "",
 };
 
 const config: ExpoConfig = {
@@ -67,7 +68,7 @@ const config: ExpoConfig = {
   orientation: "portrait",
   icon: "./assets/images/icon.png",
   scheme: env.scheme,
-  userInterfaceStyle: "automatic",
+  userInterfaceStyle: "light",
   ios: {
     supportsTablet: true,
     bundleIdentifier: env.iosBundleId,
@@ -112,19 +113,6 @@ const config: ExpoConfig = {
       {
         icon: "./assets/images/icon.png",
         color: "#0D2747",
-      },
-    ],
-    [
-      "expo-audio",
-      {
-        microphonePermission: "Allow $(PRODUCT_NAME) to access your microphone.",
-      },
-    ],
-    [
-      "expo-video",
-      {
-        supportsBackgroundPlayback: true,
-        supportsPictureInPicture: true,
       },
     ],
     [

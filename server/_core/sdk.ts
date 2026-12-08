@@ -1,9 +1,9 @@
-import { AXIOS_TIMEOUT_MS, ONE_YEAR_MS } from "../../shared/const.js";
+import { AXIOS_TIMEOUT_MS, SESSION_TTL_MS } from "../../shared/const.js";
 import { ForbiddenError } from "../../shared/_core/errors.js";
 import axios, { type AxiosInstance } from "axios";
 import type { Request } from "express";
 import { SignJWT, jwtVerify } from "jose";
-import type { User } from "../../drizzle/schema";
+import type { User } from "../../drizzle/postgres-schema";
 import * as db from "../db";
 import { ENV } from "./env";
 import { currentSessionCookie } from "./cookies";
@@ -38,17 +38,12 @@ class OAuthService {
     }
   }
 
-  private decodeState(state: string): string {
-    const redirectUri = atob(state);
-    return redirectUri;
-  }
-
-  async getTokenByCode(code: string, state: string): Promise<ExchangeTokenResponse> {
+  async getTokenByCode(code: string, redirectUri: string): Promise<ExchangeTokenResponse> {
     const payload: ExchangeTokenRequest = {
       clientId: ENV.appId,
       grantType: "authorization_code",
       code,
-      redirectUri: this.decodeState(state),
+      redirectUri,
     };
 
     const { data } = await this.client.post<ExchangeTokenResponse>(EXCHANGE_TOKEN_PATH, payload);
@@ -102,8 +97,8 @@ class SDKServer {
    * @example
    * const tokenResponse = await sdk.exchangeCodeForToken(code, state);
    */
-  async exchangeCodeForToken(code: string, state: string): Promise<ExchangeTokenResponse> {
-    return this.oauthService.getTokenByCode(code, state);
+  async exchangeCodeForToken(code: string, redirectUri: string): Promise<ExchangeTokenResponse> {
+    return this.oauthService.getTokenByCode(code, redirectUri);
   }
 
   /**
@@ -128,6 +123,9 @@ class SDKServer {
 
   private getSessionSecret() {
     const secret = ENV.cookieSecret;
+    if (!secret) {
+      throw new Error("MANUS_JWT_SECRET is required for session signing and verification");
+    }
     return new TextEncoder().encode(secret);
   }
 
@@ -155,7 +153,7 @@ class SDKServer {
     options: { expiresInMs?: number } = {},
   ): Promise<string> {
     const issuedAt = Date.now();
-    const expiresInMs = options.expiresInMs ?? ONE_YEAR_MS;
+    const expiresInMs = options.expiresInMs ?? SESSION_TTL_MS;
     const expirationSeconds = Math.floor((issuedAt + expiresInMs) / 1000);
     const secretKey = this.getSessionSecret();
 
@@ -184,15 +182,24 @@ class SDKServer {
       });
       const { openId, appId, name } = payload as Record<string, unknown>;
 
-      if (!isNonEmptyString(openId) || !isNonEmptyString(appId) || !isNonEmptyString(name)) {
+      // نرفض أي جلسة صادرة لتطبيق آخر حتى لو وُقّعت بنفس السر.
+      if (!isNonEmptyString(openId) || !isNonEmptyString(appId)) {
         console.warn("[Auth] Session payload missing required fields");
+        return null;
+      }
+      if (ENV.isProduction && !ENV.appId) {
+        console.warn("[Auth] MANUS_PROJECT_ID is not configured in production");
+        return null;
+      }
+      if (ENV.appId && appId !== ENV.appId) {
+        console.warn("[Auth] Session appId mismatch");
         return null;
       }
 
       return {
         openId,
         appId,
-        name,
+        name: typeof name === "string" ? name : "",
       };
     } catch {
       console.warn("[Auth] Session verification failed");
@@ -272,16 +279,21 @@ class SDKServer {
       throw ForbiddenError("User not found");
     }
 
-    await db.upsertUser({
-      openId: user.openId,
-      lastSignedIn: signedInAt,
-    });
+    // نحدّث lastSignedIn كل 15 دقيقة فقط بدل كتابة MySQL مع كل طلب.
+    const lastSeen = user.lastSignedIn ? new Date(user.lastSignedIn).getTime() : 0;
+    if (signedInAt.getTime() - lastSeen > LAST_SIGNED_IN_REFRESH_MS) {
+      await db.upsertUser({
+        openId: user.openId,
+        lastSignedIn: signedInAt,
+      });
+    }
 
     return user;
   }
 }
 
 const CRON_OPEN_ID_PREFIX = "cron_";
+const LAST_SIGNED_IN_REFRESH_MS = 15 * 60_000;
 
 /** Result of `sdk.authenticateRequest`. Cron callbacks set `isCron=true` and `taskUid`; see `/home/ubuntu/skills/webdev-periodic-updates/SKILL.md`. */
 export type AuthenticatedUser = User & {
@@ -292,7 +304,7 @@ export type AuthenticatedUser = User & {
 function buildCronUser(userInfo: GetUserInfoWithJwtResponse): AuthenticatedUser {
   const now = new Date();
   return {
-    id: -1,
+    id: "cron-system",
     openId: userInfo.openId,
     name: userInfo.name || "Manus Scheduled Task",
     email: null,

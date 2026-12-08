@@ -13,6 +13,7 @@ import {
 } from "drizzle-orm/pg-core";
 
 export const appRole = pgEnum("app_role", ["teacher", "student", "parent", "school_admin"]);
+export const systemUserRole = pgEnum("system_user_role", ["user", "admin"]);
 export const taskType = pgEnum("task_type", ["درس", "واجب", "امتحان"]);
 export const taskStatus = pgEnum("task_status", ["not_started", "in_progress", "completed"]);
 export const notificationStatus = pgEnum("notification_status", ["queued", "processing", "sent", "failed", "read"]);
@@ -22,8 +23,11 @@ export const appUsers = pgTable("app_users", {
   openId: varchar("open_id", { length: 128 }).notNull().unique(),
   name: text("name"),
   email: varchar("email", { length: 320 }),
+  loginMethod: varchar("login_method", { length: 64 }),
+  role: systemUserRole("role").default("user").notNull(),
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+  lastSignedIn: timestamp("last_signed_in", { withTimezone: true }).defaultNow().notNull(),
 });
 
 export const schools = pgTable("schools", {
@@ -90,10 +94,12 @@ export const studyTasks = pgTable("study_tasks", {
   type: taskType("type").notNull(),
   description: text("description"),
   dueAt: timestamp("due_at", { withTimezone: true }),
+  estimatedMinutes: integer("estimated_minutes").default(30).notNull(),
   priority: varchar("priority", { length: 16 }).default("متوسطة").notNull(),
+  idempotencyKey: varchar("idempotency_key", { length: 128 }),
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
-});
+}, (table) => ({ idempotencyUnique: uniqueIndex("study_tasks_idempotency_unique").on(table.schoolId, table.createdBy, table.idempotencyKey) }));
 
 export const taskAssignments = pgTable("task_assignments", {
   taskId: uuid("task_id").notNull().references(() => studyTasks.id, { onDelete: "cascade" }),
@@ -143,6 +149,7 @@ export const notificationEvents = pgTable("notification_events", {
   dedupeKey: varchar("dedupe_key", { length: 255 }).unique(),
   status: notificationStatus("status").default("queued").notNull(),
   sentAt: timestamp("sent_at", { withTimezone: true }),
+  claimedAt: timestamp("claimed_at", { withTimezone: true }),
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
 });
 
@@ -158,7 +165,23 @@ export const notificationDeliveries = pgTable("notification_deliveries", {
   readAt: timestamp("read_at", { withTimezone: true }),
 });
 
+export const auditLogs = pgTable("audit_logs", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  schoolId: uuid("school_id").references(() => schools.id, { onDelete: "set null" }),
+  actorOpenId: varchar("actor_open_id", { length: 128 }).notNull(),
+  actorUserId: uuid("actor_user_id").references(() => appUsers.id, { onDelete: "set null" }),
+  action: varchar("action", { length: 120 }).notNull(),
+  targetType: varchar("target_type", { length: 64 }),
+  targetId: varchar("target_id", { length: 128 }),
+  before: jsonb("before"),
+  after: jsonb("after"),
+  metadata: jsonb("metadata"),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+});
+
 export const appUserRelations = relations(appUsers, ({ many, one }) => ({ memberships: many(schoolMemberships), devices: many(notificationDevices), preferences: one(notificationPreferences) }));
 export type AppUser = typeof appUsers.$inferSelect;
+export type User = AppUser;
+export type InsertUser = typeof appUsers.$inferInsert;
 export type NotificationPreference = typeof notificationPreferences.$inferSelect;
 export type NotificationDevice = typeof notificationDevices.$inferSelect;

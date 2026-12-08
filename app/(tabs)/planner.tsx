@@ -3,16 +3,33 @@ import { useMemo, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 
 import { ScreenContainer } from "@/components/screen-container";
+import { StudyDataStateCard } from "@/components/study-data-state";
 import { useStudy, statusColor, statusLabel } from "@/lib/study-store";
 
 const ink = "#12233B";
 const muted = "#4F6075";
 const skyText = "#1D5FAF";
-const days = ["اليوم", "غدًا", "الخميس", "السبت"];
+
+const dayRank = (day: string) => (day === "اليوم" ? 0 : day === "غدًا" ? 1 : 2);
+
+/** يبني أيام الخطة من بيانات المهام نفسها بدل قائمة أيام ثابتة. */
+function orderedDays(tasks: { day: string; dueDate?: string | null }[]): string[] {
+  const seen = new Map<string, string | null>();
+  for (const task of tasks) if (!seen.has(task.day)) seen.set(task.day, task.dueDate ?? null);
+  return Array.from(seen.entries())
+    .sort(([dayA, dateA], [dayB, dateB]) => {
+      const byRank = dayRank(dayA) - dayRank(dayB);
+      if (byRank !== 0) return byRank;
+      return (dateA ?? "").localeCompare(dateB ?? "");
+    })
+    .map(([day]) => day);
+}
 
 export default function PlannerScreen() {
-  const { tasks, getSubject, toggleTask } = useStudy();
+  const { tasks, getSubject, toggleTask, dataState } = useStudy();
+  const canShowContent = dataState === "ready" || dataState === "demo";
   const [filter, setFilter] = useState<"all" | "pending" | "completed">("all");
+  const days = useMemo(() => orderedDays(tasks), [tasks]);
   const filteredTasks = useMemo(() => tasks.filter((task) => filter === "all" || (filter === "completed" ? task.status === "completed" : task.status !== "completed")), [filter, tasks]);
   const completedToday = tasks.filter((task) => task.day === "اليوم" && task.status === "completed").length;
   const todayCount = tasks.filter((task) => task.day === "اليوم").length;
@@ -23,6 +40,8 @@ export default function PlannerScreen() {
           <View><Text style={styles.title}>الخطة الدراسية</Text><Text style={styles.subtitle}>رتّب وقتك، واترك للإنجاز أثره</Text></View>
           <View style={styles.calendar} accessible={false}><MaterialIcons accessible={false} name="event-note" size={22} color={skyText} /></View>
         </View>
+        <StudyDataStateCard dataState={dataState} />
+        {canShowContent && <>
         <View style={styles.weekStrip}>
           {days.map((day, index) => <View key={day} style={[styles.day, index === 0 && styles.activeDay]}>
             <Text style={[styles.dayName, index === 0 && styles.activeText]}>{day}</Text>
@@ -64,6 +83,7 @@ export default function PlannerScreen() {
         })}
         {!filteredTasks.length && <View style={styles.emptyState}><MaterialIcons accessible={false} name="task-alt" size={25} color={skyText} /><Text style={styles.emptyTitle}>لا توجد مهام في هذا العرض</Text><Text style={styles.emptyText}>جرّب تغيير المرشح لرؤية بقية خطتك.</Text></View>}
         <View style={styles.note} accessible={false}><MaterialIcons accessible={false} name="touch-app" size={20} color={skyText} /><Text style={styles.noteText}>اضغط على أي مهمة لتحديث حالتها بسرعة.</Text></View>
+        </>}
       </ScrollView>
     </ScreenContainer>
   );

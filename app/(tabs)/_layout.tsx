@@ -3,11 +3,20 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import MaterialIcons from "@expo/vector-icons/MaterialIcons";
 
 import { HapticTab } from "@/components/haptic-tab";
+import { DEMO_MODE } from "@/constants/app-mode";
+import { useStudy } from "@/lib/study-store";
+import { trpc } from "@/lib/trpc";
 import { Platform } from "react-native";
-import { useColors } from "@/hooks/use-colors";
 
 export default function TabLayout() {
-  const colors = useColors();
+  const { role, dataState } = useStudy();
+  const roleProfile = trpc.roles.profile.useQuery(undefined, {
+    enabled: !DEMO_MODE && (dataState === "ready" || dataState === "loading"),
+    retry: false,
+  });
+  const canAccessAdmin = DEMO_MODE
+    ? role === "admin"
+    : Boolean(roleProfile.data?.roles.includes("admin"));
   const insets = useSafeAreaInsets();
   const bottomPadding = Platform.OS === "web" ? 12 : Math.max(insets.bottom, 8);
   const tabBarHeight = 56 + bottomPadding;
@@ -15,15 +24,16 @@ export default function TabLayout() {
   return (
     <Tabs
       screenOptions={{
-        tabBarActiveTintColor: colors.tint,
+        tabBarActiveTintColor: "#1D5FAF",
+        tabBarInactiveTintColor: "#52657A",
         headerShown: false,
         tabBarButton: HapticTab,
         tabBarStyle: {
           paddingTop: 8,
           paddingBottom: bottomPadding,
           height: tabBarHeight,
-          backgroundColor: colors.background,
-          borderTopColor: colors.border,
+          backgroundColor: "#FFFFFF",
+          borderTopColor: "#D7E1EC",
           borderTopWidth: 0.5,
         },
       }}
@@ -72,6 +82,7 @@ export default function TabLayout() {
         name="admin"
         options={{
           title: "الإدارة",
+          href: canAccessAdmin ? undefined : null,
           tabBarAccessibilityLabel: "الانتقال إلى إدارة المدرسة",
           tabBarIcon: ({ color }) => <MaterialIcons size={24} name="admin-panel-settings" color={color as string} />,
         }}

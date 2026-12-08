@@ -1,11 +1,30 @@
-import type { Express } from "express";
+import type { Express, RequestHandler } from "express";
 import { ENV } from "./env";
+import { sdk } from "./sdk";
 
-export function registerStorageProxy(app: Express) {
-  app.get("/manus-storage/*", async (req, res) => {
+const SAFE_STORAGE_KEY = /^[a-zA-Z0-9][a-zA-Z0-9._/-]{0,511}$/;
+
+function isSafeStorageKey(key: string): boolean {
+  if (!SAFE_STORAGE_KEY.test(key)) return false;
+  const segments = key.split("/");
+  return segments.every((segment) => segment.length > 0 && segment !== "." && segment !== "..");
+}
+
+export function registerStorageProxy(app: Express, rateLimiter?: RequestHandler) {
+  const handlers: RequestHandler[] = [];
+  if (rateLimiter) handlers.push(rateLimiter);
+
+  handlers.push(async (req, res) => {
+    try {
+      await sdk.authenticateRequest(req);
+    } catch {
+      res.status(401).json({ error: "unauthorized" });
+      return;
+    }
+
     const key = (req.params as Record<string, string>)[0];
-    if (!key) {
-      res.status(400).send("Missing storage key");
+    if (!key || !isSafeStorageKey(key)) {
+      res.status(400).send("Invalid storage key");
       return;
     }
 
@@ -23,6 +42,7 @@ export function registerStorageProxy(app: Express) {
 
       const forgeResp = await fetch(forgeUrl, {
         headers: { Authorization: `Bearer ${ENV.forgeApiKey}` },
+        signal: AbortSignal.timeout(10_000),
       });
 
       if (!forgeResp.ok) {
@@ -45,4 +65,6 @@ export function registerStorageProxy(app: Express) {
       res.status(502).send("Storage proxy error");
     }
   });
+
+  app.get("/manus-storage/*", ...handlers);
 }

@@ -1,18 +1,30 @@
 import pg from "pg";
 import { TRPCError } from "@trpc/server";
 
-const connectionString = process.env.SUPABASE_DATABASE_URL ?? process.env.POSTGRES_DATABASE_URL ?? "";
+function readConnectionString() {
+  return process.env.SUPABASE_DATABASE_URL ?? process.env.POSTGRES_DATABASE_URL ?? "";
+}
 let pool: pg.Pool | null = null;
 
 export function getNotificationPool() {
+  const connectionString = readConnectionString();
   if (!connectionString) {
     throw new TRPCError({ code: "PRECONDITION_FAILED", message: "خادم PostgreSQL غير مهيأ بعد." });
   }
   if (!pool) {
+    // التحقق من شهادة TLS مفعّل افتراضيًا؛ عطّله صراحةً فقط عبر PG_SSL_REJECT_UNAUTHORIZED=false.
+    const useSsl = /supabase|neon|render/i.test(connectionString);
     pool = new pg.Pool({
       connectionString,
-      max: 5,
-      ssl: connectionString.includes("supabase") ? { rejectUnauthorized: false } : undefined,
+      max: Number(process.env.PG_POOL_MAX ?? 10),
+      connectionTimeoutMillis: 5_000,
+      idleTimeoutMillis: 30_000,
+      statement_timeout: 15_000,
+      ssl: useSsl ? { rejectUnauthorized: process.env.PG_SSL_REJECT_UNAUTHORIZED !== "false" } : undefined,
+    });
+    // أخطاء الاتصالات الخاملة يجب ألا تُسقط عملية Node.
+    pool.on("error", (error) => {
+      console.error("[postgres] idle client error", error.message);
     });
   }
   return pool;
@@ -29,7 +41,16 @@ export type NotificationPreferences = {
   quietHoursEnd: string;
 };
 
+const USER_CACHE_TTL_MS = 5 * 60_000;
+const USER_CACHE_MAX = 5_000;
+const userIdCache = new Map<string, { id: string; expiresAt: number }>();
+
+/** يضمن وجود المستخدم في app_users؛ يُخزَّن المعرّف مؤقتًا لتفادي كتابة قاعدة البيانات في كل طلب. */
 export async function ensureNotificationUser(user: { openId: string; name?: string | null; email?: string | null }) {
+  const cacheKey = `${user.openId}\u0000${user.name ?? ""}\u0000${user.email ?? ""}`;
+  const cached = userIdCache.get(cacheKey);
+  if (cached && cached.expiresAt > Date.now()) return cached.id;
+
   const result = await getPool().query<{ id: string }>(
     `INSERT INTO app_users (open_id, name, email)
      VALUES ($1, $2, $3)
@@ -37,7 +58,10 @@ export async function ensureNotificationUser(user: { openId: string; name?: stri
      RETURNING id`,
     [user.openId, user.name ?? null, user.email ?? null],
   );
-  return result.rows[0].id;
+  const id = result.rows[0].id;
+  if (userIdCache.size >= USER_CACHE_MAX) userIdCache.clear();
+  userIdCache.set(cacheKey, { id, expiresAt: Date.now() + USER_CACHE_TTL_MS });
+  return id;
 }
 
 export async function getNotificationPreferences(userId: string): Promise<NotificationPreferences> {
@@ -88,62 +112,72 @@ export async function deactivateNotificationTokens(tokens: string[]) {
 
 export type ClaimedNotificationEvent = { id: string; recipientId: string; title: string; body: string; data: Record<string, unknown> | null };
 
+function appTimezone() {
+  return process.env.APP_TIMEZONE ?? "Asia/Riyadh";
+}
+
+/** تاريخ اليوم (YYYY-MM-DD) بحسب المنطقة الزمنية للتطبيق وليس UTC. */
+function localDateKey(timezone: string) {
+  return new Intl.DateTimeFormat("en-CA", { timeZone: timezone, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+}
+
 export async function enqueueDueNotificationEvents() {
   const db = getPool();
+  const timezone = appTimezone();
+
+  // إدراج جماعي بدل حلقة تُنفّذ استعلامًا لكل مهمة (N+1).
   const taskEvents = await db.query(
-    `SELECT st.id, ta.student_id AS "recipientId", st.title, st.type, st.due_at AS "dueAt", COALESCE(np.minutes_before_task, 30) AS "minutesBeforeTask"
-     FROM study_tasks st
-     JOIN task_assignments ta ON ta.task_id = st.id
-     LEFT JOIN notification_preferences np ON np.user_id = ta.student_id
-     LEFT JOIN task_progress tp ON tp.task_id = st.id AND tp.student_id = ta.student_id
-     WHERE st.due_at IS NOT NULL AND st.due_at > now()
-       AND COALESCE(np.enabled, true) = true
-       AND COALESCE(tp.status, 'not_started') <> 'completed'
-       AND st.due_at - make_interval(mins => COALESCE(np.minutes_before_task, 30)) <= now()
-       AND st.due_at <= now() + interval '2 hours'
-     UNION ALL
-     SELECT st.id, psl.parent_id AS "recipientId", st.title, st.type, st.due_at AS "dueAt", COALESCE(np.minutes_before_task, 30) AS "minutesBeforeTask"
-     FROM study_tasks st
-     JOIN task_assignments ta ON ta.task_id = st.id
-     JOIN parent_student_links psl ON psl.student_id = ta.student_id
-     LEFT JOIN notification_preferences np ON np.user_id = psl.parent_id
-     LEFT JOIN task_progress tp ON tp.task_id = st.id AND tp.student_id = ta.student_id
-     WHERE st.due_at IS NOT NULL AND st.due_at > now()
-       AND COALESCE(np.enabled, true) = true
-       AND COALESCE(tp.status, 'not_started') <> 'completed'
-       AND st.due_at - make_interval(mins => COALESCE(np.minutes_before_task, 30)) <= now()
-       AND st.due_at <= now() + interval '2 hours'`,
+    `WITH due AS (
+       SELECT st.id, ta.student_id AS "recipientId", st.title, st.type::text AS type, COALESCE(np.minutes_before_task, 30) AS "minutesBeforeTask"
+       FROM study_tasks st
+       JOIN task_assignments ta ON ta.task_id = st.id
+       LEFT JOIN notification_preferences np ON np.user_id = ta.student_id
+       LEFT JOIN task_progress tp ON tp.task_id = st.id AND tp.student_id = ta.student_id
+       WHERE st.due_at IS NOT NULL AND st.due_at > now()
+         AND COALESCE(np.enabled, true) = true
+         AND COALESCE(tp.status, 'not_started') <> 'completed'
+         AND st.due_at - make_interval(mins => COALESCE(np.minutes_before_task, 30)) <= now()
+         AND st.due_at <= now() + interval '2 hours'
+       UNION ALL
+       SELECT st.id, psl.parent_id AS "recipientId", st.title, st.type::text AS type, COALESCE(np.minutes_before_task, 30) AS "minutesBeforeTask"
+       FROM study_tasks st
+       JOIN task_assignments ta ON ta.task_id = st.id
+       JOIN parent_student_links psl ON psl.student_id = ta.student_id
+       LEFT JOIN notification_preferences np ON np.user_id = psl.parent_id
+       LEFT JOIN task_progress tp ON tp.task_id = st.id AND tp.student_id = ta.student_id
+       WHERE st.due_at IS NOT NULL AND st.due_at > now()
+         AND COALESCE(np.enabled, true) = true
+         AND COALESCE(tp.status, 'not_started') <> 'completed'
+         AND st.due_at - make_interval(mins => COALESCE(np.minutes_before_task, 30)) <= now()
+         AND st.due_at <= now() + interval '2 hours'
+     )
+     INSERT INTO notification_events (recipient_id, type, title, body, data, scheduled_for, dedupe_key)
+     SELECT DISTINCT ON (d.id, d."recipientId", d."minutesBeforeTask")
+            d."recipientId", 'task-reminder', 'تذكير بالمهمة: ' || d.title,
+            'تبقى ' || d."minutesBeforeTask" || ' دقيقة على موعد ' || d.type || '.',
+            jsonb_build_object('kind', 'study-task', 'taskId', d.id::text), now(),
+            'task-reminder:' || d.id::text || ':' || d."recipientId"::text || ':' || d."minutesBeforeTask"
+     FROM due d
+     ON CONFLICT (dedupe_key) DO NOTHING`,
   );
+  let created = taskEvents.rowCount ?? 0;
 
-  let created = 0;
-  for (const task of taskEvents.rows as Array<{ id: string; recipientId: string; title: string; type: string; dueAt: Date; minutesBeforeTask: number }>) {
-    const dedupeKey = `task-reminder:${task.id}:${task.recipientId}:${task.minutesBeforeTask}`;
-    const inserted = await db.query(
-      `INSERT INTO notification_events (recipient_id, type, title, body, data, scheduled_for, dedupe_key)
-       VALUES ($1, 'task-reminder', $2, $3, $4, now(), $5)
-       ON CONFLICT (dedupe_key) DO NOTHING`,
-      [task.recipientId, `تذكير بالمهمة: ${task.title}`, `تبقى ${task.minutesBeforeTask} دقيقة على موعد ${task.type}.`, JSON.stringify({ kind: "study-task", taskId: task.id }), dedupeKey],
-    );
-    created += inserted.rowCount ?? 0;
-  }
-
-  const summaries = await db.query<{ userId: string; summaryTime: string }>(
-    `SELECT user_id AS "userId", daily_summary_time AS "summaryTime"
-     FROM notification_preferences
-     WHERE enabled = true AND daily_summary_enabled = true`,
+  // الملخص اليومي: يُحسب اليوم ووقت الإرسال بالمنطقة الزمنية للتطبيق، ويُنشأ فقط حين يحين موعده.
+  const summaries = await db.query(
+    `INSERT INTO notification_events (recipient_id, type, title, body, data, scheduled_for, dedupe_key)
+     SELECT s.user_id, 'daily-summary', 'ملخص مذاكرتك اليوم', 'راجع خطة اليوم وتابع إنجاز المهام المتبقية.',
+            '{"kind":"daily-summary"}'::jsonb, s.due_at,
+            'daily-summary:' || s.user_id::text || ':' || $1::text
+     FROM (
+       SELECT user_id, (($1::date + daily_summary_time::time) AT TIME ZONE $2::text) AS due_at
+       FROM notification_preferences
+       WHERE enabled = true AND daily_summary_enabled = true
+     ) s
+     WHERE s.due_at <= now() + interval '10 minutes' AND s.due_at > now() - interval '3 hours'
+     ON CONFLICT (dedupe_key) DO NOTHING`,
+    [localDateKey(timezone), timezone],
   );
-  for (const summary of summaries.rows) {
-    const today = new Date().toISOString().slice(0, 10);
-    const dedupeKey = `daily-summary:${summary.userId}:${today}`;
-    const inserted = await db.query(
-      `INSERT INTO notification_events (recipient_id, type, title, body, data, scheduled_for, dedupe_key)
-       VALUES ($1, 'daily-summary', 'ملخص مذاكرتك اليوم', 'راجع خطة اليوم وتابع إنجاز المهام المتبقية.', $2,
-         CASE WHEN ($3::date + $4::time) > now() THEN ($3::date + $4::time) ELSE ($3::date + interval '1 day' + $4::time) END, $5)
-       ON CONFLICT (dedupe_key) DO NOTHING`,
-      [summary.userId, JSON.stringify({ kind: "daily-summary" }), today, summary.summaryTime, dedupeKey],
-    );
-    created += inserted.rowCount ?? 0;
-  }
+  created += summaries.rowCount ?? 0;
   return { created };
 }
 
@@ -160,7 +194,7 @@ export async function claimDueNotificationEvents(limit = 100) {
       [limit],
     );
     const ids = selected.rows.map((event) => event.id);
-    if (ids.length) await client.query(`UPDATE notification_events SET status = 'processing' WHERE id = ANY($1::uuid[])`, [ids]);
+    if (ids.length) await client.query(`UPDATE notification_events SET status = 'processing', claimed_at = now() WHERE id = ANY($1::uuid[])`, [ids]);
     await client.query("COMMIT");
     return selected.rows;
   } catch (error) {
@@ -173,8 +207,8 @@ export async function claimDueNotificationEvents(limit = 100) {
 
 export async function requeueStaleNotificationEvents() {
   const result = await getPool().query(
-    `UPDATE notification_events SET status = 'queued', scheduled_for = now()
-     WHERE status = 'processing' AND created_at < now() - interval '15 minutes'`,
+    `UPDATE notification_events SET status = 'queued', scheduled_for = now(), claimed_at = NULL
+     WHERE status = 'processing' AND COALESCE(claimed_at, created_at) < now() - interval '15 minutes'`,
   );
   return result.rowCount ?? 0;
 }

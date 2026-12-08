@@ -2,6 +2,7 @@ import { MaterialIcons } from "@expo/vector-icons";
 import { ScrollView, StyleSheet, Text, View } from "react-native";
 
 import { ScreenContainer } from "@/components/screen-container";
+import { StudyDataStateCard } from "@/components/study-data-state";
 import { useStudy } from "@/lib/study-store";
 
 const ink = "#12233B";
@@ -9,7 +10,8 @@ const muted = "#4F6075";
 const skyText = "#1D5FAF";
 
 export default function SubjectsScreen() {
-  const { subjects, tasks, getSubject } = useStudy();
+  const { subjects, tasks, getSubject, dataState } = useStudy();
+  const canShowContent = dataState === "ready" || dataState === "demo";
   return (
     <ScreenContainer safeAreaClassName="bg-[#F8FBFF]" edges={["top", "left", "right"]}>
       <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
@@ -17,24 +19,26 @@ export default function SubjectsScreen() {
           <View><Text style={styles.title}>موادي الدراسية</Text><Text style={styles.subtitle}>دروسك المدرسية في مكان واحد</Text></View>
           <View style={styles.bookIcon} accessible={false}><MaterialIcons accessible={false} name="auto-stories" size={23} color={skyText} /></View>
         </View>
+        <StudyDataStateCard dataState={dataState} />
+        {canShowContent && <>
         <View style={styles.summary}>
           <Text style={styles.summaryNumber}>{subjects.length}</Text>
           <View><Text style={styles.summaryTitle}>مواد هذا الأسبوع</Text><Text style={styles.summaryText}>{tasks.length} دروس وواجبات مجدولة</Text></View>
           <MaterialIcons accessible={false} name="school" size={32} color="#A7C9F7" />
         </View>
-        <View style={styles.subjectList}>{subjects.map((subject) => {
+        <View style={styles.subjectList}>{subjects.length ? subjects.map((subject) => {
           const subjectTasks = tasks.filter((task) => task.subjectId === subject.id);
           const completed = subjectTasks.filter((task) => task.status === "completed").length;
           return <View key={subject.id} style={styles.subjectCard}>
             <View style={[styles.subjectIcon, { backgroundColor: `${subject.color}18` }]} accessible={false}><MaterialIcons accessible={false} name={subject.icon as keyof typeof MaterialIcons.glyphMap} size={24} color={subject.color} /></View>
             <View style={styles.subjectBody}>
               <Text style={styles.subjectTitle}>{subject.name}</Text>
-              <Text style={styles.teacher}>{subject.teacher} · {subjectTasks.length} مهام</Text>
+              <Text style={styles.teacher}>{subject.teacher ? `${subject.teacher} · ` : ""}{subjectTasks.length} مهام</Text>
               <View style={styles.subjectProgress} accessible={false}><View style={[styles.subjectFill, { backgroundColor: subject.color, width: `${subjectTasks.length ? Math.max((completed / subjectTasks.length) * 100, 8) : 0}%` }]} /></View>
             </View>
             <View style={styles.subjectCount} accessible={false}><Text style={[styles.countNumber, { color: subject.color }]}>{completed}/{subjectTasks.length}</Text><MaterialIcons accessible={false} name="chevron-left" size={20} color="#52657A" /></View>
           </View>;
-        })}</View>
+        }) : <View style={styles.emptyCard}><Text style={styles.emptyTitle}>لا توجد مواد مرتبطة بعد</Text><Text style={styles.emptyText}>ستظهر موادك تلقائيًا فور إسناد المهام من معلميك.</Text></View>}</View>
         <View style={styles.upcoming}>
           <View style={styles.upcomingHeader}><Text style={styles.upcomingTitle}>أقرب درس</Text><Text style={styles.upcomingLink}>هذا الأسبوع</Text></View>
           {tasks.filter((task) => task.status !== "completed").slice(0, 3).map((task) => {
@@ -46,6 +50,7 @@ export default function SubjectsScreen() {
             </View>;
           })}
         </View>
+        </>}
       </ScrollView>
     </ScreenContainer>
   );
@@ -79,4 +84,7 @@ const styles = StyleSheet.create({
   miniDot: { width: 7, height: 7, borderRadius: 4, marginLeft: 9 },
   upcomingTask: { color: ink, fontSize: 12, fontWeight: "700", flex: 1, textAlign: "right" },
   upcomingTime: { color: muted, fontSize: 10, marginRight: 8 },
+  emptyCard: { backgroundColor: "#fff", borderRadius: 18, padding: 20, alignItems: "center", borderWidth: 1, borderColor: "#D7E1EC" },
+  emptyTitle: { color: ink, fontSize: 14, fontWeight: "900" },
+  emptyText: { color: muted, fontSize: 11, marginTop: 5, textAlign: "center" },
 });

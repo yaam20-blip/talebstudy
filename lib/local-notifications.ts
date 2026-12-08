@@ -4,10 +4,33 @@ import { Platform } from "react-native";
 
 import type { StudyTask } from "@/lib/study-store";
 
-const REMINDER_MINUTES = 30;
-const SUMMARY_HOUR = 20;
-const SUMMARY_MINUTE = 30;
+const DEFAULT_REMINDER_MINUTES = 30;
+const DEFAULT_SUMMARY_HOUR = 20;
+const DEFAULT_SUMMARY_MINUTE = 30;
 const LOCAL_NOTIFICATIONS_ENABLED_KEY = "talebstudy-local-notifications-enabled";
+const LOCAL_NOTIFICATIONS_PREFS_KEY = "talebstudy-local-notifications-prefs";
+
+export type LocalNotificationPreferences = {
+  enabled?: boolean;
+  minutesBeforeTask?: number;
+  dailySummaryEnabled?: boolean;
+  dailySummaryTime?: string;
+};
+
+function parseSummaryTime(time?: string) {
+  const match = time?.match(/^([01]\d|2[0-3]):([0-5]\d)$/);
+  if (!match) return { hour: DEFAULT_SUMMARY_HOUR, minute: DEFAULT_SUMMARY_MINUTE };
+  return { hour: Number(match[1]), minute: Number(match[2]) };
+}
+
+async function readStoredPrefs(): Promise<LocalNotificationPreferences> {
+  try {
+    const raw = await AsyncStorage.getItem(LOCAL_NOTIFICATIONS_PREFS_KEY);
+    return raw ? (JSON.parse(raw) as LocalNotificationPreferences) : {};
+  } catch {
+    return {};
+  }
+}
 
 export type LocalNotificationResult =
   | { ok: true; scheduled: number }
@@ -38,8 +61,15 @@ async function ensurePermission() {
   return requested.granted;
 }
 
-function parseArabicTime(time: string) {
-  const match = time.match(/(\d{1,2}):(\d{2})\s*([صم])/);
+const ARABIC_INDIC_DIGITS = "٠١٢٣٤٥٦٧٨٩";
+
+/** يحوّل الأرقام العربية-الهندية (٠١٢…) إلى لاتينية حتى يمكن تحليلها في JavaScript. */
+function normalizeDigits(value: string) {
+  return value.replace(/[٠-٩]/g, (digit) => String(ARABIC_INDIC_DIGITS.indexOf(digit)));
+}
+
+export function parseArabicTime(time: string) {
+  const match = normalizeDigits(time).match(/(\d{1,2}):(\d{2})\s*([صم])?/);
   if (!match) return null;
 
   let hour = Number(match[1]);
@@ -50,25 +80,25 @@ function parseArabicTime(time: string) {
   return { hour, minute };
 }
 
-function taskReminderDate(task: StudyTask) {
+function taskReminderDate(task: StudyTask, minutesBeforeTask: number) {
   const parsed = parseArabicTime(task.time);
   if (!parsed) return null;
 
-  const date = new Date();
-  date.setHours(parsed.hour, parsed.minute, 0, 0);
-  date.setMinutes(date.getMinutes() - REMINDER_MINUTES);
+  const base = task.dueDate ? new Date(`${task.dueDate}T00:00:00`) : new Date();
+  const date = new Date(base.getFullYear(), base.getMonth(), base.getDate(), parsed.hour, parsed.minute, 0, 0);
+  date.setMinutes(date.getMinutes() - minutesBeforeTask);
   return date;
 }
 
-async function scheduleTaskReminder(task: StudyTask) {
+async function scheduleTaskReminder(task: StudyTask, minutesBeforeTask: number) {
   if (task.status === "completed") return false;
-  const date = taskReminderDate(task);
+  const date = taskReminderDate(task, minutesBeforeTask);
   if (!date || date.getTime() <= Date.now()) return false;
 
   await Notifications.scheduleNotificationAsync({
     content: {
       title: `تذكير بالمهمة: ${task.title}`,
-      body: `تبقى 30 دقيقة على موعد ${task.type} الساعة ${task.time}.`,
+      body: `تبقى ${minutesBeforeTask} دقيقة على موعد ${task.type} الساعة ${task.time}.`,
       data: { kind: "study-task", taskId: task.id },
       ...(Platform.OS === "android" ? { channelId: "study-reminders" } : {}),
     },
@@ -80,9 +110,10 @@ async function scheduleTaskReminder(task: StudyTask) {
   return true;
 }
 
-async function scheduleDailySummary(tasks: StudyTask[]) {
+async function scheduleDailySummary(tasks: StudyTask[], summaryTime?: string) {
   const completed = tasks.filter((task) => task.status === "completed").length;
   const remaining = tasks.length - completed;
+  const { hour, minute } = parseSummaryTime(summaryTime);
 
   await Notifications.scheduleNotificationAsync({
     content: {
@@ -95,18 +126,33 @@ async function scheduleDailySummary(tasks: StudyTask[]) {
     },
     trigger: {
       type: Notifications.SchedulableTriggerInputTypes.DAILY,
-      hour: SUMMARY_HOUR,
-      minute: SUMMARY_MINUTE,
+      hour,
+      minute,
     },
   });
 }
 
-export async function scheduleTodayStudyNotifications(tasks: StudyTask[], requestPermission = true): Promise<LocalNotificationResult> {
+export async function scheduleTodayStudyNotifications(
+  tasks: StudyTask[],
+  requestPermission = true,
+  prefs?: LocalNotificationPreferences,
+): Promise<LocalNotificationResult> {
   if (Platform.OS === "web") {
     return { ok: false, reason: "web", message: "الإشعارات المحلية تعمل على جهاز iOS أو Android فقط." };
   }
 
   try {
+    const mergedPrefs: LocalNotificationPreferences = prefs
+      ? { ...(await readStoredPrefs()), ...prefs }
+      : await readStoredPrefs();
+    if (prefs) {
+      await AsyncStorage.setItem(LOCAL_NOTIFICATIONS_PREFS_KEY, JSON.stringify(mergedPrefs));
+    }
+    if (mergedPrefs.enabled === false) {
+      await cancelLocalStudyNotifications();
+      return { ok: true, scheduled: 0 };
+    }
+
     const allowed = requestPermission
       ? await ensurePermission()
       : (await Notifications.getPermissionsAsync()).granted;
@@ -123,13 +169,18 @@ export async function scheduleTodayStudyNotifications(tasks: StudyTask[], reques
       });
     }
 
+    const minutesBeforeTask = mergedPrefs.minutesBeforeTask ?? DEFAULT_REMINDER_MINUTES;
+    const dailySummaryEnabled = mergedPrefs.dailySummaryEnabled ?? true;
+
     await Notifications.cancelAllScheduledNotificationsAsync();
     const todayTasks = tasks.filter((task) => task.day === "اليوم");
-    const results = await Promise.all(todayTasks.map(scheduleTaskReminder));
-    await scheduleDailySummary(todayTasks);
+    const results = await Promise.all(todayTasks.map((task) => scheduleTaskReminder(task, minutesBeforeTask)));
+    if (dailySummaryEnabled) {
+      await scheduleDailySummary(todayTasks, mergedPrefs.dailySummaryTime);
+    }
     await AsyncStorage.setItem(LOCAL_NOTIFICATIONS_ENABLED_KEY, "true");
 
-    return { ok: true, scheduled: results.filter(Boolean).length + 1 };
+    return { ok: true, scheduled: results.filter(Boolean).length + (dailySummaryEnabled ? 1 : 0) };
   } catch (error) {
     console.warn("[LocalNotifications] Failed to schedule notifications", error);
     return { ok: false, reason: "error", message: "تعذر جدولة الإشعارات حاليًا." };
@@ -138,9 +189,13 @@ export async function scheduleTodayStudyNotifications(tasks: StudyTask[], reques
 
 export async function syncScheduledStudyNotifications(tasks: StudyTask[]) {
   if (Platform.OS === "web") return;
-  const enabled = await AsyncStorage.getItem(LOCAL_NOTIFICATIONS_ENABLED_KEY);
-  if (enabled === "true") {
-    await scheduleTodayStudyNotifications(tasks, false);
+  try {
+    const enabled = await AsyncStorage.getItem(LOCAL_NOTIFICATIONS_ENABLED_KEY);
+    if (enabled === "true") {
+      await scheduleTodayStudyNotifications(tasks, false);
+    }
+  } catch {
+    // تجاهل أخطاء التخزين المحلي أثناء المزامنة الصامتة.
   }
 }
 

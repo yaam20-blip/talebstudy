@@ -1,8 +1,10 @@
 import { MaterialIcons } from "@expo/vector-icons";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 
 import { ScreenContainer } from "@/components/screen-container";
+import { DEMO_MODE } from "@/constants/app-mode";
+import { startOAuthLogin } from "@/constants/oauth";
 import { scheduleTodayStudyNotifications } from "@/lib/local-notifications";
 import { roleLabels, statusColor, statusLabel, useStudy, type TaskType, type UserRole } from "@/lib/study-store";
 import { trpc } from "@/lib/trpc";
@@ -13,29 +15,59 @@ const skyText = "#1D5FAF";
 const ink = "#12233B";
 const muted = "#4F6075";
 const neutral = "#52657A";
-const roles: UserRole[] = ["student", "teacher", "parent", "admin"];
+const allRoles: UserRole[] = ["student", "teacher", "parent", "admin"];
+
+const arabicDateFormatter = new Intl.DateTimeFormat("ar-SA", {
+  weekday: "long",
+  day: "numeric",
+  month: "long",
+  year: "numeric",
+});
 
 export default function HomeScreen() {
-  const { tasks, role, setRole, getSubject, toggleTask, addTask } = useStudy();
-  const roleProfile = trpc.roles.profile.useQuery(undefined, { retry: false });
-  const availableRoles: UserRole[] = roleProfile.data?.roles ?? roles;
+  const { tasks, role, setRole, getSubject, toggleTask, addTask, dataState } = useStudy();
+  const roleProfile = trpc.roles.profile.useQuery(undefined, { enabled: !DEMO_MODE && (dataState === "ready" || dataState === "loading"), retry: false });
+  // لا نمنح أدوارًا عند فشل الاستعلام: في الإنتاج تظهر الأدوار المصرح بها فقط.
+  const availableRoles = useMemo<UserRole[]>(() => roleProfile.data?.roles ?? (DEMO_MODE ? allRoles : []), [roleProfile.data?.roles]);
   const [newTitle, setNewTitle] = useState("");
   const [newType, setNewType] = useState<TaskType>("درس");
   const [notificationsEnabled, setNotificationsEnabled] = useState(false);
   const [notificationBusy, setNotificationBusy] = useState(false);
   const [notificationMessage, setNotificationMessage] = useState("فعّلها ليصلك تذكير قبل كل مهمة وملخص مسائي.");
+  const [authBusy, setAuthBusy] = useState(false);
+  const [authError, setAuthError] = useState("");
+  const signIn = async () => {
+    setAuthBusy(true);
+    setAuthError("");
+    try {
+      await startOAuthLogin();
+    } catch {
+      setAuthError("تعذر بدء تسجيل الدخول. تحقق من إعداد OAuth في الخادم.");
+    } finally {
+      setAuthBusy(false);
+    }
+  };
   const todayTasks = tasks.filter((task) => task.day === "اليوم");
   const completed = todayTasks.filter((task) => task.status === "completed").length;
   const progress = todayTasks.length ? Math.round((completed / todayTasks.length) * 100) : 0;
   const minutes = todayTasks.filter((task) => task.status !== "completed").reduce((sum, task) => sum + task.duration, 0);
-  const greeting = useMemo(() => {
-    const hour = new Date().getHours();
-    return hour < 12 ? "صباح الخير" : hour < 17 ? "مساء الخير" : "مساء هادئ";
+  // نحسب التاريخ والتحية بعد التركيب لتفادي تعارض hydration في التصدير الثابت للويب (React #418).
+  const [todayLabel, setTodayLabel] = useState("");
+  const [greeting, setGreeting] = useState("أهلًا بك");
+
+  useEffect(() => {
+    const now = new Date();
+    setTodayLabel(arabicDateFormatter.format(now));
+    const hour = now.getHours();
+    setGreeting(hour < 12 ? "صباح الخير" : hour < 17 ? "مساء الخير" : "مساء هادئ");
   }, []);
 
   useEffect(() => {
     const activeRole = roleProfile.data?.activeRole;
-    if (activeRole && availableRoles.includes(activeRole) && activeRole !== role) setRole(activeRole);
+    if (!activeRole || !availableRoles.length) return;
+    if (!availableRoles.includes(role)) {
+      setRole(activeRole);
+    }
   }, [availableRoles, role, roleProfile.data?.activeRole, setRole]);
 
   const submitTask = () => {
@@ -66,14 +98,14 @@ export default function HomeScreen() {
           </View>
           <View style={styles.headerCopy}>
             <Text style={styles.greeting}>{greeting}، {roleLabels[role]}</Text>
-            <Text style={styles.date}>الثلاثاء، ٣ ديسمبر ٢٠٢٦</Text>
+            <Text style={styles.date}>{todayLabel}</Text>
           </View>
           <Pressable onPress={enableNotifications} style={styles.bell} accessibilityRole="button" accessibilityLabel="تفعيل التنبيهات اليومية">
             <MaterialIcons name={notificationsEnabled ? "notifications-active" : "notifications-none"} size={23} color={navy} />
           </Pressable>
         </View>
 
-        <Text style={styles.roleCaption}>{roleProfile.data ? "الأدوار المصرح بها في المدرسة" : "وضع المعاينة: عرض النظام حسب الصلاحية"}</Text>
+        <Text style={styles.roleCaption}>{DEMO_MODE ? "وضع المعاينة: عرض النظام حسب الصلاحية" : "الأدوار المصرح بها في المدرسة"}</Text>
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.roleList} accessibilityRole="tablist">
           {availableRoles.map((item) => (
             <Pressable
@@ -96,10 +128,16 @@ export default function HomeScreen() {
           <Pressable disabled={notificationBusy} onPress={enableNotifications} style={styles.notificationButton}><Text style={styles.notificationButtonText}>{notificationBusy ? "جارٍ..." : notificationsEnabled ? "تحديث" : "تفعيل"}</Text></Pressable>
         </View>
 
+        {dataState === "loading" && <DataStateCard title="جارٍ تحميل خطتك" text="ننتظر استجابة الخادم قبل عرض أي بيانات." />}
+        {dataState === "signed-out" && <DataStateCard title="سجّل الدخول لعرض خطتك" text="لا نعرض بيانات تجريبية داخل حساب حقيقي. سجّل الدخول ثم أعد المحاولة." actionLabel={authBusy ? "جارٍ فتح تسجيل الدخول..." : "تسجيل الدخول"} onAction={signIn} actionDisabled={authBusy} actionError={authError} />}
+        {dataState === "error" && <DataStateCard title="تعذر تحميل البيانات" text="لم نستطع الوصول إلى الخادم. لا تظهر بيانات وهمية بدلًا منها؛ أعد المحاولة بعد قليل." />}
+        {dataState === "ready" && !availableRoles.length && <DataStateCard title="لا توجد عضوية مدرسية" text="حسابك مسجل لكنه غير مرتبط بمدرسة بعد. تواصل مع إدارة المدرسة لإضافتك." />}
+        {(dataState === "demo" || dataState === "ready") && availableRoles.includes(role) && <>
         {role === "student" && <StudentPanel todayTasks={todayTasks} completed={completed} progress={progress} minutes={minutes} getSubject={getSubject} toggleTask={toggleTask} />}
         {role === "teacher" && <TeacherPanel tasks={tasks} getSubject={getSubject} newTitle={newTitle} setNewTitle={setNewTitle} newType={newType} setNewType={setNewType} submitTask={submitTask} />}
         {role === "parent" && <ParentPanel tasks={tasks} todayTasks={todayTasks} progress={progress} />}
         {role === "admin" && <AdminPanel tasks={tasks} todayTasks={todayTasks} />}
+        </>}
       </ScrollView>
     </ScreenContainer>
   );
@@ -164,6 +202,8 @@ function TeacherPanel({ tasks, getSubject, newTitle, setNewTitle, newType, setNe
   const teacherStudents = trpc.teacher.students.useQuery({ schoolId: activeSchoolId!, classId: activeClassId! }, { enabled: Boolean(meQuery.data && activeSchoolId && activeClassId), retry: false });
   const createCloudTask = trpc.tasks.create.useMutation();
   const utils = trpc.useUtils();
+  // مفتاح ثابت لكل محاولة نشر: النقر المزدوج أو إعادة المحاولة لا تنشئ نسخة ثانية.
+  const idempotencyKeyRef = useRef<string | null>(null);
   const recent = tasks.slice(-4).reverse();
   const cloudReady = Boolean(meQuery.data);
   const submitCloudTask = async () => {
@@ -171,17 +211,20 @@ function TeacherPanel({ tasks, getSubject, newTitle, setNewTitle, newType, setNe
       setCloudMessage("اختر المدرسة والصف والمادة وطالبًا واحدًا على الأقل.");
       return;
     }
+    const idempotencyKey = idempotencyKeyRef.current ?? `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+    idempotencyKeyRef.current = idempotencyKey;
     try {
-      await createCloudTask.mutateAsync({ schoolId: activeSchoolId, classId: activeClassId, subjectId, title: newTitle.trim(), type: newType, studentIds });
+      await createCloudTask.mutateAsync({ schoolId: activeSchoolId, classId: activeClassId, subjectId, title: newTitle.trim(), type: newType, studentIds, idempotencyKey });
+      idempotencyKeyRef.current = null;
       await utils.tasks.myTasks.invalidate();
       setNewTitle("");
       setStudentIds([]);
       setCloudMessage("تم نشر المهمة للطلاب المحددين.");
     } catch {
-      setCloudMessage("تعذر نشر المهمة. تحقق من تكليفك بالصف والمادة.");
+      setCloudMessage("تعذر نشر المهمة. تحقق من تكليفك بالصف والمادة؛ إعادة المحاولة آمنة ولن تكرر المهمة.");
     }
   };
-  const toggleStudent = (id: string) => setStudentIds((current) => current.includes(id) ? current.filter((item) => item !== id) : [...current, id]);
+  const toggleStudent = (id: string) => { idempotencyKeyRef.current = null; setStudentIds((current) => current.includes(id) ? current.filter((item) => item !== id) : [...current, id]); };
   return <>
     <View style={styles.roleHero}>
       <View style={styles.roleHeroIcon} accessible={false}><MaterialIcons accessible={false} name="edit-note" size={28} color="#9CC7FF" /></View>
@@ -191,8 +234,8 @@ function TeacherPanel({ tasks, getSubject, newTitle, setNewTitle, newType, setNe
       <Text style={styles.cardTitle}>إضافة مهمة جديدة</Text>
       <TextInput
         value={newTitle}
-        onChangeText={setNewTitle}
-        onSubmitEditing={submitTask}
+        onChangeText={(value) => { idempotencyKeyRef.current = null; setNewTitle(value); }}
+        onSubmitEditing={cloudReady ? () => void submitCloudTask() : submitTask}
         returnKeyType="done"
         placeholder="مثال: امتحان الوحدة الأولى"
         placeholderTextColor="#52657A"
@@ -205,7 +248,7 @@ function TeacherPanel({ tasks, getSubject, newTitle, setNewTitle, newType, setNe
         {(["درس", "واجب", "امتحان"] as TaskType[]).map((type) => (
           <Pressable
             key={type}
-            onPress={() => setNewType(type)}
+            onPress={() => { idempotencyKeyRef.current = null; setNewType(type); }}
             accessibilityRole="radio"
             accessibilityLabel={`نوع المهمة: ${type}`}
             accessibilityState={{ selected: newType === type }}
@@ -217,11 +260,11 @@ function TeacherPanel({ tasks, getSubject, newTitle, setNewTitle, newType, setNe
       </View>
       {cloudReady && <>
         <Text style={styles.formLabel}>المدرسة</Text>
-        <View style={styles.selectorRow}>{teacherSchools.data?.map((school) => <Pressable key={school.id} onPress={() => { setSchoolId(school.id); setClassId(null); setSubjectId(null); setStudentIds([]); }} style={[styles.selectorChip, activeSchoolId === school.id && styles.selectorChipActive]}><Text style={[styles.selectorText, activeSchoolId === school.id && styles.selectorTextActive]}>{school.name}</Text></Pressable>)}</View>
+        <View style={styles.selectorRow}>{teacherSchools.data?.map((school) => <Pressable key={school.id} onPress={() => { idempotencyKeyRef.current = null; setSchoolId(school.id); setClassId(null); setSubjectId(null); setStudentIds([]); }} style={[styles.selectorChip, activeSchoolId === school.id && styles.selectorChipActive]}><Text style={[styles.selectorText, activeSchoolId === school.id && styles.selectorTextActive]}>{school.name}</Text></Pressable>)}</View>
         <Text style={styles.formLabel}>الصف</Text>
-        <View style={styles.selectorRow}>{teacherClasses.data?.map((item) => <Pressable key={item.id} onPress={() => { setClassId(item.id); setSubjectId(null); setStudentIds([]); }} style={[styles.selectorChip, activeClassId === item.id && styles.selectorChipActive]}><Text style={[styles.selectorText, activeClassId === item.id && styles.selectorTextActive]}>{item.name}</Text></Pressable>)}</View>
+        <View style={styles.selectorRow}>{teacherClasses.data?.map((item) => <Pressable key={item.id} onPress={() => { idempotencyKeyRef.current = null; setClassId(item.id); setSubjectId(null); setStudentIds([]); }} style={[styles.selectorChip, activeClassId === item.id && styles.selectorChipActive]}><Text style={[styles.selectorText, activeClassId === item.id && styles.selectorTextActive]}>{item.name}</Text></Pressable>)}</View>
         <Text style={styles.formLabel}>المادة</Text>
-        <View style={styles.selectorRow}>{teacherSubjects.data?.map((item) => <Pressable key={item.id} onPress={() => setSubjectId(item.id)} style={[styles.selectorChip, subjectId === item.id && styles.selectorChipActive]}><Text style={[styles.selectorText, subjectId === item.id && styles.selectorTextActive]}>{item.name}</Text></Pressable>)}</View>
+        <View style={styles.selectorRow}>{teacherSubjects.data?.map((item) => <Pressable key={item.id} onPress={() => { idempotencyKeyRef.current = null; setSubjectId(item.id); }} style={[styles.selectorChip, subjectId === item.id && styles.selectorChipActive]}><Text style={[styles.selectorText, subjectId === item.id && styles.selectorTextActive]}>{item.name}</Text></Pressable>)}</View>
         <Text style={styles.formLabel}>الطلاب ({studentIds.length} محدد)</Text>
         <View style={styles.studentList}>{teacherStudents.data?.map((item) => <Pressable key={item.id} onPress={() => toggleStudent(item.openId)} style={[styles.studentRow, studentIds.includes(item.openId) && styles.studentRowActive]} accessibilityRole="checkbox" accessibilityState={{ checked: studentIds.includes(item.openId) }}><Text style={styles.studentName}>{item.name || item.openId}</Text><MaterialIcons name={studentIds.includes(item.openId) ? "check-box" : "check-box-outline-blank"} size={20} color={studentIds.includes(item.openId) ? skyText : muted} /></Pressable>)}</View>
         {cloudMessage ? <Text style={styles.formMessage}>{cloudMessage}</Text> : null}
@@ -240,7 +283,7 @@ function TeacherPanel({ tasks, getSubject, newTitle, setNewTitle, newType, setNe
       <Text style={styles.formHint}>{cloudReady ? "تظهر القوائم حسب تكليفاتك الفعالة، ويتحقق الخادم من الصلاحيات قبل النشر." : "ستضاف المهمة افتراضيًا إلى مادة الرياضيات الساعة 8:00 م في وضع المعاينة."}</Text>
     </View>
     <View style={styles.sectionHeader}>
-      <View><Text style={styles.sectionTitle}>آخر المهام المضافة</Text><Text style={styles.sectionSubtitle}>يمكن تطويرها لاحقًا لتحديد الفصل والصف</Text></View>
+      <View><Text style={styles.sectionTitle}>آخر المهام المضافة</Text><Text style={styles.sectionSubtitle}>أحدث المهام المنشورة لطلابك</Text></View>
     </View>
     <View style={styles.taskList}>{recent.map((task) => <TaskCard key={task.id} task={task} subject={getSubject(task.subjectId)} />)}</View>
   </>;
@@ -252,7 +295,7 @@ function ParentPanel({ tasks, todayTasks, progress }: { tasks: ReturnType<typeof
   return <>
     <View style={styles.roleHero}>
       <View style={styles.roleHeroIcon} accessible={false}><MaterialIcons accessible={false} name="family-restroom" size={27} color="#9CC7FF" /></View>
-      <View style={styles.roleHeroCopy}><Text style={styles.roleHeroTitle}>متابعة المنزل</Text><Text style={styles.roleHeroText}>تابع إنجاز محمد وشجّعه على الالتزام بخطة اليوم.</Text></View>
+      <View style={styles.roleHeroCopy}><Text style={styles.roleHeroTitle}>متابعة المنزل</Text><Text style={styles.roleHeroText}>تابع إنجاز أبنائك وشجّعهم على الالتزام بخطة اليوم.</Text></View>
     </View>
     <View style={styles.parentStats}>
       <StatBox icon="task-alt" label="إنجاز اليوم" value={`${progress}%`} color={skyText} />
@@ -278,14 +321,21 @@ function ParentPanel({ tasks, todayTasks, progress }: { tasks: ReturnType<typeof
 function AdminPanel({ tasks, todayTasks }: { tasks: ReturnType<typeof useStudy>["tasks"]; todayTasks: ReturnType<typeof useStudy>["tasks"] }) {
   const completed = tasks.filter((task) => task.status === "completed").length;
   const exams = tasks.filter((task) => task.type === "امتحان").length;
+  const schools = trpc.school.managedSchools.useQuery(undefined, { enabled: !DEMO_MODE, retry: false });
+  const activeSchoolId = schools.data?.[0]?.id;
+  const members = trpc.memberships.members.useQuery({ schoolId: activeSchoolId! }, { enabled: Boolean(activeSchoolId), retry: false });
+  const activeMembers = members.data?.filter((member) => member.active).length;
+  const teachers = members.data?.filter((member) => member.active && member.role === "teacher").length;
+  const usersLabel = members.isSuccess ? String(activeMembers ?? 0) : "—";
+  const teachersLabel = members.isSuccess ? String(teachers ?? 0) : "—";
   return <>
     <View style={styles.roleHero}>
       <View style={styles.roleHeroIcon} accessible={false}><MaterialIcons accessible={false} name="admin-panel-settings" size={27} color="#9CC7FF" /></View>
       <View style={styles.roleHeroCopy}><Text style={styles.roleHeroTitle}>لوحة إدارة المدرسة</Text><Text style={styles.roleHeroText}>إشراف عام على خطط المعلمين ومتابعة تفاعل الطلاب وأولياء الأمور.</Text></View>
     </View>
     <View style={styles.adminGrid}>
-      <StatBox icon="groups" label="المستخدمون" value="128" color={skyText} />
-      <StatBox icon="school" label="المعلمون" value="18" color="#6E43B8" />
+      <StatBox icon="groups" label="الأعضاء النشطون" value={usersLabel} color={skyText} />
+      <StatBox icon="school" label="المعلمون النشطون" value={teachersLabel} color="#6E43B8" />
       <StatBox icon="task-alt" label="المهام المنشورة" value={`${tasks.length}`} color="#16865A" />
       <StatBox icon="quiz" label="الامتحانات" value={`${exams}`} color="#946200" />
     </View>
@@ -293,9 +343,18 @@ function AdminPanel({ tasks, todayTasks }: { tasks: ReturnType<typeof useStudy>[
       <View style={styles.cardHeader}><Text style={styles.cardTitle}>حالة النظام اليوم</Text><View style={styles.liveBadge}><View style={styles.liveDot} accessible={false} /><Text style={styles.liveText}>مباشر</Text></View></View>
       <View style={styles.adminRow}><Text style={styles.adminValue}>{todayTasks.length}</Text><Text style={styles.adminLabel}>مهام مجدولة اليوم</Text></View>
       <View style={styles.adminRow}><Text style={styles.adminValue}>{completed}</Text><Text style={styles.adminLabel}>إنجازات مسجلة</Text></View>
-      <View style={styles.adminRow}><Text style={styles.adminValue}>92%</Text><Text style={styles.adminLabel}>التزام المعلمين بإضافة الخطط</Text></View>
+      <View style={styles.adminRow}><Text style={styles.adminValue}>{schools.isSuccess ? (schools.data?.[0]?.classCount ?? 0) : "—"}</Text><Text style={styles.adminLabel}>الصفوف في المدرسة</Text></View>
     </View>
   </>;
+}
+
+function DataStateCard({ title, text, actionLabel, onAction, actionDisabled, actionError }: { title: string; text: string; actionLabel?: string; onAction?: () => void; actionDisabled?: boolean; actionError?: string }) {
+  return <View style={styles.formCard}>
+    <Text style={styles.cardTitle}>{title}</Text>
+    <Text style={styles.formHint}>{text}</Text>
+    {actionLabel && onAction ? <Pressable disabled={actionDisabled} onPress={onAction} style={[styles.primaryButton, actionDisabled && styles.primaryButtonDisabled]} accessibilityRole="button"><Text style={styles.primaryButtonText}>{actionLabel}</Text></Pressable> : null}
+    {actionError ? <Text style={styles.formHint}>{actionError}</Text> : null}
+  </View>;
 }
 
 function StatBox({ icon, label, value, color }: { icon: keyof typeof MaterialIcons.glyphMap; label: string; value: string; color: string }) {

@@ -16,11 +16,11 @@ export async function getRoleMemberships(user: { openId: string; name?: string |
   const userId = await ensureNotificationUser(user);
   const result = await getNotificationPool().query<RoleMembership>(
     `SELECT sm.id AS "membershipId", sm.school_id AS "schoolId", s.name AS "schoolName", sm.role,
-            cm.class_id AS "classId", c.name AS "className", c.grade
+            c.id AS "classId", c.name AS "className", c.grade
      FROM school_memberships sm
      JOIN schools s ON s.id = sm.school_id
      LEFT JOIN class_members cm ON cm.student_id = sm.user_id AND sm.role = 'student'
-     LEFT JOIN classes c ON c.id = cm.class_id
+     LEFT JOIN classes c ON c.id = cm.class_id AND c.school_id = sm.school_id
      JOIN app_users au ON au.id = sm.user_id
      WHERE au.open_id = $1 AND sm.active = true
      ORDER BY s.name, sm.role`,

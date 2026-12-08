@@ -1,3 +1,4 @@
+import { TRPCError } from "@trpc/server";
 import { z } from "zod";
 
 import { protectedProcedure, router } from "./_core/trpc";
@@ -9,6 +10,13 @@ import {
   updateNotificationPreferences,
 } from "./notifications-db";
 import { sendExpoPushNotifications } from "./push-notifications";
+
+const SEND_TEST_COOLDOWN_MS = 30_000;
+const lastTestPushByUser = new Map<string, number>();
+
+export function resetSendTestCooldown() {
+  lastTestPushByUser.clear();
+}
 
 const preferencesInput = z.object({
   enabled: z.boolean(),
@@ -38,7 +46,7 @@ export const notificationRouter = router({
   }),
 
   registerDevice: protectedProcedure.input(z.object({
-    expoPushToken: z.string().regex(/^ExponentPushToken\[.+\]$/),
+    expoPushToken: z.string().max(255).regex(/^Expo(nent)?PushToken\[[^\]]+\]$/),
     platform: z.enum(["ios", "android"]),
     deviceName: z.string().max(120).optional(),
     appVersion: z.string().max(32).optional(),
@@ -51,6 +59,17 @@ export const notificationRouter = router({
 
   sendTest: protectedProcedure.mutation(async ({ ctx }) => {
     const user = currentUser(ctx);
+    const now = Date.now();
+    const lastSent = lastTestPushByUser.get(user.openId) ?? 0;
+    if (now - lastSent < SEND_TEST_COOLDOWN_MS) {
+      throw new TRPCError({
+        code: "TOO_MANY_REQUESTS",
+        message: "يرجى الانتظار 30 ثانية قبل إرسال إشعار اختبار آخر.",
+      });
+    }
+    if (lastTestPushByUser.size > 5_000) lastTestPushByUser.clear();
+    lastTestPushByUser.set(user.openId, now);
+
     const userId = await ensureNotificationUser(user);
     const devices = await getActiveNotificationTokens(userId);
     const result = await sendExpoPushNotifications(devices.map((device) => ({

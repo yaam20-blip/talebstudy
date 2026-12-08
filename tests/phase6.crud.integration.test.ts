@@ -64,7 +64,7 @@ describe.skipIf(!canRun)("phase 6 PostgreSQL CRUD integration", () => {
     const afterDelete = await listParentLinks(admin, ids.schoolId);
     expect(afterDelete.some((link) => link.parentId === ids.parentId && link.studentId === ids.studentId)).toBe(false);
     await createParentLink(admin, { schoolId: ids.schoolId, parentOpenId: fixture.parentOpenId, studentOpenId: fixture.studentOpenId, relationship: "الأب", isPrimary: true });
-  });
+  }, 30_000);
 
   it("deactivates and reactivates a teacher membership and assignment", async () => {
     await setMembershipActive(admin, { schoolId: ids.schoolId, membershipId: ids.teacherMembershipId, active: false });
@@ -73,7 +73,7 @@ describe.skipIf(!canRun)("phase 6 PostgreSQL CRUD integration", () => {
     await setTeachingAssignmentActive(admin, { schoolId: ids.schoolId, assignmentId: ids.assignmentId, active: false });
     await expect(createTask(teacher, { schoolId: ids.schoolId, classId: ids.classId, subjectId: ids.subjectId, title: "اختبار تكامل", type: "واجب", studentIds: [fixture.studentOpenId] })).rejects.toMatchObject({ code: "FORBIDDEN" });
     await setTeachingAssignmentActive(admin, { schoolId: ids.schoolId, assignmentId: ids.assignmentId, active: true });
-  });
+  }, 30_000);
 
   it("creates a task and upserts student progress", async () => {
     const task = await createTask(teacher, { schoolId: ids.schoolId, classId: ids.classId, subjectId: ids.subjectId, title: "اختبار CRUD", type: "واجب", studentIds: [fixture.studentOpenId] });

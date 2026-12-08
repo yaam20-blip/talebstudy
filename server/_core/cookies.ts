@@ -6,7 +6,11 @@ import {
 } from "../../shared/const.js";
 
 function isSecureRequest(req: Request) {
-  if (req.protocol === "https") return true;
+  if (req.secure || req.protocol === "https") return true;
+
+  // لا نثق في x-forwarded-proto إلا إذا كان trust proxy مفعّلاً في Express.
+  const trustProxy = req.app?.get?.("trust proxy");
+  if (!trustProxy) return false;
 
   const forwardedProto = req.headers["x-forwarded-proto"];
   if (!forwardedProto) return false;

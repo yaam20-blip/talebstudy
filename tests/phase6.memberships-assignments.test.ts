@@ -64,11 +64,11 @@ describe("phase 6: memberships and teaching assignments", () => {
     const result = await upsertSchoolMembership(admin, { schoolId, openId: teacher.openId, name: teacher.name, role: "teacher" });
 
     expect(result).toMatchObject({ membershipId: "membership-1", role: "teacher", active: true });
-    expect(query).toHaveBeenLastCalledWith(expect.stringContaining("INSERT INTO school_memberships"), [schoolId, `${teacher.openId}-db-id`, "teacher"]);
+    expect(query).toHaveBeenCalledWith(expect.stringContaining("INSERT INTO school_memberships"), [schoolId, `${teacher.openId}-db-id`, "teacher"]);
   });
 
   it("rejects parent/student links when either membership is inactive", async () => {
-    poolWithQuery([{ id: "admin-membership" }], [{ parentAllowed: false, studentAllowed: true }]);
+    poolWithQuery([{ id: "admin-membership" }], [{ parentId: null, studentId: "student-db-id" }]);
 
     await expect(createParentLink(admin, {
       schoolId,
@@ -93,7 +93,7 @@ describe("phase 6: memberships and teaching assignments", () => {
     const query = poolWithQuery([{ id: "admin-membership" }], [{ id: assignmentId, teacherName: "المعلم", className: "السادس أ", subjectName: "الرياضيات", active: true }]);
     const listed = await listTeachingAssignments(admin, schoolId);
     expect(listed).toHaveLength(1);
-    expect(query).toHaveBeenCalledWith(expect.stringContaining("WHERE c.school_id = $1"), [schoolId]);
+    expect(query).toHaveBeenCalledWith(expect.stringContaining("WHERE c.school_id = $1"), [schoolId, 50, 0]);
 
     poolWithQuery([{ id: "admin-membership" }], [{ id: assignmentId, active: false }]);
     await expect(setTeachingAssignmentActive(admin, { schoolId, assignmentId, active: false })).resolves.toMatchObject({ id: assignmentId, active: false });

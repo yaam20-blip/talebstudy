@@ -11,12 +11,12 @@ const schemeFromBundleId = `manus${timestamp}`;
 const extra = (Constants.expoConfig?.extra ?? {}) as Record<string, string | undefined>;
 
 const env = {
-  portal: extra.oauthPortalUrl ?? process.env.EXPO_PUBLIC_OAUTH_PORTAL_URL ?? "",
-  server: extra.oauthServerUrl ?? process.env.EXPO_PUBLIC_OAUTH_SERVER_URL ?? "",
-  appId: extra.appId ?? process.env.EXPO_PUBLIC_APP_ID ?? "",
-  ownerId: process.env.EXPO_PUBLIC_OWNER_OPEN_ID ?? "",
-  ownerName: process.env.EXPO_PUBLIC_OWNER_NAME ?? "",
-  apiBaseUrl: extra.apiBaseUrl ?? process.env.EXPO_PUBLIC_API_BASE_URL ?? "",
+  portal: extra.oauthPortalUrl || process.env.EXPO_PUBLIC_OAUTH_PORTAL_URL || "",
+  server: extra.oauthServerUrl || process.env.EXPO_PUBLIC_OAUTH_SERVER_URL || "",
+  appId: extra.appId || process.env.EXPO_PUBLIC_APP_ID || "",
+  ownerId: process.env.EXPO_PUBLIC_OWNER_OPEN_ID || "",
+  ownerName: process.env.EXPO_PUBLIC_OWNER_NAME || "",
+  apiBaseUrl: extra.apiBaseUrl || process.env.EXPO_PUBLIC_API_BASE_URL || "",
   deepLinkScheme: schemeFromBundleId,
 };
 
@@ -55,17 +55,6 @@ export function getApiBaseUrl(): string {
 export const SESSION_TOKEN_KEY = "app_session_token";
 export const USER_INFO_KEY = "manus-runtime-user-info";
 
-const encodeState = (value: string) => {
-  if (typeof globalThis.btoa === "function") {
-    return globalThis.btoa(value);
-  }
-  const BufferImpl = (globalThis as Record<string, any>).Buffer;
-  if (BufferImpl) {
-    return BufferImpl.from(value, "utf-8").toString("base64");
-  }
-  return value;
-};
-
 /**
  * Get the redirect URI for OAuth callback.
  * - Web: uses API server callback endpoint
@@ -81,12 +70,19 @@ export const getRedirectUri = () => {
   }
 };
 
-export const getLoginUrl = () => {
+export const getLoginUrl = async () => {
   if (!OAUTH_PORTAL_URL || !APP_ID) {
     throw new Error("Manus login configuration is unavailable");
   }
   const redirectUri = getRedirectUri();
-  const state = encodeState(redirectUri);
+  // الـstate يوقّعه الخادم ويربطه بكوكي CSRF بدل base64 قابل للتلاعب.
+  const response = await fetch(
+    `${getApiBaseUrl()}/api/oauth/state?redirectUri=${encodeURIComponent(redirectUri)}`,
+    { credentials: "include" },
+  );
+  if (!response.ok) throw new Error("Failed to obtain OAuth state");
+  const { state } = (await response.json()) as { state?: string };
+  if (!state) throw new Error("OAuth state missing");
 
   const url = new URL(`${OAUTH_PORTAL_URL}/app-auth`);
   url.searchParams.set("appId", APP_ID);
@@ -108,7 +104,7 @@ export const getLoginUrl = () => {
  * @returns Always null, the callback is handled via deep link.
  */
 export async function startOAuthLogin(): Promise<string | null> {
-  const loginUrl = getLoginUrl();
+  const loginUrl = await getLoginUrl();
 
   if (ReactNative.Platform.OS === "web") {
     // On web, just redirect
@@ -121,7 +117,7 @@ export async function startOAuthLogin(): Promise<string | null> {
   const supported = await Linking.canOpenURL(loginUrl);
   if (!supported) {
     console.warn("[OAuth] Cannot open login URL: URL scheme not supported");
-    // 可考虑抛出错误或返回错误状态，让调用方处理
+    // يمكن للمستدعي عرض رسالة بدل فتح متصفح غير مدعوم.
     return null;
   }
 
@@ -129,7 +125,7 @@ export async function startOAuthLogin(): Promise<string | null> {
     await Linking.openURL(loginUrl);
   } catch {
     console.error("[OAuth] Failed to open login URL");
-    // 可考虑抛出错误让调用方处理
+    // نعيد null لأن المستدعي هو من يقرر عرض الخطأ للمستخدم.
   }
 
   // The OAuth callback will reopen the app via deep link.
