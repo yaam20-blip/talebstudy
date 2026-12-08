@@ -1,0 +1,445 @@
+import { MaterialIcons } from "@expo/vector-icons";
+import { useEffect, useMemo, useState } from "react";
+import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+
+import { ScreenContainer } from "@/components/screen-container";
+import { scheduleTodayStudyNotifications } from "@/lib/local-notifications";
+import { roleLabels, statusColor, statusLabel, useStudy, type TaskType, type UserRole } from "@/lib/study-store";
+import { trpc } from "@/lib/trpc";
+
+const navy = "#0D2747";
+const sky = "#4F9CF9";
+const skyText = "#1D5FAF";
+const ink = "#12233B";
+const muted = "#4F6075";
+const neutral = "#52657A";
+const roles: UserRole[] = ["student", "teacher", "parent", "admin"];
+
+export default function HomeScreen() {
+  const { tasks, role, setRole, getSubject, toggleTask, addTask } = useStudy();
+  const roleProfile = trpc.roles.profile.useQuery(undefined, { retry: false });
+  const availableRoles: UserRole[] = roleProfile.data?.roles ?? roles;
+  const [newTitle, setNewTitle] = useState("");
+  const [newType, setNewType] = useState<TaskType>("درس");
+  const [notificationsEnabled, setNotificationsEnabled] = useState(false);
+  const [notificationBusy, setNotificationBusy] = useState(false);
+  const [notificationMessage, setNotificationMessage] = useState("فعّلها ليصلك تذكير قبل كل مهمة وملخص مسائي.");
+  const todayTasks = tasks.filter((task) => task.day === "اليوم");
+  const completed = todayTasks.filter((task) => task.status === "completed").length;
+  const progress = todayTasks.length ? Math.round((completed / todayTasks.length) * 100) : 0;
+  const minutes = todayTasks.filter((task) => task.status !== "completed").reduce((sum, task) => sum + task.duration, 0);
+  const greeting = useMemo(() => {
+    const hour = new Date().getHours();
+    return hour < 12 ? "صباح الخير" : hour < 17 ? "مساء الخير" : "مساء هادئ";
+  }, []);
+
+  useEffect(() => {
+    const activeRole = roleProfile.data?.activeRole;
+    if (activeRole && availableRoles.includes(activeRole) && activeRole !== role) setRole(activeRole);
+  }, [availableRoles, role, roleProfile.data?.activeRole, setRole]);
+
+  const submitTask = () => {
+    const title = newTitle.trim();
+    if (!title) return;
+    addTask({ title, type: newType, subjectId: "math" });
+    setNewTitle("");
+  };
+
+  const enableNotifications = async () => {
+    setNotificationBusy(true);
+    const result = await scheduleTodayStudyNotifications(tasks);
+    setNotificationBusy(false);
+    if (result.ok) {
+      setNotificationsEnabled(true);
+      setNotificationMessage(`تم تفعيل ${result.scheduled} تنبيهات لخطة اليوم.`);
+    } else {
+      setNotificationMessage(result.message);
+    }
+  };
+
+  return (
+    <ScreenContainer safeAreaClassName="bg-[#F8FBFF]" edges={["top", "left", "right"]}>
+      <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
+        <View style={styles.headerRow}>
+          <View style={styles.avatar} accessible={false}>
+            <Text style={styles.avatarText}>{role === "teacher" ? "م" : role === "parent" ? "و" : role === "admin" ? "إ" : "ط"}</Text>
+          </View>
+          <View style={styles.headerCopy}>
+            <Text style={styles.greeting}>{greeting}، {roleLabels[role]}</Text>
+            <Text style={styles.date}>الثلاثاء، ٣ ديسمبر ٢٠٢٦</Text>
+          </View>
+          <Pressable onPress={enableNotifications} style={styles.bell} accessibilityRole="button" accessibilityLabel="تفعيل التنبيهات اليومية">
+            <MaterialIcons name={notificationsEnabled ? "notifications-active" : "notifications-none"} size={23} color={navy} />
+          </Pressable>
+        </View>
+
+        <Text style={styles.roleCaption}>{roleProfile.data ? "الأدوار المصرح بها في المدرسة" : "وضع المعاينة: عرض النظام حسب الصلاحية"}</Text>
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.roleList} accessibilityRole="tablist">
+          {availableRoles.map((item) => (
+            <Pressable
+              key={item}
+              onPress={() => setRole(item)}
+              accessibilityRole="tab"
+              accessibilityLabel={`عرض ${roleLabels[item]}`}
+              accessibilityState={{ selected: role === item }}
+              accessibilityHint="يبدّل لوحة المعلومات المعروضة حسب الصلاحية"
+              style={[styles.roleChip, role === item && styles.roleChipActive]}
+            >
+              <Text style={[styles.roleText, role === item && styles.roleTextActive]}>{roleLabels[item]}</Text>
+            </Pressable>
+          ))}
+        </ScrollView>
+
+        <View style={styles.notificationCard}>
+          <View style={styles.notificationIcon}><MaterialIcons name={notificationsEnabled ? "notifications-active" : "notifications-none"} size={22} color={skyText} /></View>
+          <View style={styles.notificationCopy}><Text style={styles.notificationTitle}>التنبيهات اليومية</Text><Text style={styles.notificationText}>{notificationMessage}</Text></View>
+          <Pressable disabled={notificationBusy} onPress={enableNotifications} style={styles.notificationButton}><Text style={styles.notificationButtonText}>{notificationBusy ? "جارٍ..." : notificationsEnabled ? "تحديث" : "تفعيل"}</Text></Pressable>
+        </View>
+
+        {role === "student" && <StudentPanel todayTasks={todayTasks} completed={completed} progress={progress} minutes={minutes} getSubject={getSubject} toggleTask={toggleTask} />}
+        {role === "teacher" && <TeacherPanel tasks={tasks} getSubject={getSubject} newTitle={newTitle} setNewTitle={setNewTitle} newType={newType} setNewType={setNewType} submitTask={submitTask} />}
+        {role === "parent" && <ParentPanel tasks={tasks} todayTasks={todayTasks} progress={progress} />}
+        {role === "admin" && <AdminPanel tasks={tasks} todayTasks={todayTasks} />}
+      </ScrollView>
+    </ScreenContainer>
+  );
+}
+
+type TaskViewProps = {
+  todayTasks: ReturnType<typeof useStudy>["tasks"];
+  completed: number;
+  progress: number;
+  minutes: number;
+  getSubject: ReturnType<typeof useStudy>["getSubject"];
+  toggleTask: ReturnType<typeof useStudy>["toggleTask"];
+};
+
+function StudentPanel({ todayTasks, completed, progress, minutes, getSubject, toggleTask }: TaskViewProps) {
+  return <>
+    <View style={styles.heroCard}>
+      <View style={styles.heroText}>
+        <Text style={styles.eyebrow}>خطة الطالب اليوم</Text>
+        <Text style={styles.heroTitle}>خطوة صغيرة اليوم،{`\n`}فرق كبير غدًا</Text>
+        <Text style={styles.heroCaption}>{minutes} دقيقة مذاكرة متبقية</Text>
+      </View>
+      <View style={styles.ring} accessible={false}>
+        <Text style={styles.ringNumber}>{progress}%</Text>
+        <Text style={styles.ringLabel}>إنجاز</Text>
+      </View>
+    </View>
+    <View style={styles.progressTrack} accessible={false}>
+      <View style={[styles.progressFill, { width: `${Math.max(progress, 5)}%` }]} />
+    </View>
+    <View style={styles.progressMeta}>
+      <Text style={styles.metaText}>{completed} من {todayTasks.length} مهام مكتملة</Text>
+      <Text style={styles.metaText}>استمر، أنت رائع</Text>
+    </View>
+    <View style={styles.sectionHeader}>
+      <View>
+        <Text style={styles.sectionTitle}>مهام اليوم</Text>
+        <Text style={styles.sectionSubtitle}>اضغط على المهمة لتحديث حالتها</Text>
+      </View>
+      <View style={styles.countPill} accessible={false}><Text style={styles.countPillText}>{todayTasks.length}</Text></View>
+    </View>
+    <View style={styles.taskList}>{todayTasks.map((task) => <TaskCard key={task.id} task={task} subject={getSubject(task.subjectId)} onPress={() => toggleTask(task.id)} />)}</View>
+    <View style={styles.tipCard}>
+      <View style={styles.tipIcon} accessible={false}><MaterialIcons accessible={false} name="lightbulb" size={22} color="#946200" /></View>
+      <View style={styles.tipCopy}><Text style={styles.tipTitle}>نصيحة اليوم</Text><Text style={styles.tipText}>ابدأ بالمهمة الأقصر، وستشعر بدفعة جميلة لإكمال الباقي.</Text></View>
+    </View>
+  </>;
+}
+
+function TeacherPanel({ tasks, getSubject, newTitle, setNewTitle, newType, setNewType, submitTask }: { tasks: ReturnType<typeof useStudy>["tasks"]; getSubject: ReturnType<typeof useStudy>["getSubject"]; newTitle: string; setNewTitle: (value: string) => void; newType: TaskType; setNewType: (value: TaskType) => void; submitTask: () => void }) {
+  const meQuery = trpc.auth.me.useQuery(undefined, { retry: false });
+  const teacherSchools = trpc.teacher.schools.useQuery(undefined, { enabled: Boolean(meQuery.data), retry: false });
+  const [schoolId, setSchoolId] = useState<string | null>(null);
+  const [classId, setClassId] = useState<string | null>(null);
+  const [subjectId, setSubjectId] = useState<string | null>(null);
+  const [studentIds, setStudentIds] = useState<string[]>([]);
+  const [cloudMessage, setCloudMessage] = useState("");
+  const activeSchoolId = schoolId ?? teacherSchools.data?.[0]?.id ?? null;
+  const teacherClasses = trpc.teacher.classes.useQuery({ schoolId: activeSchoolId! }, { enabled: Boolean(meQuery.data && activeSchoolId), retry: false });
+  const activeClassId = classId ?? teacherClasses.data?.[0]?.id ?? null;
+  const teacherSubjects = trpc.teacher.subjects.useQuery({ schoolId: activeSchoolId!, classId: activeClassId! }, { enabled: Boolean(meQuery.data && activeSchoolId && activeClassId), retry: false });
+  const teacherStudents = trpc.teacher.students.useQuery({ schoolId: activeSchoolId!, classId: activeClassId! }, { enabled: Boolean(meQuery.data && activeSchoolId && activeClassId), retry: false });
+  const createCloudTask = trpc.tasks.create.useMutation();
+  const utils = trpc.useUtils();
+  const recent = tasks.slice(-4).reverse();
+  const cloudReady = Boolean(meQuery.data);
+  const submitCloudTask = async () => {
+    if (!activeSchoolId || !activeClassId || !subjectId || !newTitle.trim() || !studentIds.length) {
+      setCloudMessage("اختر المدرسة والصف والمادة وطالبًا واحدًا على الأقل.");
+      return;
+    }
+    try {
+      await createCloudTask.mutateAsync({ schoolId: activeSchoolId, classId: activeClassId, subjectId, title: newTitle.trim(), type: newType, studentIds });
+      await utils.tasks.myTasks.invalidate();
+      setNewTitle("");
+      setStudentIds([]);
+      setCloudMessage("تم نشر المهمة للطلاب المحددين.");
+    } catch {
+      setCloudMessage("تعذر نشر المهمة. تحقق من تكليفك بالصف والمادة.");
+    }
+  };
+  const toggleStudent = (id: string) => setStudentIds((current) => current.includes(id) ? current.filter((item) => item !== id) : [...current, id]);
+  return <>
+    <View style={styles.roleHero}>
+      <View style={styles.roleHeroIcon} accessible={false}><MaterialIcons accessible={false} name="edit-note" size={28} color="#9CC7FF" /></View>
+      <View style={styles.roleHeroCopy}><Text style={styles.roleHeroTitle}>لوحة المعلم</Text><Text style={styles.roleHeroText}>أضف عناوين الدروس والواجبات والامتحانات إلى خطة طلابك.</Text></View>
+    </View>
+    <View style={styles.formCard}>
+      <Text style={styles.cardTitle}>إضافة مهمة جديدة</Text>
+      <TextInput
+        value={newTitle}
+        onChangeText={setNewTitle}
+        onSubmitEditing={submitTask}
+        returnKeyType="done"
+        placeholder="مثال: امتحان الوحدة الأولى"
+        placeholderTextColor="#52657A"
+        style={styles.input}
+        textAlign="right"
+        accessibilityLabel="عنوان المهمة الجديدة"
+        accessibilityHint="اكتب عنوان الدرس أو الواجب أو الامتحان ثم اضغط إضافة إلى خطة اليوم"
+      />
+      <View style={styles.typeRow} accessibilityRole="radiogroup">
+        {(["درس", "واجب", "امتحان"] as TaskType[]).map((type) => (
+          <Pressable
+            key={type}
+            onPress={() => setNewType(type)}
+            accessibilityRole="radio"
+            accessibilityLabel={`نوع المهمة: ${type}`}
+            accessibilityState={{ selected: newType === type }}
+            style={[styles.typeChip, newType === type && styles.typeChipActive]}
+          >
+            <Text style={[styles.typeText, newType === type && styles.typeTextActive]}>{type}</Text>
+          </Pressable>
+        ))}
+      </View>
+      {cloudReady && <>
+        <Text style={styles.formLabel}>المدرسة</Text>
+        <View style={styles.selectorRow}>{teacherSchools.data?.map((school) => <Pressable key={school.id} onPress={() => { setSchoolId(school.id); setClassId(null); setSubjectId(null); setStudentIds([]); }} style={[styles.selectorChip, activeSchoolId === school.id && styles.selectorChipActive]}><Text style={[styles.selectorText, activeSchoolId === school.id && styles.selectorTextActive]}>{school.name}</Text></Pressable>)}</View>
+        <Text style={styles.formLabel}>الصف</Text>
+        <View style={styles.selectorRow}>{teacherClasses.data?.map((item) => <Pressable key={item.id} onPress={() => { setClassId(item.id); setSubjectId(null); setStudentIds([]); }} style={[styles.selectorChip, activeClassId === item.id && styles.selectorChipActive]}><Text style={[styles.selectorText, activeClassId === item.id && styles.selectorTextActive]}>{item.name}</Text></Pressable>)}</View>
+        <Text style={styles.formLabel}>المادة</Text>
+        <View style={styles.selectorRow}>{teacherSubjects.data?.map((item) => <Pressable key={item.id} onPress={() => setSubjectId(item.id)} style={[styles.selectorChip, subjectId === item.id && styles.selectorChipActive]}><Text style={[styles.selectorText, subjectId === item.id && styles.selectorTextActive]}>{item.name}</Text></Pressable>)}</View>
+        <Text style={styles.formLabel}>الطلاب ({studentIds.length} محدد)</Text>
+        <View style={styles.studentList}>{teacherStudents.data?.map((item) => <Pressable key={item.id} onPress={() => toggleStudent(item.openId)} style={[styles.studentRow, studentIds.includes(item.openId) && styles.studentRowActive]} accessibilityRole="checkbox" accessibilityState={{ checked: studentIds.includes(item.openId) }}><Text style={styles.studentName}>{item.name || item.openId}</Text><MaterialIcons name={studentIds.includes(item.openId) ? "check-box" : "check-box-outline-blank"} size={20} color={studentIds.includes(item.openId) ? skyText : muted} /></Pressable>)}</View>
+        {cloudMessage ? <Text style={styles.formMessage}>{cloudMessage}</Text> : null}
+      </>}
+      <Pressable
+        onPress={cloudReady ? submitCloudTask : submitTask}
+        disabled={!newTitle.trim() || (cloudReady && (!activeSchoolId || !activeClassId || !subjectId || !studentIds.length)) || createCloudTask.isPending}
+        accessibilityRole="button"
+        accessibilityLabel="إضافة المهمة إلى خطة اليوم"
+        accessibilityState={{ disabled: !newTitle.trim() }}
+        style={[styles.primaryButton, !newTitle.trim() && styles.primaryButtonDisabled]}
+      >
+        <MaterialIcons accessible={false} name="add" size={19} color="#fff" />
+        <Text style={styles.primaryButtonText}>{cloudReady ? (createCloudTask.isPending ? "جارٍ النشر..." : "نشر المهمة للطلاب") : "إضافة إلى خطة اليوم"}</Text>
+      </Pressable>
+      <Text style={styles.formHint}>{cloudReady ? "تظهر القوائم حسب تكليفاتك الفعالة، ويتحقق الخادم من الصلاحيات قبل النشر." : "ستضاف المهمة افتراضيًا إلى مادة الرياضيات الساعة 8:00 م في وضع المعاينة."}</Text>
+    </View>
+    <View style={styles.sectionHeader}>
+      <View><Text style={styles.sectionTitle}>آخر المهام المضافة</Text><Text style={styles.sectionSubtitle}>يمكن تطويرها لاحقًا لتحديد الفصل والصف</Text></View>
+    </View>
+    <View style={styles.taskList}>{recent.map((task) => <TaskCard key={task.id} task={task} subject={getSubject(task.subjectId)} />)}</View>
+  </>;
+}
+
+function ParentPanel({ tasks, todayTasks, progress }: { tasks: ReturnType<typeof useStudy>["tasks"]; todayTasks: ReturnType<typeof useStudy>["tasks"]; progress: number }) {
+  const completed = tasks.filter((task) => task.status === "completed").length;
+  const remaining = tasks.length - completed;
+  return <>
+    <View style={styles.roleHero}>
+      <View style={styles.roleHeroIcon} accessible={false}><MaterialIcons accessible={false} name="family-restroom" size={27} color="#9CC7FF" /></View>
+      <View style={styles.roleHeroCopy}><Text style={styles.roleHeroTitle}>متابعة المنزل</Text><Text style={styles.roleHeroText}>تابع إنجاز محمد وشجّعه على الالتزام بخطة اليوم.</Text></View>
+    </View>
+    <View style={styles.parentStats}>
+      <StatBox icon="task-alt" label="إنجاز اليوم" value={`${progress}%`} color={skyText} />
+      <StatBox icon="check-circle" label="مكتمل هذا الأسبوع" value={`${completed}`} color="#16865A" />
+      <StatBox icon="pending-actions" label="متبقٍ" value={`${remaining}`} color="#946200" />
+    </View>
+    <View style={styles.formCard}>
+      <View style={styles.cardHeader}><Text style={styles.cardTitle}>خطة اليوم</Text><Text style={styles.monitorBadge}>متابعة ولي الأمر</Text></View>
+      {todayTasks.map((task) => <View key={task.id} style={styles.monitorRow}>
+        <View style={[styles.monitorDot, { backgroundColor: statusColor(task.status) }]} accessible={false} />
+        <Text style={styles.monitorTitle}>{task.title}</Text>
+        <Text style={[styles.monitorStatus, { color: statusColor(task.status) }]}>{statusLabel(task.status)}</Text>
+        <Text style={styles.monitorTime}>{task.time}</Text>
+      </View>)}
+    </View>
+    <View style={styles.tipCard}>
+      <View style={styles.tipIcon} accessible={false}><MaterialIcons accessible={false} name="volunteer-activism" size={22} color="#946200" /></View>
+      <View style={styles.tipCopy}><Text style={styles.tipTitle}>اقتراح للمتابعة</Text><Text style={styles.tipText}>اسأل الطالب عن المهمة التالية بدلًا من الانتظار حتى نهاية اليوم.</Text></View>
+    </View>
+  </>;
+}
+
+function AdminPanel({ tasks, todayTasks }: { tasks: ReturnType<typeof useStudy>["tasks"]; todayTasks: ReturnType<typeof useStudy>["tasks"] }) {
+  const completed = tasks.filter((task) => task.status === "completed").length;
+  const exams = tasks.filter((task) => task.type === "امتحان").length;
+  return <>
+    <View style={styles.roleHero}>
+      <View style={styles.roleHeroIcon} accessible={false}><MaterialIcons accessible={false} name="admin-panel-settings" size={27} color="#9CC7FF" /></View>
+      <View style={styles.roleHeroCopy}><Text style={styles.roleHeroTitle}>لوحة إدارة المدرسة</Text><Text style={styles.roleHeroText}>إشراف عام على خطط المعلمين ومتابعة تفاعل الطلاب وأولياء الأمور.</Text></View>
+    </View>
+    <View style={styles.adminGrid}>
+      <StatBox icon="groups" label="المستخدمون" value="128" color={skyText} />
+      <StatBox icon="school" label="المعلمون" value="18" color="#6E43B8" />
+      <StatBox icon="task-alt" label="المهام المنشورة" value={`${tasks.length}`} color="#16865A" />
+      <StatBox icon="quiz" label="الامتحانات" value={`${exams}`} color="#946200" />
+    </View>
+    <View style={styles.formCard}>
+      <View style={styles.cardHeader}><Text style={styles.cardTitle}>حالة النظام اليوم</Text><View style={styles.liveBadge}><View style={styles.liveDot} accessible={false} /><Text style={styles.liveText}>مباشر</Text></View></View>
+      <View style={styles.adminRow}><Text style={styles.adminValue}>{todayTasks.length}</Text><Text style={styles.adminLabel}>مهام مجدولة اليوم</Text></View>
+      <View style={styles.adminRow}><Text style={styles.adminValue}>{completed}</Text><Text style={styles.adminLabel}>إنجازات مسجلة</Text></View>
+      <View style={styles.adminRow}><Text style={styles.adminValue}>92%</Text><Text style={styles.adminLabel}>التزام المعلمين بإضافة الخطط</Text></View>
+    </View>
+  </>;
+}
+
+function StatBox({ icon, label, value, color }: { icon: keyof typeof MaterialIcons.glyphMap; label: string; value: string; color: string }) {
+  return <View style={styles.statBox}>
+    <View style={[styles.statIcon, { backgroundColor: `${color}18` }]} accessible={false}><MaterialIcons accessible={false} name={icon} size={19} color={color} /></View>
+    <Text style={styles.statValue}>{value}</Text>
+    <Text style={styles.statLabel}>{label}</Text>
+  </View>;
+}
+
+function TaskCard({ task, subject, onPress }: { task: ReturnType<typeof useStudy>["tasks"][number]; subject: ReturnType<typeof useStudy>["subjects"][number]; onPress?: () => void }) {
+  const done = task.status === "completed";
+  const taskContent = <>
+    <View style={[styles.subjectStrip, { backgroundColor: subject.color }]} accessible={false} />
+    <View style={styles.taskBody}>
+      <View style={styles.taskTopLine}>
+        <Text style={[styles.taskTitle, done && styles.doneText]}>{task.title}</Text>
+        <View style={[styles.checkCircle, { borderColor: statusColor(task.status), backgroundColor: done ? statusColor(task.status) : "#fff" }]} accessible={false}>
+          {done ? <MaterialIcons accessible={false} name="check" size={16} color="#fff" /> : task.status === "in_progress" ? <View style={styles.dot} accessible={false} /> : null}
+        </View>
+      </View>
+      <View style={styles.taskDetails}>
+        <Text style={[styles.subjectName, { color: subject.color }]}>{subject.name}</Text>
+        <Text style={styles.dotSeparator} accessible={false}>•</Text>
+        <Text style={styles.taskInfo}>{task.type} · {task.time}</Text>
+      </View>
+      <View style={styles.taskFooter}>
+        <View style={styles.duration} accessible={false}><MaterialIcons accessible={false} name="schedule" size={14} color={muted} /><Text style={styles.durationText}>{task.duration} دقيقة</Text></View>
+        <Text style={[styles.statusText, { color: statusColor(task.status) }]}>{statusLabel(task.status)}</Text>
+      </View>
+    </View>
+  </>;
+
+  if (!onPress) return <View style={styles.taskCard}>{taskContent}</View>;
+  return <Pressable
+    onPress={onPress}
+    accessibilityRole="button"
+    accessibilityLabel={`${task.title}، ${subject.name}، ${task.type}، ${task.time}، الحالة: ${statusLabel(task.status)}`}
+    accessibilityHint="اضغط للتبديل بين لم يبدأ وقيد الإنجاز ومكتمل"
+    style={({ pressed }) => [styles.taskCard, pressed && styles.pressed]}
+  >{taskContent}</Pressable>;
+}
+
+const styles = StyleSheet.create({
+  scroll: { paddingHorizontal: 20, paddingTop: 18, paddingBottom: 32, writingDirection: "rtl" },
+  headerRow: { flexDirection: "row", alignItems: "center", marginBottom: 17 },
+  headerCopy: { flex: 1, alignItems: "flex-start", marginRight: 11 },
+  avatar: { width: 44, height: 44, borderRadius: 15, backgroundColor: "#DCEBFF", alignItems: "center", justifyContent: "center" },
+  avatarText: { color: navy, fontWeight: "800", fontSize: 19 },
+  greeting: { color: ink, fontSize: 18, fontWeight: "800", textAlign: "right" },
+  date: { color: muted, fontSize: 12, marginTop: 3, textAlign: "right" },
+  bell: { width: 42, height: 42, borderRadius: 14, backgroundColor: "#fff", alignItems: "center", justifyContent: "center", borderWidth: 1, borderColor: "#E3EDF8" },
+  roleCaption: { color: muted, fontSize: 11, textAlign: "right", marginBottom: 8 },
+  roleList: { gap: 7, paddingBottom: 17 },
+  roleChip: { paddingHorizontal: 13, paddingVertical: 9, borderRadius: 12, backgroundColor: "#fff", borderWidth: 1, borderColor: "#AEBCCD" },
+  roleChipActive: { backgroundColor: navy, borderColor: navy },
+  roleText: { color: neutral, fontSize: 11, fontWeight: "800" },
+  roleTextActive: { color: "#fff" },
+  heroCard: { backgroundColor: navy, borderRadius: 24, padding: 21, flexDirection: "row", alignItems: "center", minHeight: 158, shadowColor: navy, shadowOpacity: 0.16, shadowRadius: 12, shadowOffset: { width: 0, height: 6 }, elevation: 4 },
+  heroText: { flex: 1 },
+  eyebrow: { color: "#9CC7FF", fontSize: 12, fontWeight: "700", marginBottom: 8, textAlign: "right" },
+  heroTitle: { color: "#fff", fontSize: 23, lineHeight: 31, fontWeight: "800", textAlign: "right" },
+  heroCaption: { color: "#C7D7EA", fontSize: 12, marginTop: 13, textAlign: "right" },
+  ring: { width: 82, height: 82, borderRadius: 41, borderWidth: 7, borderColor: sky, backgroundColor: "#183B62", alignItems: "center", justifyContent: "center", marginLeft: 16 },
+  ringNumber: { color: "#fff", fontWeight: "900", fontSize: 20 },
+  ringLabel: { color: "#A5C8EE", fontSize: 10, marginTop: 1 },
+  progressTrack: { height: 7, borderRadius: 99, backgroundColor: "#D2DDE9", overflow: "hidden", marginTop: 18 },
+  progressFill: { height: 7, borderRadius: 99, backgroundColor: sky },
+  progressMeta: { flexDirection: "row", justifyContent: "space-between", marginTop: 8 },
+  metaText: { color: muted, fontSize: 11 },
+  sectionHeader: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginTop: 28, marginBottom: 14 },
+  sectionTitle: { color: ink, fontSize: 20, fontWeight: "900", textAlign: "right" },
+  sectionSubtitle: { color: muted, fontSize: 12, marginTop: 3, textAlign: "right" },
+  countPill: { minWidth: 30, height: 30, borderRadius: 10, backgroundColor: "#EAF3FF", alignItems: "center", justifyContent: "center" },
+  countPillText: { color: skyText, fontSize: 13, fontWeight: "800" },
+  taskList: { gap: 10 },
+  taskCard: { backgroundColor: "#fff", borderRadius: 18, flexDirection: "row", overflow: "hidden", minHeight: 106, borderWidth: 1, borderColor: "#D7E1EC" },
+  pressed: { opacity: 0.82, transform: [{ scale: 0.99 }] },
+  subjectStrip: { width: 5 },
+  taskBody: { flex: 1, paddingHorizontal: 15, paddingVertical: 12 },
+  taskTopLine: { flexDirection: "row", alignItems: "flex-start", justifyContent: "space-between" },
+  taskTitle: { color: ink, fontSize: 15, fontWeight: "800", flex: 1, textAlign: "right", marginLeft: 10 },
+  doneText: { textDecorationLine: "line-through", color: neutral },
+  checkCircle: { width: 24, height: 24, borderRadius: 12, borderWidth: 2, alignItems: "center", justifyContent: "center" },
+  dot: { width: 8, height: 8, borderRadius: 4, backgroundColor: sky },
+  taskDetails: { flexDirection: "row", alignItems: "center", justifyContent: "flex-start", marginTop: 9 },
+  subjectName: { fontSize: 12, fontWeight: "700" },
+  dotSeparator: { color: neutral, marginHorizontal: 6 },
+  taskInfo: { color: muted, fontSize: 11 },
+  taskFooter: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginTop: 11 },
+  duration: { flexDirection: "row", alignItems: "center", gap: 4 },
+  durationText: { color: muted, fontSize: 11 },
+  statusText: { fontSize: 11, fontWeight: "800" },
+  tipCard: { backgroundColor: "#FFF8E8", borderRadius: 18, padding: 15, marginTop: 20, flexDirection: "row", alignItems: "center", borderWidth: 1, borderColor: "#E4C977" },
+  tipIcon: { width: 38, height: 38, borderRadius: 13, backgroundColor: "#FFF0C7", alignItems: "center", justifyContent: "center", marginLeft: 11 },
+  tipCopy: { flex: 1 },
+  tipTitle: { color: "#7C5A12", fontWeight: "800", fontSize: 13, textAlign: "right" },
+  tipText: { color: "#6E551F", fontSize: 12, lineHeight: 18, marginTop: 3, textAlign: "right" },
+  roleHero: { backgroundColor: navy, borderRadius: 21, padding: 18, flexDirection: "row", alignItems: "center", marginBottom: 14 },
+  roleHeroIcon: { width: 48, height: 48, borderRadius: 16, backgroundColor: "#183B62", alignItems: "center", justifyContent: "center", marginLeft: 12 },
+  roleHeroCopy: { flex: 1 },
+  roleHeroTitle: { color: "#fff", fontSize: 18, fontWeight: "900", textAlign: "right" },
+  roleHeroText: { color: "#C7D7EA", fontSize: 11, lineHeight: 17, marginTop: 4, textAlign: "right" },
+  formCard: { backgroundColor: "#fff", borderRadius: 19, padding: 16, borderWidth: 1, borderColor: "#D7E1EC", marginBottom: 4 },
+  cardTitle: { color: ink, fontSize: 16, fontWeight: "900", textAlign: "right" },
+  input: { height: 48, borderWidth: 1, borderColor: "#AEBCCD", borderRadius: 13, paddingHorizontal: 13, marginTop: 13, color: ink, fontSize: 13 },
+  typeRow: { flexDirection: "row", gap: 7, marginTop: 10 },
+  typeChip: { borderRadius: 10, paddingHorizontal: 12, paddingVertical: 8, backgroundColor: "#F5F8FC", borderWidth: 1, borderColor: "#C3CFDC" },
+  typeChipActive: { backgroundColor: "#EAF3FF", borderColor: skyText },
+  typeText: { color: neutral, fontSize: 11, fontWeight: "700" },
+  typeTextActive: { color: skyText },
+  primaryButton: { backgroundColor: skyText, borderRadius: 13, paddingVertical: 13, alignItems: "center", justifyContent: "center", flexDirection: "row", gap: 6, marginTop: 13 },
+  primaryButtonDisabled: { backgroundColor: neutral },
+  primaryButtonText: { color: "#fff", fontSize: 13, fontWeight: "900" },
+  formHint: { color: muted, fontSize: 10, lineHeight: 16, marginTop: 9, textAlign: "right" },
+  formLabel: { color: ink, fontSize: 12, fontWeight: "800", textAlign: "right", marginTop: 13, marginBottom: 7 },
+  selectorRow: { flexDirection: "row", flexWrap: "wrap", gap: 7 },
+  selectorChip: { borderRadius: 10, paddingHorizontal: 10, paddingVertical: 8, backgroundColor: "#F5F8FC", borderWidth: 1, borderColor: "#C3CFDC" },
+  selectorChipActive: { backgroundColor: "#EAF3FF", borderColor: skyText },
+  selectorText: { color: neutral, fontSize: 11, fontWeight: "700", textAlign: "right" },
+  selectorTextActive: { color: skyText },
+  studentList: { gap: 6 },
+  studentRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: 10, paddingVertical: 9, borderRadius: 10, backgroundColor: "#F8FAFD", borderWidth: 1, borderColor: "#E0E8F2" },
+  studentRowActive: { backgroundColor: "#EAF3FF", borderColor: skyText },
+  studentName: { color: ink, fontSize: 11, fontWeight: "700", textAlign: "right" },
+  formMessage: { color: skyText, fontSize: 11, lineHeight: 17, marginTop: 9, textAlign: "right" },
+  parentStats: { flexDirection: "row", gap: 8, marginBottom: 14 },
+  statBox: { flex: 1, backgroundColor: "#fff", borderRadius: 16, padding: 11, alignItems: "center", borderWidth: 1, borderColor: "#D7E1EC" },
+  statIcon: { width: 33, height: 33, borderRadius: 11, alignItems: "center", justifyContent: "center", marginBottom: 6 },
+  statValue: { color: ink, fontSize: 19, fontWeight: "900" },
+  statLabel: { color: muted, fontSize: 9, marginTop: 3, textAlign: "center" },
+  cardHeader: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginBottom: 9 },
+  monitorBadge: { color: skyText, fontSize: 10, fontWeight: "800" },
+  monitorRow: { flexDirection: "row", alignItems: "center", borderTopWidth: 1, borderTopColor: "#D7E1EC", paddingVertical: 10, gap: 7 },
+  monitorDot: { width: 8, height: 8, borderRadius: 4 },
+  monitorTitle: { color: ink, fontSize: 11, fontWeight: "700", flex: 1, textAlign: "right" },
+  monitorStatus: { fontSize: 10, fontWeight: "800" },
+  monitorTime: { color: muted, fontSize: 9 },
+  adminGrid: { flexDirection: "row", flexWrap: "wrap", gap: 9, marginBottom: 14 },
+  adminRow: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", borderTopWidth: 1, borderTopColor: "#D7E1EC", paddingVertical: 12 },
+  adminValue: { color: skyText, fontSize: 20, fontWeight: "900" },
+  adminLabel: { color: ink, fontSize: 12, fontWeight: "700" },
+  liveBadge: { flexDirection: "row", alignItems: "center", gap: 5 },
+  liveDot: { width: 7, height: 7, borderRadius: 4, backgroundColor: "#16865A" },
+  liveText: { color: "#16865A", fontSize: 10, fontWeight: "800" },
+  notificationCard: { backgroundColor: "#EEF6FF", borderRadius: 17, padding: 12, marginBottom: 4, flexDirection: "row", alignItems: "center", borderWidth: 1, borderColor: "#D9E9FC" }, notificationIcon: { width: 38, height: 38, borderRadius: 13, backgroundColor: "#DDEEFF", alignItems: "center", justifyContent: "center", marginLeft: 10 }, notificationCopy: { flex: 1 }, notificationTitle: { color: ink, fontSize: 13, fontWeight: "900", textAlign: "right" }, notificationText: { color: muted, fontSize: 10, lineHeight: 15, marginTop: 2, textAlign: "right" }, notificationButton: { backgroundColor: skyText, borderRadius: 10, paddingHorizontal: 11, paddingVertical: 9, marginRight: 8 }, notificationButtonText: { color: "#fff", fontSize: 10, fontWeight: "900" },
+});

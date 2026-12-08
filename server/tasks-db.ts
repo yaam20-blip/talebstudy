@@ -1,0 +1,118 @@
+import { TRPCError } from "@trpc/server";
+import { ensureNotificationUser, getNotificationPool } from "./notifications-db";
+import { getRoleMemberships, type SchoolRole } from "./roles-db";
+
+type TaskUser = { openId: string; name?: string | null; email?: string | null };
+async function userId(user: TaskUser) {
+  return ensureNotificationUser(user);
+}
+
+async function requireSchoolRole(user: TaskUser, schoolId: string, roles: SchoolRole[]) {
+  const memberships = await getRoleMemberships(user);
+  const membership = memberships.find((item) => item.schoolId === schoolId && roles.includes(item.role));
+  if (!membership) throw new TRPCError({ code: "FORBIDDEN", message: "لا تملك صلاحية الوصول إلى هذه المدرسة." });
+  return membership;
+}
+
+export async function listTasksForUser(user: TaskUser, schoolId?: string) {
+  const id = await userId(user);
+  const memberships = await getRoleMemberships(user);
+  const schoolIds = schoolId ? [schoolId] : Array.from(new Set(memberships.map((item) => item.schoolId)));
+  if (!schoolIds.length) return [];
+  const roles = new Set(memberships.map((item) => item.role));
+  let result;
+  if (roles.has("student")) {
+    result = await getNotificationPool().query(
+      `SELECT st.id, st.school_id AS "schoolId", st.class_id AS "classId", st.subject_id AS "subjectId", st.title, st.type,
+              st.description, st.due_at AS "dueAt", st.priority, COALESCE(tp.status, 'not_started') AS status,
+              COALESCE(tp.minutes_spent, 0) AS "minutesSpent", tp.completed_at AS "completedAt"
+       FROM study_tasks st JOIN task_assignments ta ON ta.task_id = st.id
+       LEFT JOIN task_progress tp ON tp.task_id = st.id AND tp.student_id = ta.student_id
+       WHERE ta.student_id = $1 AND st.school_id = ANY($2::uuid[])
+       ORDER BY st.due_at NULLS LAST, st.created_at DESC`,
+      [id, schoolIds],
+    );
+  } else if (roles.has("parent")) {
+    result = await getNotificationPool().query(
+      `SELECT st.id, st.school_id AS "schoolId", st.class_id AS "classId", st.subject_id AS "subjectId", st.title, st.type,
+              st.description, st.due_at AS "dueAt", st.priority, tp.status, COALESCE(tp.minutes_spent, 0) AS "minutesSpent",
+              tp.completed_at AS "completedAt", ta.student_id AS "studentId", student.name AS "studentName"
+       FROM parent_student_links psl
+       JOIN task_assignments ta ON ta.student_id = psl.student_id
+       JOIN study_tasks st ON st.id = ta.task_id
+       JOIN app_users student ON student.id = ta.student_id
+       LEFT JOIN task_progress tp ON tp.task_id = ta.task_id AND tp.student_id = ta.student_id
+       WHERE psl.parent_id = $1 AND st.school_id = ANY($2::uuid[])
+       ORDER BY st.due_at NULLS LAST, st.created_at DESC`,
+      [id, schoolIds],
+    );
+  } else {
+    result = await getNotificationPool().query(
+      `SELECT st.id, st.school_id AS "schoolId", st.class_id AS "classId", st.subject_id AS "subjectId", st.title, st.type,
+              st.description, st.due_at AS "dueAt", st.priority, st.created_at AS "createdAt"
+       FROM study_tasks st WHERE st.created_by = $1 AND st.school_id = ANY($2::uuid[])
+       ORDER BY st.due_at NULLS LAST, st.created_at DESC`,
+      [id, schoolIds],
+    );
+  }
+  return result.rows;
+}
+
+export async function createTask(user: TaskUser, input: { schoolId: string; classId?: string; subjectId?: string; title: string; type: "درس" | "واجب" | "امتحان"; description?: string; dueAt?: Date; priority?: string; studentIds: string[] }) {
+  const membership = await requireSchoolRole(user, input.schoolId, ["teacher", "school_admin"]);
+  const creatorId = await userId(user);
+  const db = getNotificationPool();
+  const client = await db.connect();
+  try {
+    await client.query("BEGIN");
+    if (membership.role === "teacher") {
+      if (!input.classId || !input.subjectId) throw new TRPCError({ code: "BAD_REQUEST", message: "يجب تحديد الصف والمادة للمهمة." });
+      const assignment = await client.query(
+        `SELECT 1 FROM teaching_assignments WHERE teacher_id = $1 AND class_id = $2 AND subject_id = $3 AND active = true LIMIT 1`,
+        [creatorId, input.classId, input.subjectId],
+      );
+      if (!assignment.rows[0]) throw new TRPCError({ code: "FORBIDDEN", message: "المعلم غير مكلف بهذا الصف والمادة." });
+    }
+    if (input.classId) {
+      const validClass = await client.query(`SELECT 1 FROM classes WHERE id = $1 AND school_id = $2`, [input.classId, input.schoolId]);
+      if (!validClass.rows[0]) throw new TRPCError({ code: "BAD_REQUEST", message: "الصف لا يتبع المدرسة المحددة." });
+    }
+    if (input.subjectId) {
+      const validSubject = await client.query(`SELECT 1 FROM subjects WHERE id = $1 AND school_id = $2 AND active = true`, [input.subjectId, input.schoolId]);
+      if (!validSubject.rows[0]) throw new TRPCError({ code: "BAD_REQUEST", message: "المادة غير نشطة أو لا تتبع المدرسة." });
+    }
+    const task = await client.query(
+      `INSERT INTO study_tasks (school_id, class_id, subject_id, created_by, title, type, description, due_at, priority)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+       RETURNING id, school_id AS "schoolId", class_id AS "classId", subject_id AS "subjectId", title, type, description, due_at AS "dueAt", priority`,
+      [input.schoolId, input.classId ?? null, input.subjectId ?? null, creatorId, input.title.trim(), input.type, input.description?.trim() || null, input.dueAt ?? null, input.priority ?? "متوسطة"],
+    );
+    for (const studentOpenId of Array.from(new Set(input.studentIds))) {
+      const student = await client.query<{ id: string }>(`SELECT au.id FROM app_users au JOIN school_memberships sm ON sm.user_id = au.id WHERE au.open_id = $1 AND sm.school_id = $2 AND sm.role = 'student' AND sm.active = true LIMIT 1`, [studentOpenId, input.schoolId]);
+      if (!student.rows[0]) throw new TRPCError({ code: "BAD_REQUEST", message: "أحد الطلاب غير مرتبط بالمدرسة." });
+      await client.query(`INSERT INTO task_assignments (task_id, student_id) VALUES ($1, $2) ON CONFLICT DO NOTHING`, [task.rows[0].id, student.rows[0].id]);
+    }
+    await client.query("COMMIT");
+    return task.rows[0];
+  } catch (error) {
+    await client.query("ROLLBACK");
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
+export async function updateTaskProgress(user: TaskUser, input: { taskId: string; status: "not_started" | "in_progress" | "completed"; minutesSpent?: number }) {
+  const studentId = await userId(user);
+  const assignment = await getNotificationPool().query(`SELECT 1 FROM task_assignments WHERE task_id = $1 AND student_id = $2`, [input.taskId, studentId]);
+  if (!assignment.rows[0]) throw new TRPCError({ code: "FORBIDDEN", message: "لا يمكنك تعديل تقدم مهمة غير مسندة إليك." });
+  const completedAt = input.status === "completed" ? new Date() : null;
+  const result = await getNotificationPool().query(
+    `INSERT INTO task_progress (task_id, student_id, status, minutes_spent, completed_at, updated_at)
+     VALUES ($1, $2, $3, $4, $5, now())
+     ON CONFLICT (task_id, student_id) DO UPDATE SET status = EXCLUDED.status, minutes_spent = EXCLUDED.minutes_spent, completed_at = EXCLUDED.completed_at, updated_at = now()
+     RETURNING task_id AS "taskId", student_id AS "studentId", status, minutes_spent AS "minutesSpent", completed_at AS "completedAt", updated_at AS "updatedAt"`,
+    [input.taskId, studentId, input.status, input.minutesSpent ?? 0, completedAt],
+  );
+  return result.rows[0];
+}
