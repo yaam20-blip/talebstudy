@@ -11,6 +11,15 @@
         "EXPO_PUBLIC_DEMO_MODE": "false"
       }
     },
+    "preview-demo": {
+      "distribution": "internal",
+      "android": {
+        "buildType": "apk"
+      },
+      "env": {
+        "EXPO_PUBLIC_DEMO_MODE": "true"
+      }
+    },
     "preview": {
       "distribution": "internal",
       "android": {
