@@ -6,6 +6,9 @@ import {
   ensureNotificationUser,
   getActiveNotificationTokens,
   getNotificationPreferences,
+  listUserNotifications,
+  markAllNotificationsRead,
+  markNotificationRead,
   registerNotificationDevice,
   updateNotificationPreferences,
 } from "./notifications-db";
@@ -79,5 +82,34 @@ export const notificationRouter = router({
       data: { kind: "notification-test" },
     })));
     return { devices: devices.length, ...result };
+  }),
+
+  inbox: protectedProcedure
+    .input(
+      z
+        .object({
+          limit: z.number().int().min(1).max(100).optional(),
+          offset: z.number().int().min(0).max(10_000).optional(),
+        })
+        .optional(),
+    )
+    .query(async ({ ctx, input }) => {
+      const user = currentUser(ctx);
+      const userId = await ensureNotificationUser(user);
+      return listUserNotifications(userId, input);
+    }),
+
+  markRead: protectedProcedure
+    .input(z.object({ eventId: z.string().uuid() }))
+    .mutation(async ({ ctx, input }) => {
+      const user = currentUser(ctx);
+      const userId = await ensureNotificationUser(user);
+      return markNotificationRead(userId, input.eventId);
+    }),
+
+  markAllRead: protectedProcedure.mutation(async ({ ctx }) => {
+    const user = currentUser(ctx);
+    const userId = await ensureNotificationUser(user);
+    return markAllNotificationsRead(userId);
   }),
 });

@@ -1,4 +1,5 @@
 import { MaterialIcons } from "@expo/vector-icons";
+import { useRouter, type Href } from "expo-router";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 
@@ -27,8 +28,14 @@ const arabicDateFormatter = new Intl.DateTimeFormat("ar-SA", {
 });
 
 export default function HomeScreen() {
+  const router = useRouter();
   const { tasks, role, setRole, getSubject, toggleTask, logTaskMinutes, addTask, dataState } = useStudy();
   const roleProfile = trpc.roles.profile.useQuery(undefined, { enabled: !DEMO_MODE && (dataState === "ready" || dataState === "loading"), retry: false });
+  const inboxQuery = trpc.notifications.inbox.useQuery(
+    { limit: 1, offset: 0 },
+    { enabled: !DEMO_MODE && dataState === "ready", retry: false },
+  );
+  const unreadCount = inboxQuery.data?.unreadCount ?? 0;
   // لا نمنح أدوارًا عند فشل الاستعلام: في الإنتاج تظهر الأدوار المصرح بها فقط.
   const availableRoles = useMemo<UserRole[]>(() => roleProfile.data?.roles ?? (DEMO_MODE ? allRoles : []), [roleProfile.data?.roles]);
   const [newTitle, setNewTitle] = useState("");
@@ -103,8 +110,18 @@ export default function HomeScreen() {
             <Text style={styles.greeting}>{greeting}، {roleLabels[role]}</Text>
             <Text style={styles.date}>{todayLabel}</Text>
           </View>
-          <Pressable onPress={enableNotifications} style={styles.bell} accessibilityRole="button" accessibilityLabel="تفعيل التنبيهات اليومية">
-            <MaterialIcons name={notificationsEnabled ? "notifications-active" : "notifications-none"} size={23} color={navy} />
+          <Pressable
+            onPress={() => router.push("/notifications" as Href)}
+            style={styles.bell}
+            accessibilityRole="button"
+            accessibilityLabel={unreadCount > 0 ? `صندوق الإشعارات، ${unreadCount} غير مقروءة` : "فتح صندوق الإشعارات"}
+          >
+            <MaterialIcons name={notificationsEnabled || unreadCount > 0 ? "notifications-active" : "notifications-none"} size={23} color={navy} />
+            {unreadCount > 0 ? (
+              <View style={styles.bellBadge} accessible={false}>
+                <Text style={styles.bellBadgeText}>{unreadCount > 9 ? "9+" : unreadCount}</Text>
+              </View>
+            ) : null}
           </Pressable>
         </View>
 
@@ -553,7 +570,9 @@ const styles = StyleSheet.create({
   avatarText: { color: navy, fontWeight: "800", fontSize: 19 },
   greeting: { color: ink, fontSize: 18, fontWeight: "800", textAlign: "right" },
   date: { color: muted, fontSize: 12, marginTop: 3, textAlign: "right" },
-  bell: { width: 42, height: 42, borderRadius: 14, backgroundColor: "#fff", alignItems: "center", justifyContent: "center", borderWidth: 1, borderColor: "#E3EDF8" },
+  bell: { width: 42, height: 42, borderRadius: 14, backgroundColor: "#fff", alignItems: "center", justifyContent: "center", borderWidth: 1, borderColor: "#E3EDF8", position: "relative" },
+  bellBadge: { position: "absolute", top: -4, left: -4, minWidth: 18, height: 18, borderRadius: 9, backgroundColor: "#B42318", alignItems: "center", justifyContent: "center", paddingHorizontal: 4 },
+  bellBadgeText: { color: "#fff", fontSize: 10, fontWeight: "900" },
   roleCaption: { color: muted, fontSize: 11, textAlign: "right", marginBottom: 8 },
   roleList: { gap: 7, paddingBottom: 17 },
   roleChip: { paddingHorizontal: 13, paddingVertical: 9, borderRadius: 12, backgroundColor: "#fff", borderWidth: 1, borderColor: "#AEBCCD" },

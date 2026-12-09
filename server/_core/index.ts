@@ -11,6 +11,7 @@ import { appRouter } from "../routers";
 import { createContext } from "./context";
 import { createCorsMiddleware } from "./cors";
 import { clearLegacySessionCookie } from "./cookies";
+import { isValidCronSecret } from "./cron-auth";
 import { ENV } from "./env";
 import { captureServerException, serverLogger } from "./observability";
 import { sdk } from "./sdk";
@@ -110,22 +111,26 @@ async function startServer() {
   });
 
   app.post("/api/scheduled/notifications", async (req, res) => {
-    let user;
-    try {
-      user = await sdk.authenticateRequest(req);
-    } catch {
-      res.status(401).json({ ok: false, error: "unauthorized" });
-      return;
-    }
-    if (!user.isCron) {
-      res.status(403).json({ ok: false, error: "scheduled_identity_required" });
-      return;
+    const authorizedBySecret = isValidCronSecret(req.headers.authorization || req.headers.Authorization);
+    if (!authorizedBySecret) {
+      let user;
+      try {
+        user = await sdk.authenticateRequest(req);
+      } catch {
+        res.status(401).json({ ok: false, error: "unauthorized" });
+        return;
+      }
+      if (!user.isCron) {
+        res.status(403).json({ ok: false, error: "scheduled_identity_required" });
+        return;
+      }
     }
     try {
       const result = await runNotificationWorker();
       res.json({ ok: true, ...result });
     } catch (error) {
-      console.error("[Notifications] scheduled worker failed", error);
+      const requestId = (req as express.Request & { requestId?: string }).requestId;
+      void captureServerException(error, { requestId, path: "/api/scheduled/notifications" });
       res.status(500).json({ ok: false, error: "notification_worker_failed" });
     }
   });

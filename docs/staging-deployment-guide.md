@@ -60,9 +60,10 @@ docker run -d --name talebstudy-api -p 3000:3000 --env-file .env talebstudy-api
 - `GET https://<your-api-domain>/api/ready` → `{"ok":true,"database":"up"}`
 
 ### ج) جدولة عامل الإشعارات (Cron)
-اضبط مهمة مجدولة كل **5 دقائق** تستدعي:
+اضبط مهمة مجدولة كل **5–15 دقيقة** تستدعي:
 - `POST https://<your-api-domain>/api/scheduled/notifications`
-- مع رمز هوية Cron الموقّع من منصة التشغيل (`cron_*`).
+- بترويسة `Authorization: Bearer <CRON_SECRET>` (بطول 24+ حرفًا)، أو عبر هوية Manus Cron.
+- يتضمن المشروع أيضًا [.github/workflows/cron-notifications.yml](../.github/workflows/cron-notifications.yml) وملفات النشر السريع [render.yaml](../render.yaml) و[railway.json](../railway.json).
 
 ### د) بناء الويب والجوال
 ```bash

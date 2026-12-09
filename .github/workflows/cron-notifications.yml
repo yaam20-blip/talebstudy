@@ -1,0 +1,26 @@
+name: Scheduled Notifications Cron
+
+on:
+  schedule:
+    # يعمل كل 15 دقيقة لإرسال تذكيرات المهام والملخص اليومي.
+    - cron: "*/15 * * * *"
+  workflow_dispatch:
+
+jobs:
+  trigger-worker:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Trigger scheduled notifications endpoint
+        env:
+          API_BASE_URL: ${{ secrets.STAGING_API_BASE_URL }}
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+        run: |
+          if [ -z "$API_BASE_URL" ] || [ -z "$CRON_SECRET" ]; then
+            echo "STAGING_API_BASE_URL or CRON_SECRET not configured; skipping."
+            exit 0
+          fi
+          curl --fail --silent --show-error --max-time 30 \
+            -X POST "${API_BASE_URL%/}/api/scheduled/notifications" \
+            -H "Authorization: Bearer ${CRON_SECRET}" \
+            -H "Content-Type: application/json"

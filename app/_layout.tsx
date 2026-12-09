@@ -103,6 +103,7 @@ export default function RootLayout() {
                 <Stack.Screen name="(tabs)" />
                 <Stack.Screen name="oauth/callback" />
                 <Stack.Screen name="privacy" />
+                <Stack.Screen name="notifications" />
               </Stack>
               <StatusBar style="auto" />
             </StudyProvider>

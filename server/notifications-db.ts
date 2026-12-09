@@ -228,3 +228,66 @@ export async function recordNotificationDelivery(eventId: string, deviceId: stri
     [eventId, deviceId, status, errorCode ?? null],
   );
 }
+
+export type InboxNotification = {
+  id: string;
+  type: string;
+  title: string;
+  body: string;
+  data: Record<string, unknown> | null;
+  status: string;
+  isRead: boolean;
+  createdAt: Date | string;
+  sentAt: Date | string | null;
+};
+
+export async function listUserNotifications(
+  userId: string,
+  pagination?: { limit?: number; offset?: number },
+): Promise<{ items: InboxNotification[]; unreadCount: number }> {
+  const limit = Math.min(Math.max(pagination?.limit ?? 30, 1), 100);
+  const offset = Math.max(pagination?.offset ?? 0, 0);
+  const [itemsResult, unreadResult] = await Promise.all([
+    getPool().query<InboxNotification>(
+      `SELECT id, type, title, body, data, status::text AS status,
+              (status = 'read') AS "isRead",
+              created_at AS "createdAt", sent_at AS "sentAt"
+       FROM notification_events
+       WHERE recipient_id = $1
+       ORDER BY created_at DESC
+       LIMIT $2 OFFSET $3`,
+      [userId, limit, offset],
+    ),
+    getPool().query<{ count: number }>(
+      `SELECT count(*)::int AS count
+       FROM notification_events
+       WHERE recipient_id = $1 AND status <> 'read'`,
+      [userId],
+    ),
+  ]);
+  return {
+    items: itemsResult.rows,
+    unreadCount: unreadResult.rows[0]?.count ?? 0,
+  };
+}
+
+export async function markNotificationRead(userId: string, eventId: string): Promise<{ updated: boolean }> {
+  const result = await getPool().query(
+    `UPDATE notification_events
+     SET status = 'read'
+     WHERE id = $1 AND recipient_id = $2 AND status <> 'read'
+     RETURNING id`,
+    [eventId, userId],
+  );
+  return { updated: Boolean(result.rows[0]) };
+}
+
+export async function markAllNotificationsRead(userId: string): Promise<{ updatedCount: number }> {
+  const result = await getPool().query(
+    `UPDATE notification_events
+     SET status = 'read'
+     WHERE recipient_id = $1 AND status <> 'read'`,
+    [userId],
+  );
+  return { updatedCount: result.rowCount ?? 0 };
+}
