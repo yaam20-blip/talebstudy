@@ -19,6 +19,8 @@ const schoolIdInput = z.object({ schoolId: z.string().uuid() });
 const classInput = schoolIdInput.extend({
   name: z.string().trim().min(2).max(120),
   grade: z.string().trim().max(64).optional(),
+  section: z.string().trim().max(64).optional(),
+  semester: z.string().trim().max(64).optional(),
   academicYear: z.string().trim().max(32).optional(),
 });
 const subjectInput = schoolIdInput.extend({ name: z.string().trim().min(2).max(120), color: z.string().regex(/^#[0-9A-Fa-f]{6}$/).optional() });

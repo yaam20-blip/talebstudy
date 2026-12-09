@@ -52,11 +52,17 @@ export async function listTasksForUser(
   if (effectiveRole === "student") {
     result = await getNotificationPool().query(
       `SELECT st.id, st.school_id AS "schoolId", st.class_id AS "classId", st.subject_id AS "subjectId", st.title, st.type,
-              st.description, st.due_at AS "dueAt", COALESCE(st.estimated_minutes, 30) AS "estimatedMinutes",
-              s.name AS "subjectName", s.color AS "subjectColor", st.priority, COALESCE(tp.status, 'not_started') AS status,
-              COALESCE(tp.minutes_spent, 0) AS "minutesSpent", tp.completed_at AS "completedAt"
+              COALESCE(st.category, 'واجب مدرسي') AS category,
+              st.description, st.lesson_record_id AS "lessonRecordId", st.lesson_topic AS "lessonTopic",
+              st.unit_name AS "unitName", st.pages_ref AS "pagesRef", st.review_cycle_day AS "reviewCycleDay",
+              st.due_at AS "dueAt", st.created_at AS "createdAt", COALESCE(st.estimated_minutes, 30) AS "estimatedMinutes",
+              s.name AS "subjectName", s.color AS "subjectColor", COALESCE(creator.name, creator.open_id) AS "teacherName",
+              st.priority, COALESCE(tp.status, 'not_started') AS status,
+              COALESCE(tp.minutes_spent, 0) AS "minutesSpent", tp.completed_at AS "completedAt",
+              tp.attachment_url AS "attachmentUrl", tp.teacher_feedback AS "teacherFeedback"
        FROM study_tasks st JOIN task_assignments ta ON ta.task_id = st.id
        LEFT JOIN subjects s ON s.id = st.subject_id
+       LEFT JOIN app_users creator ON creator.id = st.created_by
        LEFT JOIN task_progress tp ON tp.task_id = st.id AND tp.student_id = ta.student_id
        WHERE ta.student_id = $1 AND st.school_id = ANY($2::uuid[])
        ORDER BY st.due_at NULLS LAST, st.created_at DESC
@@ -66,15 +72,20 @@ export async function listTasksForUser(
   } else if (effectiveRole === "parent") {
     result = await getNotificationPool().query(
       `SELECT st.id, st.school_id AS "schoolId", st.class_id AS "classId", st.subject_id AS "subjectId", st.title, st.type,
-              st.description, st.due_at AS "dueAt", COALESCE(st.estimated_minutes, 30) AS "estimatedMinutes",
-              s.name AS "subjectName", s.color AS "subjectColor",
+              COALESCE(st.category, 'واجب مدرسي') AS category,
+              st.description, st.lesson_record_id AS "lessonRecordId", st.lesson_topic AS "lessonTopic",
+              st.unit_name AS "unitName", st.pages_ref AS "pagesRef", st.review_cycle_day AS "reviewCycleDay",
+              st.due_at AS "dueAt", st.created_at AS "createdAt", COALESCE(st.estimated_minutes, 30) AS "estimatedMinutes",
+              s.name AS "subjectName", s.color AS "subjectColor", COALESCE(creator.name, creator.open_id) AS "teacherName",
               st.priority, COALESCE(tp.status, 'not_started') AS status, COALESCE(tp.minutes_spent, 0) AS "minutesSpent",
-              tp.completed_at AS "completedAt", ta.student_id AS "studentId", student.name AS "studentName"
+              tp.completed_at AS "completedAt", tp.attachment_url AS "attachmentUrl", tp.teacher_feedback AS "teacherFeedback",
+              ta.student_id AS "studentId", student.name AS "studentName"
        FROM parent_student_links psl
        JOIN task_assignments ta ON ta.student_id = psl.student_id
        JOIN study_tasks st ON st.id = ta.task_id
        JOIN app_users student ON student.id = ta.student_id
        LEFT JOIN subjects s ON s.id = st.subject_id
+       LEFT JOIN app_users creator ON creator.id = st.created_by
        LEFT JOIN task_progress tp ON tp.task_id = ta.task_id AND tp.student_id = ta.student_id
        WHERE psl.parent_id = $1 AND st.school_id = ANY($2::uuid[])
        ORDER BY st.due_at NULLS LAST, st.created_at DESC
@@ -84,9 +95,15 @@ export async function listTasksForUser(
   } else if (effectiveRole === "school_admin") {
     result = await getNotificationPool().query(
       `SELECT st.id, st.school_id AS "schoolId", st.class_id AS "classId", st.subject_id AS "subjectId", st.title, st.type,
-              st.description, st.due_at AS "dueAt", COALESCE(st.estimated_minutes, 30) AS "estimatedMinutes",
-              s.name AS "subjectName", s.color AS "subjectColor", st.priority, st.created_at AS "createdAt"
-       FROM study_tasks st LEFT JOIN subjects s ON s.id = st.subject_id
+              COALESCE(st.category, 'واجب مدرسي') AS category,
+              st.description, st.lesson_record_id AS "lessonRecordId", st.lesson_topic AS "lessonTopic",
+              st.unit_name AS "unitName", st.pages_ref AS "pagesRef", st.review_cycle_day AS "reviewCycleDay",
+              st.due_at AS "dueAt", COALESCE(st.estimated_minutes, 30) AS "estimatedMinutes",
+              s.name AS "subjectName", s.color AS "subjectColor", COALESCE(creator.name, creator.open_id) AS "teacherName",
+              st.priority, st.created_at AS "createdAt"
+       FROM study_tasks st
+       LEFT JOIN subjects s ON s.id = st.subject_id
+       LEFT JOIN app_users creator ON creator.id = st.created_by
        WHERE st.school_id = ANY($1::uuid[])
        ORDER BY st.due_at NULLS LAST, st.created_at DESC
        LIMIT $2 OFFSET $3`,
@@ -95,9 +112,15 @@ export async function listTasksForUser(
   } else {
     result = await getNotificationPool().query(
       `SELECT st.id, st.school_id AS "schoolId", st.class_id AS "classId", st.subject_id AS "subjectId", st.title, st.type,
-              st.description, st.due_at AS "dueAt", COALESCE(st.estimated_minutes, 30) AS "estimatedMinutes",
-              s.name AS "subjectName", s.color AS "subjectColor", st.priority, st.created_at AS "createdAt"
-       FROM study_tasks st LEFT JOIN subjects s ON s.id = st.subject_id
+              COALESCE(st.category, 'واجب مدرسي') AS category,
+              st.description, st.lesson_record_id AS "lessonRecordId", st.lesson_topic AS "lessonTopic",
+              st.unit_name AS "unitName", st.pages_ref AS "pagesRef", st.review_cycle_day AS "reviewCycleDay",
+              st.due_at AS "dueAt", COALESCE(st.estimated_minutes, 30) AS "estimatedMinutes",
+              s.name AS "subjectName", s.color AS "subjectColor", COALESCE(creator.name, creator.open_id) AS "teacherName",
+              st.priority, st.created_at AS "createdAt"
+       FROM study_tasks st
+       LEFT JOIN subjects s ON s.id = st.subject_id
+       LEFT JOIN app_users creator ON creator.id = st.created_by
        WHERE st.created_by = $1 AND st.school_id = ANY($2::uuid[])
        ORDER BY st.due_at NULLS LAST, st.created_at DESC
        LIMIT $3 OFFSET $4`,

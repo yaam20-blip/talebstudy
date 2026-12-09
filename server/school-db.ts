@@ -40,27 +40,37 @@ export async function listManagedSchools(user: SchoolUser) {
 export async function listSchoolClasses(user: SchoolUser, schoolId: string) {
   await findSchoolAdminMembership(user, schoolId);
   const result = await getNotificationPool().query(
-    `SELECT c.id, c.name, c.grade, c.academic_year AS "academicYear",
+    `SELECT c.id, c.name, c.grade, c.section, c.semester, c.academic_year AS "academicYear",
        count(cm.student_id)::int AS "studentCount"
      FROM classes c
      LEFT JOIN class_members cm ON cm.class_id = c.id
      WHERE c.school_id = $1
      GROUP BY c.id
-     ORDER BY c.grade NULLS LAST, c.name`,
+     ORDER BY c.grade NULLS LAST, c.section NULLS LAST, c.name`,
     [schoolId],
   );
   return result.rows;
 }
 
-export async function createSchoolClass(user: SchoolUser, input: { schoolId: string; name: string; grade?: string; academicYear?: string }) {
+export async function createSchoolClass(
+  user: SchoolUser,
+  input: { schoolId: string; name: string; grade?: string; section?: string; semester?: string; academicYear?: string },
+) {
   await findSchoolAdminMembership(user, input.schoolId);
   let result;
   try {
     result = await getNotificationPool().query(
-      `INSERT INTO classes (school_id, name, grade, academic_year)
-       VALUES ($1, $2, $3, $4)
-       RETURNING id, name, grade, academic_year AS "academicYear"`,
-      [input.schoolId, input.name.trim(), input.grade?.trim() || null, input.academicYear?.trim() || null],
+      `INSERT INTO classes (school_id, name, grade, section, semester, academic_year)
+       VALUES ($1, $2, $3, $4, $5, $6)
+       RETURNING id, name, grade, section, semester, academic_year AS "academicYear"`,
+      [
+        input.schoolId,
+        input.name.trim(),
+        input.grade?.trim() || null,
+        input.section?.trim() || null,
+        input.semester?.trim() || null,
+        input.academicYear?.trim() || null,
+      ],
     );
   } catch (error) {
     if ((error as { code?: string })?.code === "23505") {

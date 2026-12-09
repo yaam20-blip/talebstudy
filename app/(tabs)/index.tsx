@@ -4,11 +4,19 @@ import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "reac
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 
 import { ScreenContainer } from "@/components/screen-container";
+import {
+  LessonApprovalPanel,
+  ParentSmartDashboard,
+  TaskDetailAndReviewCard,
+  TeacherTaskTrackingCard,
+  TodayTimetableCard,
+  type TimetableSlotView,
+} from "@/components/smart-today-panels";
 import { DEMO_MODE } from "@/constants/app-mode";
-import { startOAuthLogin } from "@/constants/oauth";
 import { scheduleTodayStudyNotifications } from "@/lib/local-notifications";
 import { roleLabels, statusColor, statusLabel, useStudy, type TaskType, type UserRole } from "@/lib/study-store";
 import { trpc } from "@/lib/trpc";
+import { HOMEWORK_CATEGORIES } from "@/shared/learning";
 
 const navy = "#0D2747";
 const sky = "#4F9CF9";
@@ -30,7 +38,12 @@ const arabicDateFormatter = new Intl.DateTimeFormat("ar-SA", {
 export default function HomeScreen() {
   const router = useRouter();
   const { tasks, role, setRole, getSubject, toggleTask, logTaskMinutes, addTask, dataState } = useStudy();
+  const meQuery = trpc.auth.me.useQuery(undefined, { enabled: !DEMO_MODE, retry: false });
   const roleProfile = trpc.roles.profile.useQuery(undefined, { enabled: !DEMO_MODE && (dataState === "ready" || dataState === "loading"), retry: false });
+  const studentSummary = trpc.learning.studentSummary.useQuery(undefined, {
+    enabled: !DEMO_MODE && dataState === "ready" && role === "student",
+    retry: false,
+  });
   const inboxQuery = trpc.notifications.inbox.useQuery(
     { limit: 1, offset: 0 },
     { enabled: !DEMO_MODE && dataState === "ready", retry: false },
@@ -43,18 +56,8 @@ export default function HomeScreen() {
   const [notificationsEnabled, setNotificationsEnabled] = useState(false);
   const [notificationBusy, setNotificationBusy] = useState(false);
   const [notificationMessage, setNotificationMessage] = useState("فعّلها ليصلك تذكير قبل كل مهمة وملخص مسائي.");
-  const [authBusy, setAuthBusy] = useState(false);
-  const [authError, setAuthError] = useState("");
-  const signIn = async () => {
-    setAuthBusy(true);
-    setAuthError("");
-    try {
-      await startOAuthLogin();
-    } catch {
-      setAuthError("تعذر بدء تسجيل الدخول. تحقق من إعداد OAuth في الخادم.");
-    } finally {
-      setAuthBusy(false);
-    }
+  const signIn = () => {
+    router.push("/login" as Href);
   };
   const todayTasks = tasks.filter((task) => task.day === "اليوم");
   const completed = todayTasks.filter((task) => task.status === "completed").length;
@@ -107,8 +110,14 @@ export default function HomeScreen() {
             <Text style={styles.avatarText}>{role === "teacher" ? "م" : role === "parent" ? "و" : role === "admin" ? "إ" : "ط"}</Text>
           </View>
           <View style={styles.headerCopy}>
-            <Text style={styles.greeting}>{greeting}، {roleLabels[role]}</Text>
-            <Text style={styles.date}>{todayLabel}</Text>
+            <Text style={styles.greeting}>
+              {greeting}، {meQuery.data?.name || roleLabels[role]}
+            </Text>
+            <Text style={styles.date}>
+              {studentSummary.data?.classInfo
+                ? `${studentSummary.data.classInfo.className}${studentSummary.data.classInfo.section ? ` (${studentSummary.data.classInfo.section})` : ""} · ${todayLabel}`
+                : todayLabel}
+            </Text>
           </View>
           <Pressable
             onPress={() => router.push("/notifications" as Href)}
@@ -149,7 +158,7 @@ export default function HomeScreen() {
         </View>
 
         {dataState === "loading" && <DataStateCard title="جارٍ تحميل خطتك" text="ننتظر استجابة الخادم قبل عرض أي بيانات." />}
-        {dataState === "signed-out" && <DataStateCard title="سجّل الدخول لعرض خطتك" text="لا نعرض بيانات تجريبية داخل حساب حقيقي. سجّل الدخول ثم أعد المحاولة." actionLabel={authBusy ? "جارٍ فتح تسجيل الدخول..." : "تسجيل الدخول"} onAction={signIn} actionDisabled={authBusy} actionError={authError} />}
+        {dataState === "signed-out" && <DataStateCard title="سجّل الدخول لعرض خطتك" text="لا نعرض بيانات تجريبية داخل حساب حقيقي. سجّل الدخول ثم أعد المحاولة." actionLabel="تسجيل الدخول أو إنشاء حساب" onAction={signIn} />}
         {dataState === "error" && <DataStateCard title="تعذر تحميل البيانات" text="لم نستطع الوصول إلى الخادم. لا تظهر بيانات وهمية بدلًا منها؛ أعد المحاولة بعد قليل." />}
         {dataState === "ready" && !availableRoles.length && <DataStateCard title="لا توجد عضوية مدرسية" text="حسابك مسجل لكنه غير مرتبط بمدرسة بعد. تواصل مع إدارة المدرسة لإضافتك." />}
         {(dataState === "demo" || dataState === "ready") && availableRoles.includes(role) && <>
@@ -179,13 +188,37 @@ function formatTimer(seconds: number) {
   return `${mins}:${secs}`;
 }
 
+function fallbackSessionStart(elapsedSeconds: number) {
+  return new Date(Date.now() - elapsedSeconds * 1000);
+}
+
 function StudentPanel({ todayTasks, completed, progress, minutes, getSubject, toggleTask, logTaskMinutes }: TaskViewProps) {
-  const openTasks = todayTasks.filter((task) => task.status !== "completed");
+  const utils = trpc.useUtils();
+  const [selectedDay, setSelectedDay] = useState<number>(() => Math.min(4, new Date().getDay()));
+  const [selectedCategory, setSelectedCategory] = useState<string>("الكل");
+  const [expandedTaskId, setExpandedTaskId] = useState<string | null>(null);
   const [timerTaskId, setTimerTaskId] = useState<string | null>(null);
   const [running, setRunning] = useState(false);
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
+  const [sessionStartedAt, setSessionStartedAt] = useState<Date | null>(null);
 
+  const summaryQuery = trpc.learning.studentSummary.useQuery(undefined, { enabled: !DEMO_MODE, retry: false });
+  const timetableQuery = trpc.learning.todayTimetable.useQuery(
+    { dayOfWeek: selectedDay, asRole: "student" },
+    { enabled: !DEMO_MODE, retry: false },
+  );
+  const recordSessionMutation = trpc.learning.recordStudySession.useMutation();
+  const setGoalMutation = trpc.learning.setDailyStudyGoal.useMutation();
+
+  const openTasks = todayTasks.filter((task) => task.status !== "completed");
   const activeTimerTask = openTasks.find((task) => task.id === timerTaskId) ?? openTasks[0] ?? null;
+  const filteredTasks = useMemo(
+    () =>
+      selectedCategory === "الكل"
+        ? todayTasks
+        : todayTasks.filter((t) => (t.category ?? "واجب مدرسي") === selectedCategory),
+    [selectedCategory, todayTasks],
+  );
 
   useEffect(() => {
     if (!running) return;
@@ -193,38 +226,131 @@ function StudentPanel({ todayTasks, completed, progress, minutes, getSubject, to
     return () => clearInterval(interval);
   }, [running]);
 
-  const finishTimer = (markCompleted: boolean) => {
+  const toggleTimerRunning = () => {
+    setRunning((prev) => {
+      if (!prev && !sessionStartedAt) setSessionStartedAt(new Date());
+      return !prev;
+    });
+  };
+
+  const finishTimer = async (markCompleted: boolean) => {
     if (!activeTimerTask) return;
     const addedMinutes = Math.max(1, Math.round(elapsedSeconds / 60));
-    logTaskMinutes(activeTimerTask.id, elapsedSeconds > 0 ? addedMinutes : 0, markCompleted ? "completed" : "in_progress");
+    if (!DEMO_MODE) {
+      try {
+        await recordSessionMutation.mutateAsync({
+          taskId: activeTimerTask.id,
+          startedAt: sessionStartedAt ?? fallbackSessionStart(elapsedSeconds),
+          durationSeconds: elapsedSeconds,
+          markCompleted,
+        });
+        await Promise.all([utils.tasks.myTasks.invalidate(), utils.learning.studentSummary.invalidate()]);
+      } catch {
+        logTaskMinutes(activeTimerTask.id, elapsedSeconds > 0 ? addedMinutes : 0, markCompleted ? "completed" : "in_progress");
+      }
+    } else {
+      logTaskMinutes(activeTimerTask.id, elapsedSeconds > 0 ? addedMinutes : 0, markCompleted ? "completed" : "in_progress");
+    }
     setRunning(false);
     setElapsedSeconds(0);
+    setSessionStartedAt(null);
   };
+
+  const saveAttachment = async (taskId: string, attachmentUrl: string) => {
+    if (DEMO_MODE) return;
+    try {
+      await recordSessionMutation.mutateAsync({
+        taskId,
+        startedAt: new Date(),
+        durationSeconds: 0,
+        markCompleted: false,
+        attachmentUrl,
+      });
+      await utils.tasks.myTasks.invalidate();
+    } catch {
+      // تجاهل صامت مع بقاء الواجهة مستقرة
+    }
+  };
+
+  const summary = summaryQuery.data;
+  const displayProgress = summary ? summary.overallPercent : progress;
+  const displayCompleted = summary ? summary.completedTasks : completed;
+  const displayTotal = summary ? summary.totalTasks : todayTasks.length;
+  const displayRemaining = summary ? summary.remainingTasks : Math.max(0, todayTasks.length - completed);
+  const displayOverdue = summary ? summary.overdueTasks : todayTasks.filter((t) => t.isOverdue).length;
 
   return <>
     <View style={styles.heroCard}>
       <View style={styles.heroText}>
-        <Text style={styles.eyebrow}>خطة الطالب اليوم</Text>
+        <Text style={styles.eyebrow}>خطة الطالب الذكية اليوم</Text>
         <Text style={styles.heroTitle}>خطوة صغيرة اليوم،{`\n`}فرق كبير غدًا</Text>
-        <Text style={styles.heroCaption}>{minutes} دقيقة مذاكرة متبقية</Text>
+        <Text style={styles.heroCaption}>
+          {minutes} دقيقة مذاكرة متبقية
+          {summary ? ` · واجبات ${summary.homeworkPercent}% · مراجعة ${summary.reviewPercent}%` : ""}
+        </Text>
       </View>
       <View style={styles.ring} accessible={false}>
-        <Text style={styles.ringNumber}>{progress}%</Text>
+        <Text style={styles.ringNumber}>{displayProgress}%</Text>
         <Text style={styles.ringLabel}>إنجاز</Text>
       </View>
     </View>
     <View style={styles.progressTrack} accessible={false}>
-      <View style={[styles.progressFill, { width: `${Math.max(progress, 5)}%` }]} />
+      <View style={[styles.progressFill, { width: `${Math.max(displayProgress, 5)}%` }]} />
     </View>
     <View style={styles.progressMeta}>
-      <Text style={styles.metaText}>{completed} من {todayTasks.length} مهام مكتملة</Text>
-      <Text style={styles.metaText}>استمر، أنت رائع</Text>
+      <Text style={styles.metaText}>{displayCompleted} مكتملة · {displayRemaining} متبقية{displayOverdue > 0 ? ` · ${displayOverdue} متأخرة` : ""}</Text>
+      <Text style={styles.metaText}>
+        {summary?.cumulativePending ? `${summary.cumulativePending} مراجعة تراكمية` : "استمر، أنت رائع"}
+      </Text>
     </View>
+
+    {summary ? (
+      <View style={styles.goalCard}>
+        <View style={styles.progressMeta}>
+          <Text style={styles.timerTitle}>هدف المذاكرة اليومي</Text>
+          <Text style={styles.metaText}>
+            {summary.studiedMinutesToday} / {summary.dailyStudyGoalMinutes} دقيقة ({summary.goalPercent}%)
+          </Text>
+        </View>
+        <View style={styles.progressTrack}>
+          <View style={[styles.progressFill, { width: `${Math.max(summary.goalPercent, 4)}%`, backgroundColor: "#16865A" }]} />
+        </View>
+        <View style={styles.goalChipsRow}>
+          {[60, 90, 120, 150].map((goal) => (
+            <Pressable
+              key={goal}
+              onPress={() =>
+                setGoalMutation.mutate(
+                  { dailyGoalMinutes: goal },
+                  { onSuccess: () => void summaryQuery.refetch() },
+                )
+              }
+              style={[styles.selectorChip, summary.dailyStudyGoalMinutes === goal && styles.selectorChipActive]}
+            >
+              <Text style={[styles.selectorText, summary.dailyStudyGoalMinutes === goal && styles.selectorTextActive]}>
+                {goal} د
+              </Text>
+            </Pressable>
+          ))}
+        </View>
+      </View>
+    ) : null}
+
+    {!DEMO_MODE ? (
+      <TodayTimetableCard
+        title="جدولي المدرسي اليوم"
+        selectedDay={selectedDay}
+        onSelectDay={setSelectedDay}
+        slots={(timetableQuery.data?.slots ?? []) as TimetableSlotView[]}
+        loading={timetableQuery.isLoading}
+      />
+    ) : null}
+
     {activeTimerTask ? (
       <View style={styles.timerCard}>
         <View style={styles.timerHeader}>
           <View style={styles.timerCopy}>
-            <Text style={styles.timerTitle}>مؤقت المذاكرة</Text>
+            <Text style={styles.timerTitle}>مؤقت المذاكرة المرتبط بالمهام</Text>
             <Text style={styles.timerTaskName} numberOfLines={1}>{activeTimerTask.title}</Text>
           </View>
           <Text style={styles.timerClock}>{formatTimer(elapsedSeconds)}</Text>
@@ -234,7 +360,7 @@ function StudentPanel({ todayTasks, completed, progress, minutes, getSubject, to
             {openTasks.map((task) => (
               <Pressable
                 key={task.id}
-                onPress={() => { setTimerTaskId(task.id); setRunning(false); setElapsedSeconds(0); }}
+                onPress={() => { setTimerTaskId(task.id); setRunning(false); setElapsedSeconds(0); setSessionStartedAt(null); }}
                 style={[styles.selectorChip, activeTimerTask.id === task.id && styles.selectorChipActive]}
               >
                 <Text style={[styles.selectorText, activeTimerTask.id === task.id && styles.selectorTextActive]}>{task.title}</Text>
@@ -244,7 +370,7 @@ function StudentPanel({ todayTasks, completed, progress, minutes, getSubject, to
         ) : null}
         <View style={styles.timerActions}>
           <Pressable
-            onPress={() => setRunning((prev) => !prev)}
+            onPress={toggleTimerRunning}
             style={styles.timerPrimaryBtn}
             accessibilityRole="button"
           >
@@ -253,10 +379,10 @@ function StudentPanel({ todayTasks, completed, progress, minutes, getSubject, to
           </Pressable>
           {elapsedSeconds > 0 ? (
             <>
-              <Pressable onPress={() => finishTimer(false)} style={styles.timerSecondaryBtn} accessibilityRole="button">
+              <Pressable onPress={() => void finishTimer(false)} disabled={recordSessionMutation.isPending} style={styles.timerSecondaryBtn} accessibilityRole="button">
                 <Text style={styles.timerSecondaryText}>حفظ الوقت</Text>
               </Pressable>
-              <Pressable onPress={() => finishTimer(true)} style={styles.timerCompleteBtn} accessibilityRole="button">
+              <Pressable onPress={() => void finishTimer(true)} disabled={recordSessionMutation.isPending} style={styles.timerCompleteBtn} accessibilityRole="button">
                 <Text style={styles.timerCompleteText}>إنهاء المهمة</Text>
               </Pressable>
             </>
@@ -266,15 +392,63 @@ function StudentPanel({ todayTasks, completed, progress, minutes, getSubject, to
     ) : null}
     <View style={styles.sectionHeader}>
       <View>
-        <Text style={styles.sectionTitle}>مهام اليوم</Text>
-        <Text style={styles.sectionSubtitle}>اضغط على المهمة لتحديث حالتها</Text>
+        <Text style={styles.sectionTitle}>مهامي المنزلية ({displayTotal})</Text>
+        <Text style={styles.sectionSubtitle}>المهام الناتجة عن الدروس المعتمدة وخطط المراجعة</Text>
       </View>
-      <View style={styles.countPill} accessible={false}><Text style={styles.countPillText}>{todayTasks.length}</Text></View>
+      <View style={styles.countPill} accessible={false}><Text style={styles.countPillText}>{filteredTasks.length}</Text></View>
     </View>
-    <View style={styles.taskList}>{todayTasks.map((task) => <TaskCard key={task.id} task={task} subject={getSubject(task.subjectId)} onPress={() => toggleTask(task.id)} />)}</View>
+    <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.roleList}>
+      {["الكل", ...HOMEWORK_CATEGORIES].map((cat) => (
+        <Pressable
+          key={cat}
+          onPress={() => setSelectedCategory(cat)}
+          style={[styles.selectorChip, selectedCategory === cat && styles.selectorChipActive]}
+        >
+          <Text style={[styles.selectorText, selectedCategory === cat && styles.selectorTextActive]}>{cat}</Text>
+        </Pressable>
+      ))}
+    </ScrollView>
+    <View style={styles.taskList}>
+      {filteredTasks.map((task) => {
+        const isExpanded = expandedTaskId === task.id;
+        return (
+          <View key={task.id}>
+            <TaskCard task={task} subject={getSubject(task.subjectId)} onPress={() => toggleTask(task.id)} />
+            <View style={styles.taskManageRow}>
+              <Pressable
+                onPress={() => setExpandedTaskId(isExpanded ? null : task.id)}
+                style={styles.timerSecondaryBtn}
+              >
+                <Text style={styles.timerSecondaryText}>
+                  {isExpanded ? "إخفاء التفاصيل والمراجعة" : "تفاصيل الدرس وأنشطة المراجعة"}
+                </Text>
+              </Pressable>
+              {task.status !== "completed" ? (
+                <Pressable
+                  onPress={() => {
+                    setTimerTaskId(task.id);
+                    setRunning(true);
+                    setSessionStartedAt(new Date());
+                  }}
+                  style={styles.timerPrimaryBtn}
+                >
+                  <Text style={styles.timerPrimaryText}>بدء المذاكرة</Text>
+                </Pressable>
+              ) : null}
+            </View>
+            {isExpanded ? (
+              <TaskDetailAndReviewCard
+                task={task}
+                onSaveAttachment={!DEMO_MODE ? (id, url) => void saveAttachment(id, url) : undefined}
+              />
+            ) : null}
+          </View>
+        );
+      })}
+    </View>
     <View style={styles.tipCard}>
       <View style={styles.tipIcon} accessible={false}><MaterialIcons accessible={false} name="lightbulb" size={22} color="#946200" /></View>
-      <View style={styles.tipCopy}><Text style={styles.tipTitle}>نصيحة اليوم</Text><Text style={styles.tipText}>ابدأ بالمهمة الأقصر، وستشعر بدفعة جميلة لإكمال الباقي.</Text></View>
+      <View style={styles.tipCopy}><Text style={styles.tipTitle}>نصيحة اليوم</Text><Text style={styles.tipText}>ابدأ بمراجعة دروس اليوم أولاً لتثبيت المعلومات ثم انتقل للواجبات التراكمية.</Text></View>
     </View>
   </>;
 }
@@ -297,6 +471,13 @@ function TeacherPanel({ tasks, getSubject, newTitle, setNewTitle, newType, setNe
   const deleteCloudTask = trpc.tasks.delete.useMutation();
   const [editingTaskId, setEditingTaskId] = useState<string | null>(null);
   const [editingTitle, setEditingTitle] = useState("");
+  const [trackingTaskId, setTrackingTaskId] = useState<string | null>(null);
+  const [teacherDay, setTeacherDay] = useState<number>(() => Math.min(4, new Date().getDay()));
+  const [selectedSlot, setSelectedSlot] = useState<TimetableSlotView | null>(null);
+  const teacherTimetable = trpc.learning.todayTimetable.useQuery(
+    { dayOfWeek: teacherDay, asRole: "teacher" },
+    { enabled: Boolean(meQuery.data) && !DEMO_MODE, retry: false },
+  );
   const utils = trpc.useUtils();
   // مفتاح ثابت لكل محاولة نشر: النقر المزدوج أو إعادة المحاولة لا تنشئ نسخة ثانية.
   const idempotencyKeyRef = useRef<string | null>(null);
@@ -348,8 +529,31 @@ function TeacherPanel({ tasks, getSubject, newTitle, setNewTitle, newType, setNe
   return <>
     <View style={styles.roleHero}>
       <View style={styles.roleHeroIcon} accessible={false}><MaterialIcons accessible={false} name="edit-note" size={28} color="#9CC7FF" /></View>
-      <View style={styles.roleHeroCopy}><Text style={styles.roleHeroTitle}>لوحة المعلم</Text><Text style={styles.roleHeroText}>أضف عناوين الدروس والواجبات والامتحانات إلى خطة طلابك.</Text></View>
+      <View style={styles.roleHeroCopy}><Text style={styles.roleHeroTitle}>لوحة المعلم الذكية</Text><Text style={styles.roleHeroText}>اختر حصتك اليومية وسجّل الدرس لاعتماد المهمة المنزلية تلقائياً لطلاب الصف.</Text></View>
     </View>
+    {cloudReady && !DEMO_MODE ? (
+      <>
+        <TodayTimetableCard
+          title="جدول حصصي اليوم"
+          selectedDay={teacherDay}
+          onSelectDay={(d) => { setTeacherDay(d); setSelectedSlot(null); }}
+          slots={(teacherTimetable.data?.slots ?? []) as TimetableSlotView[]}
+          loading={teacherTimetable.isLoading}
+          selectedSlotId={selectedSlot?.slotId ?? null}
+          onSelectSlot={(slot) => setSelectedSlot(selectedSlot?.slotId === slot.slotId ? null : slot)}
+          actionHint="اضغط على الحصة لتسجيل موضوع الدرس واعتماده"
+        />
+        {selectedSlot ? (
+          <LessonApprovalPanel
+            key={`${selectedSlot.slotId}-${selectedSlot.lessonDate}`}
+            slot={selectedSlot}
+            onSuccess={async () => {
+              await Promise.all([teacherTimetable.refetch(), utils.tasks.myTasks.invalidate()]);
+            }}
+          />
+        ) : null}
+      </>
+    ) : null}
     <View style={styles.formCard}>
       <Text style={styles.cardTitle}>إضافة مهمة جديدة</Text>
       <TextInput
@@ -430,6 +634,15 @@ function TeacherPanel({ tasks, getSubject, newTitle, setNewTitle, newType, setNe
             ) : (
               <View style={styles.taskManageRow}>
                 <Pressable
+                  onPress={() => setTrackingTaskId(trackingTaskId === task.id ? null : task.id)}
+                  style={styles.timerPrimaryBtn}
+                  accessibilityRole="button"
+                >
+                  <Text style={styles.timerPrimaryText}>
+                    {trackingTaskId === task.id ? "إخفاء المتابعة" : "متابعة الطلاب"}
+                  </Text>
+                </Pressable>
+                <Pressable
                   onPress={() => { setEditingTaskId(task.id); setEditingTitle(task.title); }}
                   style={styles.timerSecondaryBtn}
                   accessibilityRole="button"
@@ -447,6 +660,9 @@ function TeacherPanel({ tasks, getSubject, newTitle, setNewTitle, newType, setNe
               </View>
             )
           ) : null}
+          {cloudReady && trackingTaskId === task.id ? (
+            <TeacherTaskTrackingCard taskId={task.id} />
+          ) : null}
         </View>
       ))}
     </View>
@@ -459,22 +675,28 @@ function ParentPanel({ tasks, todayTasks, progress }: { tasks: ReturnType<typeof
   return <>
     <View style={styles.roleHero}>
       <View style={styles.roleHeroIcon} accessible={false}><MaterialIcons accessible={false} name="family-restroom" size={27} color="#9CC7FF" /></View>
-      <View style={styles.roleHeroCopy}><Text style={styles.roleHeroTitle}>متابعة المنزل</Text><Text style={styles.roleHeroText}>تابع إنجاز أبنائك وشجّعهم على الالتزام بخطة اليوم.</Text></View>
+      <View style={styles.roleHeroCopy}><Text style={styles.roleHeroTitle}>متابعة المنزل</Text><Text style={styles.roleHeroText}>تابع جدول الحصص والدروس المشروحة والواجبات المتأخرة لأبنائك.</Text></View>
     </View>
-    <View style={styles.parentStats}>
-      <StatBox icon="task-alt" label="إنجاز اليوم" value={`${progress}%`} color={skyText} />
-      <StatBox icon="check-circle" label="مكتمل هذا الأسبوع" value={`${completed}`} color="#16865A" />
-      <StatBox icon="pending-actions" label="متبقٍ" value={`${remaining}`} color="#946200" />
-    </View>
-    <View style={styles.formCard}>
-      <View style={styles.cardHeader}><Text style={styles.cardTitle}>خطة اليوم</Text><Text style={styles.monitorBadge}>متابعة ولي الأمر</Text></View>
-      {todayTasks.map((task) => <View key={task.id} style={styles.monitorRow}>
-        <View style={[styles.monitorDot, { backgroundColor: statusColor(task.status) }]} accessible={false} />
-        <Text style={styles.monitorTitle}>{task.title}</Text>
-        <Text style={[styles.monitorStatus, { color: statusColor(task.status) }]}>{statusLabel(task.status)}</Text>
-        <Text style={styles.monitorTime}>{task.time}</Text>
-      </View>)}
-    </View>
+    {!DEMO_MODE ? (
+      <ParentSmartDashboard />
+    ) : (
+      <>
+        <View style={styles.parentStats}>
+          <StatBox icon="task-alt" label="إنجاز اليوم" value={`${progress}%`} color={skyText} />
+          <StatBox icon="check-circle" label="مكتمل هذا الأسبوع" value={`${completed}`} color="#16865A" />
+          <StatBox icon="pending-actions" label="متبقٍ" value={`${remaining}`} color="#946200" />
+        </View>
+        <View style={styles.formCard}>
+          <View style={styles.cardHeader}><Text style={styles.cardTitle}>خطة اليوم</Text><Text style={styles.monitorBadge}>متابعة ولي الأمر</Text></View>
+          {todayTasks.map((task) => <View key={task.id} style={styles.monitorRow}>
+            <View style={[styles.monitorDot, { backgroundColor: statusColor(task.status) }]} accessible={false} />
+            <Text style={styles.monitorTitle}>{task.title}</Text>
+            <Text style={[styles.monitorStatus, { color: statusColor(task.status) }]}>{statusLabel(task.status)}</Text>
+            <Text style={styles.monitorTime}>{task.time}</Text>
+          </View>)}
+        </View>
+      </>
+    )}
     <View style={styles.tipCard}>
       <View style={styles.tipIcon} accessible={false}><MaterialIcons accessible={false} name="volunteer-activism" size={22} color="#946200" /></View>
       <View style={styles.tipCopy}><Text style={styles.tipTitle}>اقتراح للمتابعة</Text><Text style={styles.tipText}>اسأل الطالب عن المهمة التالية بدلًا من الانتظار حتى نهاية اليوم.</Text></View>
@@ -543,11 +765,19 @@ function TaskCard({ task, subject, onPress }: { task: ReturnType<typeof useStudy
       <View style={styles.taskDetails}>
         <Text style={[styles.subjectName, { color: subject.color }]}>{subject.name}</Text>
         <Text style={styles.dotSeparator} accessible={false}>•</Text>
-        <Text style={styles.taskInfo}>{task.type} · {task.time}</Text>
+        <Text style={styles.taskInfo}>{task.category ?? task.type} · {task.time}</Text>
+        {task.reviewCycleDay ? (
+          <Text style={[styles.taskInfo, { color: skyText, fontWeight: "800" }]}> · تراكمية +{task.reviewCycleDay}ي</Text>
+        ) : null}
       </View>
+      {task.lessonTopic ? (
+        <Text style={[styles.taskInfo, { textAlign: "right", marginTop: 2 }]} numberOfLines={1}>
+          الموضوع: {task.lessonTopic}
+        </Text>
+      ) : null}
       <View style={styles.taskFooter}>
-        <View style={styles.duration} accessible={false}><MaterialIcons accessible={false} name="schedule" size={14} color={muted} /><Text style={styles.durationText}>{task.duration} دقيقة</Text></View>
-        <Text style={[styles.statusText, { color: statusColor(task.status) }]}>{statusLabel(task.status)}</Text>
+        <View style={styles.duration} accessible={false}><MaterialIcons accessible={false} name="schedule" size={14} color={muted} /><Text style={styles.durationText}>{task.duration} دقيقة{task.minutesSpent ? ` (مُنجز ${task.minutesSpent} د)` : ""}</Text></View>
+        <Text style={[styles.statusText, { color: task.isOverdue ? "#B42318" : statusColor(task.status) }]}>{task.isOverdue ? "متأخرة" : statusLabel(task.status)}</Text>
       </View>
     </View>
   </>;
@@ -590,6 +820,8 @@ const styles = StyleSheet.create({
   progressTrack: { height: 7, borderRadius: 99, backgroundColor: "#D2DDE9", overflow: "hidden", marginTop: 18 },
   progressFill: { height: 7, borderRadius: 99, backgroundColor: sky },
   progressMeta: { flexDirection: "row", justifyContent: "space-between", marginTop: 8 },
+  goalCard: { backgroundColor: "#fff", borderRadius: 16, borderWidth: 1, borderColor: "#D7E1EC", padding: 13, marginTop: 12 },
+  goalChipsRow: { flexDirection: "row", gap: 6, marginTop: 10 },
   metaText: { color: muted, fontSize: 11 },
   sectionHeader: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginTop: 28, marginBottom: 14 },
   sectionTitle: { color: ink, fontSize: 20, fontWeight: "900", textAlign: "right" },

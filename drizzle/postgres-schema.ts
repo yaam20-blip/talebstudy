@@ -26,6 +26,8 @@ export const appUsers = pgTable("app_users", {
   passwordHash: text("password_hash"),
   loginMethod: varchar("login_method", { length: 64 }),
   role: systemUserRole("role").default("user").notNull(),
+  avatarUrl: text("avatar_url"),
+  dailyStudyGoalMinutes: integer("daily_study_goal_minutes").default(90).notNull(),
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
   lastSignedIn: timestamp("last_signed_in", { withTimezone: true }).defaultNow().notNull(),
@@ -53,6 +55,8 @@ export const classes = pgTable("classes", {
   schoolId: uuid("school_id").notNull().references(() => schools.id, { onDelete: "cascade" }),
   name: varchar("name", { length: 120 }).notNull(),
   grade: varchar("grade", { length: 64 }),
+  section: varchar("section", { length: 64 }),
+  semester: varchar("semester", { length: 64 }),
   academicYear: varchar("academic_year", { length: 32 }),
 });
 
@@ -93,7 +97,13 @@ export const studyTasks = pgTable("study_tasks", {
   createdBy: uuid("created_by").notNull().references(() => appUsers.id),
   title: text("title").notNull(),
   type: taskType("type").notNull(),
+  category: varchar("category", { length: 48 }).default("واجب مدرسي").notNull(),
   description: text("description"),
+  lessonRecordId: uuid("lesson_record_id"),
+  lessonTopic: text("lesson_topic"),
+  unitName: text("unit_name"),
+  pagesRef: varchar("pages_ref", { length: 120 }),
+  reviewCycleDay: integer("review_cycle_day"),
   dueAt: timestamp("due_at", { withTimezone: true }),
   estimatedMinutes: integer("estimated_minutes").default(30).notNull(),
   priority: varchar("priority", { length: 16 }).default("متوسطة").notNull(),
@@ -113,7 +123,11 @@ export const taskProgress = pgTable("task_progress", {
   studentId: uuid("student_id").notNull().references(() => appUsers.id, { onDelete: "cascade" }),
   status: taskStatus("status").default("not_started").notNull(),
   minutesSpent: integer("minutes_spent").default(0).notNull(),
+  startedAt: timestamp("started_at", { withTimezone: true }),
   completedAt: timestamp("completed_at", { withTimezone: true }),
+  attachmentUrl: text("attachment_url"),
+  teacherFeedback: text("teacher_feedback"),
+  feedbackAt: timestamp("feedback_at", { withTimezone: true }),
   updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
 }, (table) => ({ progressUnique: uniqueIndex("task_progress_unique").on(table.taskId, table.studentId) }));
 
@@ -211,7 +225,10 @@ export const passwordResetTokens = pgTable("password_reset_tokens", {
 
 export const appUserRelations = relations(appUsers, ({ many, one }) => ({ memberships: many(schoolMemberships), devices: many(notificationDevices), preferences: one(notificationPreferences) }));
 export type AppUser = typeof appUsers.$inferSelect;
-export type User = Omit<AppUser, "passwordHash">;
+export type User = Omit<AppUser, "passwordHash" | "avatarUrl" | "dailyStudyGoalMinutes"> & {
+  avatarUrl?: string | null;
+  dailyStudyGoalMinutes?: number;
+};
 export type InsertUser = Omit<typeof appUsers.$inferInsert, "passwordHash">;
 export type NotificationPreference = typeof notificationPreferences.$inferSelect;
 export type NotificationDevice = typeof notificationDevices.$inferSelect;

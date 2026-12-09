@@ -11,7 +11,31 @@ export type UserRole = "student" | "teacher" | "parent" | "admin";
 
 export const roleLabels: Record<UserRole, string> = { student: "الطالب", teacher: "المعلم", parent: "ولي الأمر", admin: "إدارة المدرسة" };
 export type Subject = { id: string; name: string; teacher: string; color: string; icon: string };
-export type StudyTask = { id: string; subjectId: string; title: string; type: TaskType; day: string; dueDate?: string | null; time: string; duration: number; minutesSpent?: number; priority: "عالية" | "متوسطة" | "منخفضة"; status: TaskStatus };
+export type StudyTask = {
+  id: string;
+  subjectId: string;
+  title: string;
+  type: TaskType;
+  category?: string;
+  description?: string | null;
+  lessonRecordId?: string | null;
+  lessonTopic?: string | null;
+  unitName?: string | null;
+  pagesRef?: string | null;
+  reviewCycleDay?: number | null;
+  teacherName?: string | null;
+  attachmentUrl?: string | null;
+  teacherFeedback?: string | null;
+  createdAt?: string | null;
+  isOverdue?: boolean;
+  day: string;
+  dueDate?: string | null;
+  time: string;
+  duration: number;
+  minutesSpent?: number;
+  priority: "عالية" | "متوسطة" | "منخفضة";
+  status: TaskStatus;
+};
 
 const STORAGE_KEY = "talebstudy-plan-v2";
 const ROLE_KEY = "talebstudy-role-v1";
@@ -53,6 +77,17 @@ type CloudTask = {
   subjectColor?: string | null;
   title: string;
   type: TaskType;
+  category?: string | null;
+  description?: string | null;
+  lessonRecordId?: string | null;
+  lessonTopic?: string | null;
+  unitName?: string | null;
+  pagesRef?: string | null;
+  reviewCycleDay?: number | null;
+  teacherName?: string | null;
+  attachmentUrl?: string | null;
+  teacherFeedback?: string | null;
+  createdAt?: Date | string | null;
   dueAt?: Date | string | null;
   estimatedMinutes?: number | null;
   minutesSpent?: number | null;
@@ -76,22 +111,36 @@ export function formatClockTime(date: Date): string {
 
 function cloudTaskToStudyTask(task: CloudTask): StudyTask {
   const due = task.dueAt ? new Date(task.dueAt) : null;
+  const nowMs = Date.now();
   const today = startOfLocalDay(new Date());
   const diffDays = due ? Math.round((startOfLocalDay(due) - today) / 86_400_000) : 0;
-  const day = !due || diffDays === 0 ? "اليوم" : diffDays === 1 ? "غدًا" : due.toLocaleDateString("ar-SA", { weekday: "long" });
+  const day = !due || diffDays <= 0 ? "اليوم" : diffDays === 1 ? "غدًا" : due.toLocaleDateString("ar-SA", { weekday: "long" });
   const priority = task.priority === "عالية" || task.priority === "منخفضة" ? task.priority : "متوسطة";
+  const status: TaskStatus = task.status ?? "not_started";
   return {
     id: task.id,
     subjectId: task.subjectId ?? "general",
     title: task.title,
     type: task.type,
+    category: task.category ?? (task.type === "واجب" ? "واجب مدرسي" : task.type === "امتحان" ? "استعداد لاختبار" : "مراجعة درس"),
+    description: task.description ?? null,
+    lessonRecordId: task.lessonRecordId ?? null,
+    lessonTopic: task.lessonTopic ?? null,
+    unitName: task.unitName ?? null,
+    pagesRef: task.pagesRef ?? null,
+    reviewCycleDay: task.reviewCycleDay ?? null,
+    teacherName: task.teacherName ?? null,
+    attachmentUrl: task.attachmentUrl ?? null,
+    teacherFeedback: task.teacherFeedback ?? null,
+    createdAt: task.createdAt ? new Date(task.createdAt).toISOString() : null,
+    isOverdue: Boolean(due && due.getTime() < nowMs && status !== "completed"),
     day,
     dueDate: due ? toDateKey(due) : null,
     time: due ? formatClockTime(due) : "بدون موعد",
     duration: Math.max(5, task.estimatedMinutes ?? task.minutesSpent ?? 30),
     minutesSpent: task.minutesSpent ?? 0,
     priority,
-    status: task.status ?? "not_started",
+    status,
   };
 }
 

@@ -4,6 +4,7 @@ import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-
 
 import { ScreenContainer } from "@/components/screen-container";
 import { trpc } from "@/lib/trpc";
+import { ARABIC_WEEKDAYS } from "@/shared/learning";
 
 const ink = "#12233B";
 const muted = "#4F6075";
@@ -13,11 +14,12 @@ const border = "#D7E1EC";
 const emptySchoolId = "00000000-0000-0000-0000-000000000000";
 const PAGE_SIZE = 20;
 
-type AdminTab = "members" | "structure" | "assignments" | "audit";
+type AdminTab = "members" | "structure" | "timetable" | "assignments" | "audit";
 
 const ADMIN_TABS: { id: AdminTab; label: string; icon: keyof typeof MaterialIcons.glyphMap }[] = [
   { id: "members", label: "العضويات", icon: "group-add" },
   { id: "structure", label: "الصفوف والمواد", icon: "class" },
+  { id: "timetable", label: "الجداول والحصص", icon: "schedule" },
   { id: "assignments", label: "التكليفات", icon: "assignment-ind" },
   { id: "audit", label: "سجل التدقيق", icon: "history" },
 ];
@@ -31,7 +33,17 @@ export default function SchoolAdminScreen() {
 
   const [className, setClassName] = useState("");
   const [grade, setGrade] = useState("");
+  const [section, setSection] = useState("");
+  const [semester, setSemester] = useState("الفصل الأول");
   const [subjectName, setSubjectName] = useState("");
+  const [ttClassId, setTtClassId] = useState("");
+  const [ttSubjectId, setTtSubjectId] = useState("");
+  const [ttTeacherOpenId, setTtTeacherOpenId] = useState("");
+  const [ttDay, setTtDay] = useState(0);
+  const [ttPeriod, setTtPeriod] = useState("1");
+  const [ttStartTime, setTtStartTime] = useState("08:00");
+  const [ttEndTime, setTtEndTime] = useState("08:45");
+  const [ttRoom, setTtRoom] = useState("");
   const [memberOpenId, setMemberOpenId] = useState("");
   const [memberRole, setMemberRole] = useState<"teacher" | "student" | "parent">("student");
   const [parentOpenId, setParentOpenId] = useState("");
@@ -57,10 +69,15 @@ export default function SchoolAdminScreen() {
     { schoolId: activeSchoolId ?? emptySchoolId },
     {
       enabled: Boolean(
-        activeSchoolId && (activeTab === "members" || activeTab === "structure" || activeTab === "assignments"),
+        activeSchoolId &&
+          (activeTab === "members" || activeTab === "structure" || activeTab === "timetable" || activeTab === "assignments"),
       ),
       retry: false,
     },
+  );
+  const timetableQuery = trpc.learning.listSchoolTimetable.useQuery(
+    { schoolId: activeSchoolId ?? emptySchoolId, dayOfWeek: ttDay },
+    { enabled: Boolean(activeSchoolId && activeTab === "timetable"), retry: false },
   );
   const inviteCodesQuery = trpc.school.inviteCodes.useQuery(
     { schoolId: activeSchoolId ?? emptySchoolId },
@@ -68,15 +85,25 @@ export default function SchoolAdminScreen() {
   );
   const subjectsQuery = trpc.school.subjects.useQuery(
     { schoolId: activeSchoolId ?? emptySchoolId },
-    { enabled: Boolean(activeSchoolId && (activeTab === "structure" || activeTab === "assignments")), retry: false },
+    {
+      enabled: Boolean(
+        activeSchoolId && (activeTab === "structure" || activeTab === "timetable" || activeTab === "assignments"),
+      ),
+      retry: false,
+    },
   );
   const membersQuery = trpc.memberships.members.useQuery(
     {
       schoolId: activeSchoolId ?? emptySchoolId,
-      limit: activeTab === "assignments" ? 200 : PAGE_SIZE,
-      offset: activeTab === "assignments" ? 0 : membersPage * PAGE_SIZE,
+      limit: activeTab === "assignments" || activeTab === "timetable" ? 200 : PAGE_SIZE,
+      offset: activeTab === "assignments" || activeTab === "timetable" ? 0 : membersPage * PAGE_SIZE,
     },
-    { enabled: Boolean(activeSchoolId && (activeTab === "members" || activeTab === "assignments")), retry: false },
+    {
+      enabled: Boolean(
+        activeSchoolId && (activeTab === "members" || activeTab === "timetable" || activeTab === "assignments"),
+      ),
+      retry: false,
+    },
   );
   const linksQuery = trpc.memberships.parentLinks.useQuery(
     { schoolId: activeSchoolId ?? emptySchoolId, limit: PAGE_SIZE, offset: linksPage * PAGE_SIZE },
@@ -104,6 +131,8 @@ export default function SchoolAdminScreen() {
   const setSubjectActive = trpc.school.setSubjectActive.useMutation();
   const createInviteCode = trpc.school.createInviteCode.useMutation();
   const revokeInviteCode = trpc.school.revokeInviteCode.useMutation();
+  const upsertSlotMutation = trpc.learning.upsertTimetableSlot.useMutation();
+  const deleteSlotMutation = trpc.learning.deleteTimetableSlot.useMutation();
   const upsertMember = trpc.memberships.upsert.useMutation();
   const setMemberActive = trpc.memberships.setActive.useMutation();
   const createLink = trpc.memberships.createParentLink.useMutation();
@@ -134,13 +163,45 @@ export default function SchoolAdminScreen() {
     if (!activeSchoolId || !className.trim()) return;
     try {
       const year = new Date().getFullYear();
-      await createClass.mutateAsync({ schoolId: activeSchoolId, name: className, grade, academicYear: `${year}-${year + 1}` });
+      await createClass.mutateAsync({
+        schoolId: activeSchoolId,
+        name: className,
+        grade,
+        section: section.trim() || undefined,
+        semester: semester.trim() || undefined,
+        academicYear: `${year}-${year + 1}`,
+      });
       setClassName("");
       setGrade("");
-      setMessage("تم إنشاء الصف وتحديث القائمة.");
+      setSection("");
+      setMessage("تم إنشاء الصف والشعبة وتحديث القائمة.");
       await refreshStructure();
     } catch {
       setMessage("تعذر إنشاء الصف. تحقق من عضوية مدير المدرسة أو عدم تكرار الاسم.");
+    }
+  };
+
+  const submitTimetableSlot = async () => {
+    if (!activeSchoolId || !ttClassId || !ttSubjectId || !ttTeacherOpenId.trim()) {
+      setMessage("اختر الصف والمادة والمعلم لإضافة الحصة إلى الجدول.");
+      return;
+    }
+    try {
+      await upsertSlotMutation.mutateAsync({
+        schoolId: activeSchoolId,
+        classId: ttClassId,
+        subjectId: ttSubjectId,
+        teacherOpenId: ttTeacherOpenId.trim(),
+        dayOfWeek: ttDay,
+        periodNumber: Math.max(1, Math.min(12, Number(ttPeriod) || 1)),
+        startTime: ttStartTime.trim(),
+        endTime: ttEndTime.trim(),
+        room: ttRoom.trim() || null,
+      });
+      setMessage("تم حفظ الحصة في الجدول المدرسي وربط تكليف المعلم تلقائياً.");
+      await timetableQuery.refetch();
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "تعذر حفظ الحصة في الجدول.");
     }
   };
 
@@ -529,10 +590,12 @@ export default function SchoolAdminScreen() {
 
         {activeTab === "structure" ? (
           <>
-            <SectionTitle title="إنشاء صف" icon="add-business" />
+            <SectionTitle title="إنشاء صف وشعبة" icon="add-business" />
             <View style={styles.card}>
               <TextInput value={className} onChangeText={setClassName} placeholder="اسم الصف، مثال: الخامس أ" placeholderTextColor={muted} style={styles.input} textAlign="right" />
               <TextInput value={grade} onChangeText={setGrade} placeholder="المرحلة أو الصف" placeholderTextColor={muted} style={styles.input} textAlign="right" />
+              <TextInput value={section} onChangeText={setSection} placeholder="الشعبة (مثال: أ / ب)" placeholderTextColor={muted} style={styles.input} textAlign="right" />
+              <TextInput value={semester} onChangeText={setSemester} placeholder="الفصل الدراسي (مثال: الفصل الأول)" placeholderTextColor={muted} style={styles.input} textAlign="right" />
               <PrimaryButton label={createClass.isPending ? "جارٍ الإنشاء..." : "إضافة الصف"} onPress={submitClass} disabled={!className.trim() || createClass.isPending} />
             </View>
 
@@ -646,6 +709,113 @@ export default function SchoolAdminScreen() {
                 ))
               ) : (
                 <Text style={styles.muted}>لم تتم إضافة مواد بعد.</Text>
+              )}
+            </View>
+          </>
+        ) : null}
+
+        {activeTab === "timetable" ? (
+          <>
+            <SectionTitle title="إدارة الجدول المدرسي وتوزيع الحصص" icon="schedule" />
+            <View style={styles.card}>
+              <Text style={styles.label}>اليوم الدراسي</Text>
+              <View style={styles.roleRow}>
+                {ARABIC_WEEKDAYS.slice(0, 5).map((day) => (
+                  <Pressable
+                    key={day.dayOfWeek}
+                    onPress={() => setTtDay(day.dayOfWeek)}
+                    style={[styles.roleChip, ttDay === day.dayOfWeek && styles.roleChipActive]}
+                  >
+                    <Text style={[styles.roleText, ttDay === day.dayOfWeek && styles.roleTextActive]}>{day.label}</Text>
+                  </Pressable>
+                ))}
+              </View>
+              <Text style={styles.label}>الصف والشعبة</Text>
+              <View style={styles.roleRow}>
+                {classesQuery.data?.map((cls) => (
+                  <Pressable
+                    key={cls.id}
+                    onPress={() => setTtClassId(cls.id)}
+                    style={[styles.roleChip, ttClassId === cls.id && styles.roleChipActive]}
+                  >
+                    <Text style={[styles.roleText, ttClassId === cls.id && styles.roleTextActive]}>
+                      {cls.name}{cls.section ? ` (${cls.section})` : ""}
+                    </Text>
+                  </Pressable>
+                ))}
+              </View>
+              <Text style={styles.label}>المادة الدراسية</Text>
+              <View style={styles.roleRow}>
+                {subjectsQuery.data?.filter((s) => s.active).map((sub) => (
+                  <Pressable
+                    key={sub.id}
+                    onPress={() => setTtSubjectId(sub.id)}
+                    style={[styles.roleChip, ttSubjectId === sub.id && styles.roleChipActive]}
+                  >
+                    <Text style={[styles.roleText, ttSubjectId === sub.id && styles.roleTextActive]}>{sub.name}</Text>
+                  </Pressable>
+                ))}
+              </View>
+              <Text style={styles.label}>المعلم المكلف</Text>
+              <View style={styles.roleRow}>
+                {membersQuery.data
+                  ?.filter((m) => m.role === "teacher" && m.active)
+                  .map((t) => (
+                    <Pressable
+                      key={t.membershipId}
+                      onPress={() => setTtTeacherOpenId(t.openId)}
+                      style={[styles.roleChip, ttTeacherOpenId === t.openId && styles.roleChipActive]}
+                    >
+                      <Text style={[styles.roleText, ttTeacherOpenId === t.openId && styles.roleTextActive]}>
+                        {t.name || t.openId}
+                      </Text>
+                    </Pressable>
+                  ))}
+              </View>
+              <TextInput value={ttPeriod} onChangeText={setTtPeriod} placeholder="رقم الحصة (1 - 12)" keyboardType="numeric" placeholderTextColor={muted} style={styles.input} textAlign="right" />
+              <TextInput value={ttStartTime} onChangeText={setTtStartTime} placeholder="وقت البداية (مثال: 08:00)" placeholderTextColor={muted} style={styles.input} textAlign="right" />
+              <TextInput value={ttEndTime} onChangeText={setTtEndTime} placeholder="وقت النهاية (مثال: 08:45)" placeholderTextColor={muted} style={styles.input} textAlign="right" />
+              <TextInput value={ttRoom} onChangeText={setTtRoom} placeholder="القاعة أو المختبر (اختياري)" placeholderTextColor={muted} style={styles.input} textAlign="right" />
+              <PrimaryButton
+                label={upsertSlotMutation.isPending ? "جارٍ الحفظ..." : "إضافة أو تحديث الحصة"}
+                onPress={submitTimetableSlot}
+                disabled={upsertSlotMutation.isPending || !ttClassId || !ttSubjectId || !ttTeacherOpenId.trim()}
+              />
+            </View>
+            <SectionTitle title="الحصص المجدولة لليوم المحدد" icon="event-note" />
+            <View style={styles.card}>
+              {timetableQuery.data?.length ? (
+                timetableQuery.data.map((slot) => (
+                  <View key={slot.id} style={styles.listRow}>
+                    <View style={styles.rowCopy}>
+                      <Text style={styles.rowTitle}>
+                        ح{slot.periodNumber}: {slot.subjectName} — {slot.className}{slot.section ? ` (${slot.section})` : ""}
+                      </Text>
+                      <Text style={styles.rowMeta}>
+                        {slot.teacherName} · {slot.startTime}–{slot.endTime}{slot.room ? ` · ${slot.room}` : ""}
+                      </Text>
+                    </View>
+                    <Pressable
+                      onPress={() =>
+                        deleteSlotMutation.mutate(
+                          { schoolId: activeSchoolId!, slotId: slot.id },
+                          {
+                            onSuccess: () => {
+                              setMessage("تم حذف الحصة من الجدول.");
+                              void timetableQuery.refetch();
+                            },
+                            onError: (err) => setMessage(err.message || "تعذر حذف الحصة."),
+                          },
+                        )
+                      }
+                      style={styles.smallButton}
+                    >
+                      <Text style={styles.smallButtonText}>حذف</Text>
+                    </Pressable>
+                  </View>
+                ))
+              ) : (
+                <Text style={styles.muted}>لا توجد حصص مجدولة لهذا اليوم بعد.</Text>
               )}
             </View>
           </>
