@@ -179,6 +179,13 @@ export const auditLogs = pgTable("audit_logs", {
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
 });
 
+export const revokedSessions = pgTable("revoked_sessions", {
+  tokenHash: varchar("token_hash", { length: 64 }).primaryKey(),
+  openId: varchar("open_id", { length: 128 }).notNull(),
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+  revokedAt: timestamp("revoked_at", { withTimezone: true }).defaultNow().notNull(),
+});
+
 export const appUserRelations = relations(appUsers, ({ many, one }) => ({ memberships: many(schoolMemberships), devices: many(notificationDevices), preferences: one(notificationPreferences) }));
 export type AppUser = typeof appUsers.$inferSelect;
 export type User = AppUser;

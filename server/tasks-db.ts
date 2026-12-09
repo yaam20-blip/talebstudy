@@ -230,3 +230,102 @@ export async function updateTaskProgress(user: TaskUser, input: { taskId: string
   );
   return result.rows[0];
 }
+
+async function assertCanManageTask(user: TaskUser, taskId: string) {
+  const actorId = await userId(user);
+  const existing = await getNotificationPool().query<{
+    id: string;
+    schoolId: string;
+    createdBy: string;
+    title: string;
+    type: string;
+  }>(
+    `SELECT id, school_id AS "schoolId", created_by AS "createdBy", title, type
+     FROM study_tasks WHERE id = $1 LIMIT 1`,
+    [taskId],
+  );
+  const task = existing.rows[0];
+  if (!task) {
+    throw new TRPCError({ code: "NOT_FOUND", message: "المهمة غير موجودة." });
+  }
+  const memberships = await getRoleMemberships(user);
+  const isSchoolAdmin = memberships.some((item) => item.schoolId === task.schoolId && item.role === "school_admin");
+  const isCreatorTeacher =
+    task.createdBy === actorId &&
+    memberships.some((item) => item.schoolId === task.schoolId && (item.role === "teacher" || item.role === "school_admin"));
+
+  if (!isSchoolAdmin && !isCreatorTeacher) {
+    throw new TRPCError({ code: "FORBIDDEN", message: "لا تملك صلاحية تعديل أو حذف هذه المهمة." });
+  }
+  return { actorId, task };
+}
+
+export async function updateTask(
+  user: TaskUser,
+  input: {
+    taskId: string;
+    title?: string;
+    type?: "درس" | "واجب" | "امتحان";
+    description?: string | null;
+    dueAt?: Date | null;
+    estimatedMinutes?: number;
+    priority?: "عالية" | "متوسطة" | "منخفضة";
+  },
+) {
+  const { task } = await assertCanManageTask(user, input.taskId);
+  const result = await getNotificationPool().query(
+    `UPDATE study_tasks
+     SET title = COALESCE($2, title),
+         type = COALESCE($3::task_type, type),
+         description = CASE WHEN $4::boolean THEN $5 ELSE description END,
+         due_at = CASE WHEN $6::boolean THEN $7 ELSE due_at END,
+         estimated_minutes = COALESCE($8, estimated_minutes),
+         priority = COALESCE($9, priority),
+         updated_at = now()
+     WHERE id = $1
+     RETURNING id, school_id AS "schoolId", class_id AS "classId", subject_id AS "subjectId",
+               title, type, description, due_at AS "dueAt",
+               COALESCE(estimated_minutes, 30) AS "estimatedMinutes", priority`,
+    [
+      input.taskId,
+      input.title?.trim() ?? null,
+      input.type ?? null,
+      input.description !== undefined,
+      input.description === undefined ? null : input.description?.trim() || null,
+      input.dueAt !== undefined,
+      input.dueAt ?? null,
+      input.estimatedMinutes ?? null,
+      input.priority ?? null,
+    ],
+  );
+  await writeAuditLog({
+    schoolId: task.schoolId,
+    actorOpenId: user.openId,
+    action: "task.update",
+    targetType: "task",
+    targetId: task.id,
+    before: { title: task.title, type: task.type },
+    after: result.rows[0],
+  });
+  return result.rows[0];
+}
+
+export async function deleteTask(user: TaskUser, input: { taskId: string }) {
+  const { task } = await assertCanManageTask(user, input.taskId);
+  const result = await getNotificationPool().query(
+    `DELETE FROM study_tasks WHERE id = $1 RETURNING id`,
+    [input.taskId],
+  );
+  if (!result.rows[0]) {
+    throw new TRPCError({ code: "NOT_FOUND", message: "المهمة غير موجودة." });
+  }
+  await writeAuditLog({
+    schoolId: task.schoolId,
+    actorOpenId: user.openId,
+    action: "task.delete",
+    targetType: "task",
+    targetId: task.id,
+    before: { title: task.title, type: task.type },
+  });
+  return { id: task.id, deleted: true as const };
+}

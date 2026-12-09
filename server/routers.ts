@@ -2,8 +2,10 @@ import {
   getSessionCookieName,
   getSessionCookieOptions,
 } from "./_core/cookies";
+import { sdk } from "./_core/sdk";
 import { systemRouter } from "./_core/systemRouter";
-import { publicProcedure, router } from "./_core/trpc";
+import { protectedProcedure, publicProcedure, router } from "./_core/trpc";
+import { deleteUserAccount } from "./db";
 import { notificationRouter } from "./notification-router";
 import { rolesRouter } from "./roles-router";
 import { schoolRouter } from "./school-router";
@@ -24,7 +26,8 @@ export const appRouter = router({
   audit: auditRouter,
   auth: router({
     me: publicProcedure.query((opts) => opts.ctx.user),
-    logout: publicProcedure.mutation(({ ctx }) => {
+    logout: publicProcedure.mutation(async ({ ctx }) => {
+      await sdk.revokeRequestSession(ctx.req).catch(() => undefined);
       const cookieOptions = getSessionCookieOptions(ctx.req);
       ctx.res.clearCookie(getSessionCookieName(ctx.req), {
         ...cookieOptions,
@@ -33,6 +36,16 @@ export const appRouter = router({
       return {
         success: true,
       } as const;
+    }),
+    deleteAccount: protectedProcedure.mutation(async ({ ctx }) => {
+      await sdk.revokeRequestSession(ctx.req).catch(() => undefined);
+      const result = await deleteUserAccount(ctx.user.openId);
+      const cookieOptions = getSessionCookieOptions(ctx.req);
+      ctx.res.clearCookie(getSessionCookieName(ctx.req), {
+        ...cookieOptions,
+        maxAge: -1,
+      });
+      return result;
     }),
   }),
 

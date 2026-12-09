@@ -11,7 +11,7 @@ export type UserRole = "student" | "teacher" | "parent" | "admin";
 
 export const roleLabels: Record<UserRole, string> = { student: "الطالب", teacher: "المعلم", parent: "ولي الأمر", admin: "إدارة المدرسة" };
 export type Subject = { id: string; name: string; teacher: string; color: string; icon: string };
-export type StudyTask = { id: string; subjectId: string; title: string; type: TaskType; day: string; dueDate?: string | null; time: string; duration: number; priority: "عالية" | "متوسطة" | "منخفضة"; status: TaskStatus };
+export type StudyTask = { id: string; subjectId: string; title: string; type: TaskType; day: string; dueDate?: string | null; time: string; duration: number; minutesSpent?: number; priority: "عالية" | "متوسطة" | "منخفضة"; status: TaskStatus };
 
 const STORAGE_KEY = "talebstudy-plan-v2";
 const ROLE_KEY = "talebstudy-role-v1";
@@ -39,6 +39,7 @@ type StudyContextValue = {
   dataState: StudyDataState;
   setRole: (role: UserRole) => void;
   toggleTask: (id: string) => void;
+  logTaskMinutes: (id: string, addedMinutes: number, status?: TaskStatus) => void;
   addTask: (input: { title: string; type: TaskType; subjectId: string }) => void;
   resetPlan: () => void;
   getSubject: (id: string) => Subject;
@@ -88,6 +89,7 @@ function cloudTaskToStudyTask(task: CloudTask): StudyTask {
     dueDate: due ? toDateKey(due) : null,
     time: due ? formatClockTime(due) : "بدون موعد",
     duration: Math.max(5, task.estimatedMinutes ?? task.minutesSpent ?? 30),
+    minutesSpent: task.minutesSpent ?? 0,
     priority,
     status: task.status ?? "not_started",
   };
@@ -191,6 +193,20 @@ export function StudyProvider({ children }: { children: ReactNode }) {
       setTasks((items) => items.map((task) => task.id === id ? { ...task, status } : task));
       if (meQuery.data && !DEMO_MODE) {
         void updateProgress.mutateAsync({ taskId: id, status }).catch(() => {
+          void utils.tasks.myTasks.invalidate();
+        });
+      }
+    },
+    logTaskMinutes: (id, addedMinutes, explicitStatus) => {
+      const current = tasks.find((task) => task.id === id);
+      if (!current) return;
+      const totalMinutes = Math.min(24 * 60, (current.minutesSpent ?? 0) + Math.max(0, Math.round(addedMinutes)));
+      const nextStatus: TaskStatus = explicitStatus ?? (current.status === "not_started" ? "in_progress" : current.status);
+      setTasks((items) =>
+        items.map((task) => (task.id === id ? { ...task, minutesSpent: totalMinutes, status: nextStatus } : task)),
+      );
+      if (meQuery.data && !DEMO_MODE) {
+        void updateProgress.mutateAsync({ taskId: id, status: nextStatus, minutesSpent: totalMinutes }).catch(() => {
           void utils.tasks.myTasks.invalidate();
         });
       }

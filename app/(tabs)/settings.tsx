@@ -1,5 +1,6 @@
 import { MaterialIcons } from "@expo/vector-icons";
 import * as Notifications from "expo-notifications";
+import { useRouter, type Href } from "expo-router";
 import { useState } from "react";
 import { Platform, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 
@@ -26,7 +27,9 @@ function nextOption<T extends readonly string[]>(options: T, current: string): s
 }
 
 export default function NotificationSettingsScreen() {
+  const router = useRouter();
   const { tasks } = useStudy();
+  const [confirmDelete, setConfirmDelete] = useState(false);
   const [draft, setDraft] = useState<{
     enabled?: boolean;
     minutesBeforeTask?: number;
@@ -45,6 +48,7 @@ export default function NotificationSettingsScreen() {
   const registerMutation = trpc.notifications.registerDevice.useMutation();
   const testMutation = trpc.notifications.sendTest.useMutation();
   const logoutMutation = trpc.auth.logout.useMutation();
+  const deleteAccountMutation = trpc.auth.deleteAccount.useMutation();
   const utils = trpc.useUtils();
 
   const preferences = preferencesQuery.data;
@@ -122,7 +126,24 @@ export default function NotificationSettingsScreen() {
       await utils.auth.me.invalidate();
       await utils.tasks.myTasks.invalidate();
       await utils.roles.profile.invalidate();
+      setConfirmDelete(false);
       setMessage("تم تسجيل الخروج من حسابك بنجاح.");
+    }
+  };
+
+  const handleDeleteAccount = async () => {
+    try {
+      await deleteAccountMutation.mutateAsync();
+      await cancelLocalStudyNotifications();
+      await Auth.removeSessionToken();
+      await Auth.clearUserInfo();
+      await utils.auth.me.invalidate();
+      await utils.tasks.myTasks.invalidate();
+      await utils.roles.profile.invalidate();
+      setConfirmDelete(false);
+      setMessage("تم حذف حسابك وبياناتك الشخصية نهائيًا.");
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "تعذر حذف الحساب حاليًا.");
     }
   };
 
@@ -240,19 +261,68 @@ export default function NotificationSettingsScreen() {
           </Text>
         </Pressable>
 
+        <Pressable
+          onPress={() => router.push("/privacy" as Href)}
+          style={styles.secondary}
+          accessibilityRole="button"
+          accessibilityLabel="عرض سياسة الخصوصية"
+        >
+          <MaterialIcons name="privacy-tip" size={18} color={sky} />
+          <Text style={styles.secondaryText}>سياسة الخصوصية</Text>
+        </Pressable>
+
         {meQuery.data ? (
-          <Pressable
-            onPress={handleLogout}
-            disabled={logoutMutation.isPending}
-            style={styles.logoutButton}
-            accessibilityRole="button"
-            accessibilityLabel="تسجيل الخروج من الحساب"
-          >
-            <MaterialIcons name="logout" size={18} color={danger} />
-            <Text style={styles.logoutText}>
-              {logoutMutation.isPending ? "جارٍ تسجيل الخروج..." : "تسجيل الخروج"}
-            </Text>
-          </Pressable>
+          <>
+            <Pressable
+              onPress={handleLogout}
+              disabled={logoutMutation.isPending}
+              style={styles.logoutButton}
+              accessibilityRole="button"
+              accessibilityLabel="تسجيل الخروج من الحساب"
+            >
+              <MaterialIcons name="logout" size={18} color={danger} />
+              <Text style={styles.logoutText}>
+                {logoutMutation.isPending ? "جارٍ تسجيل الخروج..." : "تسجيل الخروج"}
+              </Text>
+            </Pressable>
+
+            {confirmDelete ? (
+              <View style={styles.dangerCard}>
+                <Text style={styles.dangerTitle}>تأكيد حذف الحساب نهائيًا</Text>
+                <Text style={styles.dangerHint}>
+                  سيتم حذف بياناتك الشخصية وأجهزتك وعضوياتك فورًا ولا يمكن التراجع عن هذا الإجراء.
+                </Text>
+                <View style={styles.dangerActions}>
+                  <Pressable
+                    onPress={handleDeleteAccount}
+                    disabled={deleteAccountMutation.isPending}
+                    style={styles.dangerConfirmBtn}
+                    accessibilityRole="button"
+                  >
+                    <Text style={styles.dangerConfirmText}>
+                      {deleteAccountMutation.isPending ? "جارٍ الحذف..." : "نعم، احذف حسابي"}
+                    </Text>
+                  </Pressable>
+                  <Pressable
+                    onPress={() => setConfirmDelete(false)}
+                    style={styles.dangerCancelBtn}
+                    accessibilityRole="button"
+                  >
+                    <Text style={styles.dangerCancelText}>إلغاء</Text>
+                  </Pressable>
+                </View>
+              </View>
+            ) : (
+              <Pressable
+                onPress={() => setConfirmDelete(true)}
+                style={styles.deleteLink}
+                accessibilityRole="button"
+                accessibilityLabel="حذف الحساب نهائيًا"
+              >
+                <Text style={styles.deleteLinkText}>حذف الحساب نهائيًا</Text>
+              </Pressable>
+            )}
+          </>
         ) : null}
 
         <Text style={styles.message}>{message}</Text>
@@ -328,5 +398,15 @@ const styles = StyleSheet.create({
   secondaryText: { color: sky, fontSize: 12, fontWeight: "900" },
   logoutButton: { flexDirection: "row", gap: 7, alignItems: "center", justifyContent: "center", borderWidth: 1, borderColor: "#F2C6C2", backgroundColor: "#FFF5F5", borderRadius: 14, paddingVertical: 13, marginTop: 14 },
   logoutText: { color: danger, fontSize: 12, fontWeight: "900" },
+  deleteLink: { alignItems: "center", paddingVertical: 10, marginTop: 4 },
+  deleteLinkText: { color: danger, fontSize: 11, fontWeight: "700", textDecorationLine: "underline" },
+  dangerCard: { backgroundColor: "#FFF5F5", borderRadius: 16, borderWidth: 1, borderColor: "#F2C6C2", padding: 14, marginTop: 12 },
+  dangerTitle: { color: danger, fontSize: 13, fontWeight: "900", textAlign: "right" },
+  dangerHint: { color: "#7A271A", fontSize: 11, lineHeight: 17, marginTop: 4, textAlign: "right" },
+  dangerActions: { flexDirection: "row", gap: 8, marginTop: 12 },
+  dangerConfirmBtn: { flex: 1, backgroundColor: danger, borderRadius: 10, paddingVertical: 10, alignItems: "center" },
+  dangerConfirmText: { color: "#fff", fontSize: 11, fontWeight: "900" },
+  dangerCancelBtn: { flex: 1, backgroundColor: "#fff", borderWidth: 1, borderColor: "#D7E1EC", borderRadius: 10, paddingVertical: 10, alignItems: "center" },
+  dangerCancelText: { color: ink, fontSize: 11, fontWeight: "800" },
   message: { color: muted, fontSize: 11, lineHeight: 17, textAlign: "center", marginTop: 12 },
 });

@@ -1,0 +1,17 @@
+node_modules
+.git
+.expo
+dist
+web-build
+.env
+.env.*
+!.env.example
+*.log
+docs
+tests
+assets
+app
+components
+hooks
+constants
+lib

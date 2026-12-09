@@ -1,5 +1,5 @@
 import { MaterialIcons } from "@expo/vector-icons";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 
 import { ScreenContainer } from "@/components/screen-container";
@@ -17,6 +17,8 @@ const muted = "#4F6075";
 const neutral = "#52657A";
 const allRoles: UserRole[] = ["student", "teacher", "parent", "admin"];
 
+const emptySubscribe = () => () => {};
+
 const arabicDateFormatter = new Intl.DateTimeFormat("ar-SA", {
   weekday: "long",
   day: "numeric",
@@ -25,7 +27,7 @@ const arabicDateFormatter = new Intl.DateTimeFormat("ar-SA", {
 });
 
 export default function HomeScreen() {
-  const { tasks, role, setRole, getSubject, toggleTask, addTask, dataState } = useStudy();
+  const { tasks, role, setRole, getSubject, toggleTask, logTaskMinutes, addTask, dataState } = useStudy();
   const roleProfile = trpc.roles.profile.useQuery(undefined, { enabled: !DEMO_MODE && (dataState === "ready" || dataState === "loading"), retry: false });
   // لا نمنح أدوارًا عند فشل الاستعلام: في الإنتاج تظهر الأدوار المصرح بها فقط.
   const availableRoles = useMemo<UserRole[]>(() => roleProfile.data?.roles ?? (DEMO_MODE ? allRoles : []), [roleProfile.data?.roles]);
@@ -51,16 +53,17 @@ export default function HomeScreen() {
   const completed = todayTasks.filter((task) => task.status === "completed").length;
   const progress = todayTasks.length ? Math.round((completed / todayTasks.length) * 100) : 0;
   const minutes = todayTasks.filter((task) => task.status !== "completed").reduce((sum, task) => sum + task.duration, 0);
-  // نحسب التاريخ والتحية بعد التركيب لتفادي تعارض hydration في التصدير الثابت للويب (React #418).
-  const [todayLabel, setTodayLabel] = useState("");
-  const [greeting, setGreeting] = useState("أهلًا بك");
-
-  useEffect(() => {
+  // useSyncExternalStore يمنع تعارض hydration في التصدير الثابت (React #418) دون setState داخل effect.
+  const isClient = useSyncExternalStore(emptySubscribe, () => true, () => false);
+  const { todayLabel, greeting } = useMemo(() => {
+    if (!isClient) return { todayLabel: "", greeting: "أهلًا بك" };
     const now = new Date();
-    setTodayLabel(arabicDateFormatter.format(now));
     const hour = now.getHours();
-    setGreeting(hour < 12 ? "صباح الخير" : hour < 17 ? "مساء الخير" : "مساء هادئ");
-  }, []);
+    return {
+      todayLabel: arabicDateFormatter.format(now),
+      greeting: hour < 12 ? "صباح الخير" : hour < 17 ? "مساء الخير" : "مساء هادئ",
+    };
+  }, [isClient]);
 
   useEffect(() => {
     const activeRole = roleProfile.data?.activeRole;
@@ -133,7 +136,7 @@ export default function HomeScreen() {
         {dataState === "error" && <DataStateCard title="تعذر تحميل البيانات" text="لم نستطع الوصول إلى الخادم. لا تظهر بيانات وهمية بدلًا منها؛ أعد المحاولة بعد قليل." />}
         {dataState === "ready" && !availableRoles.length && <DataStateCard title="لا توجد عضوية مدرسية" text="حسابك مسجل لكنه غير مرتبط بمدرسة بعد. تواصل مع إدارة المدرسة لإضافتك." />}
         {(dataState === "demo" || dataState === "ready") && availableRoles.includes(role) && <>
-        {role === "student" && <StudentPanel todayTasks={todayTasks} completed={completed} progress={progress} minutes={minutes} getSubject={getSubject} toggleTask={toggleTask} />}
+        {role === "student" && <StudentPanel todayTasks={todayTasks} completed={completed} progress={progress} minutes={minutes} getSubject={getSubject} toggleTask={toggleTask} logTaskMinutes={logTaskMinutes} />}
         {role === "teacher" && <TeacherPanel tasks={tasks} getSubject={getSubject} newTitle={newTitle} setNewTitle={setNewTitle} newType={newType} setNewType={setNewType} submitTask={submitTask} />}
         {role === "parent" && <ParentPanel tasks={tasks} todayTasks={todayTasks} progress={progress} />}
         {role === "admin" && <AdminPanel tasks={tasks} todayTasks={todayTasks} />}
@@ -150,9 +153,37 @@ type TaskViewProps = {
   minutes: number;
   getSubject: ReturnType<typeof useStudy>["getSubject"];
   toggleTask: ReturnType<typeof useStudy>["toggleTask"];
+  logTaskMinutes: ReturnType<typeof useStudy>["logTaskMinutes"];
 };
 
-function StudentPanel({ todayTasks, completed, progress, minutes, getSubject, toggleTask }: TaskViewProps) {
+function formatTimer(seconds: number) {
+  const mins = String(Math.floor(seconds / 60)).padStart(2, "0");
+  const secs = String(seconds % 60).padStart(2, "0");
+  return `${mins}:${secs}`;
+}
+
+function StudentPanel({ todayTasks, completed, progress, minutes, getSubject, toggleTask, logTaskMinutes }: TaskViewProps) {
+  const openTasks = todayTasks.filter((task) => task.status !== "completed");
+  const [timerTaskId, setTimerTaskId] = useState<string | null>(null);
+  const [running, setRunning] = useState(false);
+  const [elapsedSeconds, setElapsedSeconds] = useState(0);
+
+  const activeTimerTask = openTasks.find((task) => task.id === timerTaskId) ?? openTasks[0] ?? null;
+
+  useEffect(() => {
+    if (!running) return;
+    const interval = setInterval(() => setElapsedSeconds((s) => s + 1), 1000);
+    return () => clearInterval(interval);
+  }, [running]);
+
+  const finishTimer = (markCompleted: boolean) => {
+    if (!activeTimerTask) return;
+    const addedMinutes = Math.max(1, Math.round(elapsedSeconds / 60));
+    logTaskMinutes(activeTimerTask.id, elapsedSeconds > 0 ? addedMinutes : 0, markCompleted ? "completed" : "in_progress");
+    setRunning(false);
+    setElapsedSeconds(0);
+  };
+
   return <>
     <View style={styles.heroCard}>
       <View style={styles.heroText}>
@@ -172,6 +203,50 @@ function StudentPanel({ todayTasks, completed, progress, minutes, getSubject, to
       <Text style={styles.metaText}>{completed} من {todayTasks.length} مهام مكتملة</Text>
       <Text style={styles.metaText}>استمر، أنت رائع</Text>
     </View>
+    {activeTimerTask ? (
+      <View style={styles.timerCard}>
+        <View style={styles.timerHeader}>
+          <View style={styles.timerCopy}>
+            <Text style={styles.timerTitle}>مؤقت المذاكرة</Text>
+            <Text style={styles.timerTaskName} numberOfLines={1}>{activeTimerTask.title}</Text>
+          </View>
+          <Text style={styles.timerClock}>{formatTimer(elapsedSeconds)}</Text>
+        </View>
+        {openTasks.length > 1 ? (
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.timerTasksRow}>
+            {openTasks.map((task) => (
+              <Pressable
+                key={task.id}
+                onPress={() => { setTimerTaskId(task.id); setRunning(false); setElapsedSeconds(0); }}
+                style={[styles.selectorChip, activeTimerTask.id === task.id && styles.selectorChipActive]}
+              >
+                <Text style={[styles.selectorText, activeTimerTask.id === task.id && styles.selectorTextActive]}>{task.title}</Text>
+              </Pressable>
+            ))}
+          </ScrollView>
+        ) : null}
+        <View style={styles.timerActions}>
+          <Pressable
+            onPress={() => setRunning((prev) => !prev)}
+            style={styles.timerPrimaryBtn}
+            accessibilityRole="button"
+          >
+            <MaterialIcons name={running ? "pause" : "play-arrow"} size={17} color="#fff" />
+            <Text style={styles.timerPrimaryText}>{running ? "إيقاف مؤقت" : elapsedSeconds > 0 ? "استئناف" : "بدء المذاكرة"}</Text>
+          </Pressable>
+          {elapsedSeconds > 0 ? (
+            <>
+              <Pressable onPress={() => finishTimer(false)} style={styles.timerSecondaryBtn} accessibilityRole="button">
+                <Text style={styles.timerSecondaryText}>حفظ الوقت</Text>
+              </Pressable>
+              <Pressable onPress={() => finishTimer(true)} style={styles.timerCompleteBtn} accessibilityRole="button">
+                <Text style={styles.timerCompleteText}>إنهاء المهمة</Text>
+              </Pressable>
+            </>
+          ) : null}
+        </View>
+      </View>
+    ) : null}
     <View style={styles.sectionHeader}>
       <View>
         <Text style={styles.sectionTitle}>مهام اليوم</Text>
@@ -201,11 +276,39 @@ function TeacherPanel({ tasks, getSubject, newTitle, setNewTitle, newType, setNe
   const teacherSubjects = trpc.teacher.subjects.useQuery({ schoolId: activeSchoolId!, classId: activeClassId! }, { enabled: Boolean(meQuery.data && activeSchoolId && activeClassId), retry: false });
   const teacherStudents = trpc.teacher.students.useQuery({ schoolId: activeSchoolId!, classId: activeClassId! }, { enabled: Boolean(meQuery.data && activeSchoolId && activeClassId), retry: false });
   const createCloudTask = trpc.tasks.create.useMutation();
+  const updateCloudTask = trpc.tasks.update.useMutation();
+  const deleteCloudTask = trpc.tasks.delete.useMutation();
+  const [editingTaskId, setEditingTaskId] = useState<string | null>(null);
+  const [editingTitle, setEditingTitle] = useState("");
   const utils = trpc.useUtils();
   // مفتاح ثابت لكل محاولة نشر: النقر المزدوج أو إعادة المحاولة لا تنشئ نسخة ثانية.
   const idempotencyKeyRef = useRef<string | null>(null);
   const recent = tasks.slice(-4).reverse();
   const cloudReady = Boolean(meQuery.data);
+
+  const saveTaskEdit = async (taskId: string) => {
+    const trimmed = editingTitle.trim();
+    if (trimmed.length < 2) return;
+    try {
+      await updateCloudTask.mutateAsync({ taskId, title: trimmed });
+      setEditingTaskId(null);
+      setEditingTitle("");
+      setCloudMessage("تم تحديث المهمة بنجاح.");
+      await utils.tasks.myTasks.invalidate();
+    } catch {
+      setCloudMessage("تعذر تعديل المهمة.");
+    }
+  };
+
+  const removeTask = async (taskId: string) => {
+    try {
+      await deleteCloudTask.mutateAsync({ taskId });
+      setCloudMessage("تم حذف المهمة.");
+      await utils.tasks.myTasks.invalidate();
+    } catch {
+      setCloudMessage("تعذر حذف المهمة.");
+    }
+  };
   const submitCloudTask = async () => {
     if (!activeSchoolId || !activeClassId || !subjectId || !newTitle.trim() || !studentIds.length) {
       setCloudMessage("اختر المدرسة والصف والمادة وطالبًا واحدًا على الأقل.");
@@ -285,7 +388,51 @@ function TeacherPanel({ tasks, getSubject, newTitle, setNewTitle, newType, setNe
     <View style={styles.sectionHeader}>
       <View><Text style={styles.sectionTitle}>آخر المهام المضافة</Text><Text style={styles.sectionSubtitle}>أحدث المهام المنشورة لطلابك</Text></View>
     </View>
-    <View style={styles.taskList}>{recent.map((task) => <TaskCard key={task.id} task={task} subject={getSubject(task.subjectId)} />)}</View>
+    <View style={styles.taskList}>
+      {recent.map((task) => (
+        <View key={task.id}>
+          <TaskCard task={task} subject={getSubject(task.subjectId)} />
+          {cloudReady ? (
+            editingTaskId === task.id ? (
+              <View style={styles.inlineEditRow}>
+                <TextInput
+                  value={editingTitle}
+                  onChangeText={setEditingTitle}
+                  style={styles.inlineEditInput}
+                  textAlign="right"
+                  placeholder="عنوان المهمة المعدّل"
+                  placeholderTextColor={muted}
+                />
+                <Pressable onPress={() => void saveTaskEdit(task.id)} disabled={updateCloudTask.isPending} style={styles.timerPrimaryBtn}>
+                  <Text style={styles.timerPrimaryText}>حفظ</Text>
+                </Pressable>
+                <Pressable onPress={() => setEditingTaskId(null)} style={styles.timerSecondaryBtn}>
+                  <Text style={styles.timerSecondaryText}>إلغاء</Text>
+                </Pressable>
+              </View>
+            ) : (
+              <View style={styles.taskManageRow}>
+                <Pressable
+                  onPress={() => { setEditingTaskId(task.id); setEditingTitle(task.title); }}
+                  style={styles.timerSecondaryBtn}
+                  accessibilityRole="button"
+                >
+                  <Text style={styles.timerSecondaryText}>تعديل</Text>
+                </Pressable>
+                <Pressable
+                  onPress={() => void removeTask(task.id)}
+                  disabled={deleteCloudTask.isPending}
+                  style={styles.deleteTaskBtn}
+                  accessibilityRole="button"
+                >
+                  <Text style={styles.deleteTaskText}>حذف</Text>
+                </Pressable>
+              </View>
+            )
+          ) : null}
+        </View>
+      ))}
+    </View>
   </>;
 }
 
@@ -500,5 +647,30 @@ const styles = StyleSheet.create({
   liveBadge: { flexDirection: "row", alignItems: "center", gap: 5 },
   liveDot: { width: 7, height: 7, borderRadius: 4, backgroundColor: "#16865A" },
   liveText: { color: "#16865A", fontSize: 10, fontWeight: "800" },
-  notificationCard: { backgroundColor: "#EEF6FF", borderRadius: 17, padding: 12, marginBottom: 4, flexDirection: "row", alignItems: "center", borderWidth: 1, borderColor: "#D9E9FC" }, notificationIcon: { width: 38, height: 38, borderRadius: 13, backgroundColor: "#DDEEFF", alignItems: "center", justifyContent: "center", marginLeft: 10 }, notificationCopy: { flex: 1 }, notificationTitle: { color: ink, fontSize: 13, fontWeight: "900", textAlign: "right" }, notificationText: { color: muted, fontSize: 10, lineHeight: 15, marginTop: 2, textAlign: "right" }, notificationButton: { backgroundColor: skyText, borderRadius: 10, paddingHorizontal: 11, paddingVertical: 9, marginRight: 8 }, notificationButtonText: { color: "#fff", fontSize: 10, fontWeight: "900" },
+  notificationCard: { backgroundColor: "#EEF6FF", borderRadius: 17, padding: 12, marginBottom: 4, flexDirection: "row", alignItems: "center", borderWidth: 1, borderColor: "#D9E9FC" },
+  notificationIcon: { width: 38, height: 38, borderRadius: 13, backgroundColor: "#DDEEFF", alignItems: "center", justifyContent: "center", marginLeft: 10 },
+  notificationCopy: { flex: 1 },
+  notificationTitle: { color: ink, fontSize: 13, fontWeight: "900", textAlign: "right" },
+  notificationText: { color: muted, fontSize: 10, lineHeight: 15, marginTop: 2, textAlign: "right" },
+  notificationButton: { backgroundColor: skyText, borderRadius: 10, paddingHorizontal: 11, paddingVertical: 9, marginRight: 8 },
+  notificationButtonText: { color: "#fff", fontSize: 10, fontWeight: "900" },
+  timerCard: { backgroundColor: "#fff", borderRadius: 18, padding: 14, marginTop: 14, borderWidth: 1, borderColor: "#D7E1EC" },
+  timerHeader: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 10 },
+  timerCopy: { flex: 1 },
+  timerTitle: { color: skyText, fontSize: 11, fontWeight: "800", textAlign: "right" },
+  timerTaskName: { color: ink, fontSize: 14, fontWeight: "900", marginTop: 2, textAlign: "right" },
+  timerClock: { color: navy, fontSize: 22, fontWeight: "900", fontVariant: ["tabular-nums"] },
+  timerTasksRow: { gap: 7, paddingTop: 10 },
+  timerActions: { flexDirection: "row", flexWrap: "wrap", gap: 8, marginTop: 12 },
+  timerPrimaryBtn: { flexDirection: "row", alignItems: "center", gap: 4, backgroundColor: navy, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 8 },
+  timerPrimaryText: { color: "#fff", fontSize: 11, fontWeight: "800" },
+  timerSecondaryBtn: { backgroundColor: "#EAF3FF", borderRadius: 10, paddingHorizontal: 12, paddingVertical: 8 },
+  timerSecondaryText: { color: skyText, fontSize: 11, fontWeight: "800" },
+  timerCompleteBtn: { backgroundColor: "#E7F8F0", borderRadius: 10, paddingHorizontal: 12, paddingVertical: 8 },
+  timerCompleteText: { color: "#126844", fontSize: 11, fontWeight: "800" },
+  taskManageRow: { flexDirection: "row", gap: 8, marginTop: 6, justifyContent: "flex-end" },
+  inlineEditRow: { flexDirection: "row", alignItems: "center", gap: 7, marginTop: 6 },
+  inlineEditInput: { flex: 1, height: 38, borderWidth: 1, borderColor: "#AEBCCD", borderRadius: 10, paddingHorizontal: 10, color: ink, fontSize: 12, backgroundColor: "#fff" },
+  deleteTaskBtn: { backgroundColor: "#FFF5F5", borderRadius: 10, paddingHorizontal: 12, paddingVertical: 8, borderWidth: 1, borderColor: "#F2C6C2" },
+  deleteTaskText: { color: "#B42318", fontSize: 11, fontWeight: "800" },
 });

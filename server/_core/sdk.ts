@@ -229,19 +229,33 @@ class SDKServer {
     } as GetUserInfoWithJwtResponse;
   }
 
-  async authenticateRequest(req: Request): Promise<AuthenticatedUser> {
-    // Regular authentication flow
+  extractSessionToken(req: Request): string | undefined {
     const authHeader = req.headers.authorization || req.headers.Authorization;
-    let token: string | undefined;
     if (typeof authHeader === "string" && authHeader.startsWith("Bearer ")) {
-      token = authHeader.slice("Bearer ".length).trim();
+      const bearer = authHeader.slice("Bearer ".length).trim();
+      if (bearer) return bearer;
     }
+    return currentSessionCookie(req);
+  }
 
-    const sessionCookie = token || currentSessionCookie(req);
+  async revokeRequestSession(req: Request): Promise<void> {
+    const token = this.extractSessionToken(req);
+    if (!token) return;
+    const session = await this.verifySession(token);
+    if (!session) return;
+    await db.revokeSessionToken(token, session.openId, new Date(Date.now() + SESSION_TTL_MS));
+  }
+
+  async authenticateRequest(req: Request): Promise<AuthenticatedUser> {
+    const sessionCookie = this.extractSessionToken(req);
     const session = await this.verifySession(sessionCookie);
 
     if (!session) {
       throw ForbiddenError("Invalid session cookie");
+    }
+
+    if (sessionCookie && (await db.isSessionRevoked(sessionCookie))) {
+      throw ForbiddenError("Session has been revoked");
     }
 
     if (session.openId.startsWith(CRON_OPEN_ID_PREFIX)) {

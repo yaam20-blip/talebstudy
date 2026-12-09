@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { protectedProcedure, router, schoolAdminProcedure, teacherProcedure } from "./_core/trpc";
-import { createTask, listTasksForUser, updateTaskProgress } from "./tasks-db";
+import { createTask, deleteTask, listTasksForUser, updateTask, updateTaskProgress } from "./tasks-db";
 
 const uuid = z.string().uuid();
 const listTasksInput = z.object({
@@ -35,4 +35,14 @@ export const tasksRouter = router({
     status: z.enum(["not_started", "in_progress", "completed"]),
     minutesSpent: z.number().int().min(0).max(24 * 60).optional(),
   })).mutation(({ ctx, input }) => updateTaskProgress(ctx.user, input)),
+  update: protectedProcedure.input(z.object({
+    taskId: uuid,
+    title: z.string().trim().min(2).max(200).optional(),
+    type: z.enum(["درس", "واجب", "امتحان"]).optional(),
+    description: z.string().max(2000).nullable().optional(),
+    dueAt: z.coerce.date().nullable().optional(),
+    estimatedMinutes: z.number().int().min(5).max(600).optional(),
+    priority: z.enum(["عالية", "متوسطة", "منخفضة"]).optional(),
+  })).mutation(({ ctx, input }) => updateTask(ctx.user, input)),
+  delete: protectedProcedure.input(z.object({ taskId: uuid })).mutation(({ ctx, input }) => deleteTask(ctx.user, input)),
 });

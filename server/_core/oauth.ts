@@ -188,7 +188,8 @@ export function registerOAuthRoutes(app: Express) {
     }
   });
 
-  app.post("/api/auth/logout", (req: Request, res: Response) => {
+  app.post("/api/auth/logout", async (req: Request, res: Response) => {
+    await sdk.revokeRequestSession(req).catch(() => undefined);
     const cookieOptions = getSessionCookieOptions(req);
     res.clearCookie(getSessionCookieName(req), {
       ...cookieOptions,
