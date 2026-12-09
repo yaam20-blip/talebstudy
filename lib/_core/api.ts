@@ -125,6 +125,26 @@ export async function changePassword(input: {
   return { sessionToken: result.app_session_id };
 }
 
+export async function requestPasswordReset(email: string): Promise<{ message: string }> {
+  const result = await apiCall<{ success: boolean; message: string }>("/api/auth/forgot-password", {
+    method: "POST",
+    body: JSON.stringify({ email }),
+  });
+  return { message: result.message };
+}
+
+export async function resetPassword(input: {
+  email: string;
+  code: string;
+  newPassword: string;
+}): Promise<{ message: string }> {
+  const result = await apiCall<{ success: boolean; message: string }>("/api/auth/reset-password", {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+  return { message: result.message };
+}
+
 // Get current authenticated user (web uses cookie-based auth)
 export async function getMe(): Promise<{
   id: string | number;

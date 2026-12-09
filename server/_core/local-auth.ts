@@ -2,7 +2,9 @@ import type { Express, Request, Response } from "express";
 import { z } from "zod";
 import { SESSION_TTL_MS } from "../../shared/const.js";
 import {
+  consumePasswordResetToken,
   createLocalUser,
+  createPasswordResetToken,
   EmailAlreadyExistsError,
   getLocalUserByEmail,
   getLocalUserWithPasswordByOpenId,
@@ -10,6 +12,7 @@ import {
   upsertUser,
 } from "../db";
 import { getSessionCookieName, getSessionCookieOptions } from "./cookies";
+import { sendPasswordResetEmail } from "./mailer";
 import { captureServerException } from "./observability";
 import { DUMMY_PASSWORD_HASH, hashPassword, verifyPassword } from "./password";
 import { sdk } from "./sdk";
@@ -38,6 +41,19 @@ const loginSchema = z.object({
 
 const changePasswordSchema = z.object({
   currentPassword: z.string().min(1, "يرجى إدخال كلمة المرور الحالية.").max(128).optional(),
+  newPassword: z
+    .string()
+    .min(8, "كلمة المرور الجديدة يجب أن لا تقل عن 8 أحرف.")
+    .max(128, "كلمة المرور طويلة جدًا."),
+});
+
+const forgotPasswordSchema = z.object({
+  email: z.string().trim().email("صيغة البريد الإلكتروني غير صحيحة.").max(320),
+});
+
+const resetPasswordSchema = z.object({
+  email: z.string().trim().email("صيغة البريد الإلكتروني غير صحيحة.").max(320),
+  code: z.string().trim().min(8, "رمز الاستعادة غير مكتمل.").max(64),
   newPassword: z
     .string()
     .min(8, "كلمة المرور الجديدة يجب أن لا تقل عن 8 أحرف.")
@@ -215,6 +231,71 @@ export function registerLocalAuthRoutes(app: Express) {
     } catch (error) {
       void captureServerException(error, { path: "/api/auth/change-password" });
       res.status(500).json({ error: "change_password_failed", message: "تعذر تحديث كلمة المرور حاليًا." });
+    }
+  });
+
+  app.post("/api/auth/forgot-password", async (req: Request, res: Response) => {
+    const parsed = forgotPasswordSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({
+        error: "validation_error",
+        message: parsed.error.issues[0]?.message ?? "البريد الإلكتروني غير صالح.",
+      });
+      return;
+    }
+
+    const genericMessage =
+      "إذا كان البريد الإلكتروني مسجلًا لدينا، فقد تم إرسال رمز استعادة كلمة المرور (صالح لمدة 30 دقيقة).";
+
+    try {
+      const user = await getLocalUserByEmail(parsed.data.email);
+      if (user && user.email) {
+        const { code } = await createPasswordResetToken(user.id);
+        await sendPasswordResetEmail({
+          to: user.email,
+          name: user.name,
+          code,
+          expiresInMinutes: 30,
+        });
+      }
+      res.json({ success: true, message: genericMessage });
+    } catch (error) {
+      void captureServerException(error, { path: "/api/auth/forgot-password" });
+      res.status(500).json({ error: "forgot_password_failed", message: "تعذر معالجة الطلب حاليًا." });
+    }
+  });
+
+  app.post("/api/auth/reset-password", async (req: Request, res: Response) => {
+    const parsed = resetPasswordSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({
+        error: "validation_error",
+        message: parsed.error.issues[0]?.message ?? "بيانات إعادة التعيين غير صالحة.",
+      });
+      return;
+    }
+
+    try {
+      const newPasswordHash = await hashPassword(parsed.data.newPassword);
+      const result = await consumePasswordResetToken({
+        email: parsed.data.email,
+        code: parsed.data.code,
+        newPasswordHash,
+      });
+      if (!result.ok) {
+        res.status(400).json({
+          error: "invalid_or_expired_code",
+          message: "رمز الاستعادة غير صحيح أو منتهي الصلاحية.",
+        });
+        return;
+      }
+      res.json({
+        success: true,
+        message: "تمت إعادة تعيين كلمة المرور بنجاح. يمكنك الآن تسجيل الدخول.",
+      });
+    } catch (error) {
+      void captureServerException(error, { path: "/api/auth/reset-password" });
+      res.status(500).json({ error: "reset_password_failed", message: "تعذر إعادة تعيين كلمة المرور حاليًا." });
     }
   });
 }

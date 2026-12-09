@@ -35,6 +35,7 @@ export default function NotificationSettingsScreen() {
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [changingPassword, setChangingPassword] = useState(false);
+  const [inviteCode, setInviteCode] = useState("");
   const [draft, setDraft] = useState<{
     enabled?: boolean;
     minutesBeforeTask?: number;
@@ -54,6 +55,7 @@ export default function NotificationSettingsScreen() {
   const testMutation = trpc.notifications.sendTest.useMutation();
   const logoutMutation = trpc.auth.logout.useMutation();
   const deleteAccountMutation = trpc.auth.deleteAccount.useMutation();
+  const redeemInviteMutation = trpc.school.redeemInviteCode.useMutation();
   const utils = trpc.useUtils();
 
   const preferences = preferencesQuery.data;
@@ -133,6 +135,29 @@ export default function NotificationSettingsScreen() {
       await utils.roles.profile.invalidate();
       setConfirmDelete(false);
       setMessage("تم تسجيل الخروج من حسابك بنجاح.");
+    }
+  };
+
+  const handleRedeemInvite = async () => {
+    const trimmed = inviteCode.trim();
+    if (trimmed.length < 6) {
+      setMessage("يرجى إدخال رمز الدعوة المدرسي بشكل صحيح.");
+      return;
+    }
+    try {
+      const result = await redeemInviteMutation.mutateAsync({ code: trimmed });
+      setInviteCode("");
+      await Promise.all([
+        utils.roles.profile.invalidate(),
+        utils.tasks.myTasks.invalidate(),
+        utils.school.managedSchools.invalidate(),
+      ]);
+      const roleLabel =
+        result.role === "teacher" ? "معلم" : result.role === "parent" ? "ولي أمر" : "طالب";
+      const classSuffix = result.className ? ` (${result.className})` : "";
+      setMessage(`تم انضمامك إلى ${result.schoolName} بدور ${roleLabel}${classSuffix} بنجاح.`);
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "تعذر استخدام رمز الدعوة.");
     }
   };
 
@@ -319,6 +344,36 @@ export default function NotificationSettingsScreen() {
 
         {meQuery.data ? (
           <>
+            <View style={styles.card}>
+              <Text style={styles.cardTitle}>الانضمام إلى مدرسة برمز دعوة</Text>
+              <Text style={styles.cardHint}>أدخل الرمز الذي حصلت عليه من إدارة المدرسة للانضمام الفوري</Text>
+              <TextInput
+                value={inviteCode}
+                onChangeText={setInviteCode}
+                placeholder="مثال: ABCD-2345"
+                placeholderTextColor="#8B9BB0"
+                autoCapitalize="characters"
+                autoCorrect={false}
+                textAlign="right"
+                style={styles.passwordInput}
+              />
+              <Pressable
+                onPress={handleRedeemInvite}
+                disabled={redeemInviteMutation.isPending || inviteCode.trim().length < 6}
+                style={[
+                  styles.primary,
+                  { marginTop: 10, paddingVertical: 11 },
+                  (redeemInviteMutation.isPending || inviteCode.trim().length < 6) && { opacity: 0.6 },
+                ]}
+                accessibilityRole="button"
+              >
+                <MaterialIcons name="vpn-key" size={18} color="#fff" />
+                <Text style={styles.primaryText}>
+                  {redeemInviteMutation.isPending ? "جارٍ الانضمام..." : "تفعيل رمز الدعوة"}
+                </Text>
+              </Pressable>
+            </View>
+
             {showChangePassword ? (
               <View style={styles.card}>
                 <Text style={styles.cardTitle}>تغيير كلمة المرور</Text>

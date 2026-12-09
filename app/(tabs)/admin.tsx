@@ -45,6 +45,8 @@ export default function SchoolAdminScreen() {
   const [assignmentTeacherOpenId, setAssignmentTeacherOpenId] = useState("");
   const [assignmentClassId, setAssignmentClassId] = useState("");
   const [assignmentSubjectId, setAssignmentSubjectId] = useState("");
+  const [inviteRole, setInviteRole] = useState<"student" | "teacher" | "parent">("student");
+  const [inviteClassId, setInviteClassId] = useState<string | null>(null);
 
   const schoolsQuery = trpc.school.managedSchools.useQuery(undefined, { retry: false });
   const activeSchoolId = selectedSchoolId ?? schoolsQuery.data?.[0]?.id ?? null;
@@ -53,7 +55,16 @@ export default function SchoolAdminScreen() {
   // تحميل كسول للاستعلامات: كل استعلام يُفعَّل فقط عند فتح التبويب الذي يحتاجه.
   const classesQuery = trpc.school.classes.useQuery(
     { schoolId: activeSchoolId ?? emptySchoolId },
-    { enabled: Boolean(activeSchoolId && (activeTab === "structure" || activeTab === "assignments")), retry: false },
+    {
+      enabled: Boolean(
+        activeSchoolId && (activeTab === "members" || activeTab === "structure" || activeTab === "assignments"),
+      ),
+      retry: false,
+    },
+  );
+  const inviteCodesQuery = trpc.school.inviteCodes.useQuery(
+    { schoolId: activeSchoolId ?? emptySchoolId },
+    { enabled: Boolean(activeSchoolId && activeTab === "members"), retry: false },
   );
   const subjectsQuery = trpc.school.subjects.useQuery(
     { schoolId: activeSchoolId ?? emptySchoolId },
@@ -91,6 +102,8 @@ export default function SchoolAdminScreen() {
   const createClass = trpc.school.createClass.useMutation();
   const createSubject = trpc.school.createSubject.useMutation();
   const setSubjectActive = trpc.school.setSubjectActive.useMutation();
+  const createInviteCode = trpc.school.createInviteCode.useMutation();
+  const revokeInviteCode = trpc.school.revokeInviteCode.useMutation();
   const upsertMember = trpc.memberships.upsert.useMutation();
   const setMemberActive = trpc.memberships.setActive.useMutation();
   const createLink = trpc.memberships.createParentLink.useMutation();
@@ -108,6 +121,7 @@ export default function SchoolAdminScreen() {
   const selectSchool = (id: string) => {
     setSelectedSchoolId(id);
     setSelectedClassId(null);
+    setInviteClassId(null);
     setAssignmentClassId("");
     setAssignmentSubjectId("");
     setMembersPage(0);
@@ -139,6 +153,23 @@ export default function SchoolAdminScreen() {
       await refreshStructure();
     } catch {
       setMessage("تعذر إضافة المادة. تحقق من عدم تكرار الاسم.");
+    }
+  };
+
+  const submitInviteCode = async () => {
+    if (!activeSchoolId) return;
+    try {
+      const created = await createInviteCode.mutateAsync({
+        schoolId: activeSchoolId,
+        role: inviteRole,
+        classId: inviteRole === "student" ? inviteClassId : null,
+        maxUses: 50,
+        expiresInDays: 14,
+      });
+      setMessage(`تم إنشاء رمز الدعوة بنجاح: ${created.code}`);
+      await inviteCodesQuery.refetch();
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "تعذر إنشاء رمز الدعوة.");
     }
   };
 
@@ -370,6 +401,91 @@ export default function SchoolAdminScreen() {
                 <Text style={styles.muted}>لا توجد عضويات في هذه الصفحة.</Text>
               )}
               <PaginationBar page={membersPage} count={membersQuery.data?.length ?? 0} pageSize={PAGE_SIZE} onChange={setMembersPage} />
+            </View>
+
+            <SectionTitle title="رموز الدعوة للانضمام الذاتي" icon="vpn-key" />
+            <View style={styles.card}>
+              <Text style={styles.label}>دور المدعو</Text>
+              <View style={styles.roleRow}>
+                {(["student", "teacher", "parent"] as const).map((item) => (
+                  <Pressable
+                    key={item}
+                    onPress={() => {
+                      setInviteRole(item);
+                      if (item !== "student") setInviteClassId(null);
+                    }}
+                    style={[styles.roleChip, inviteRole === item && styles.roleChipActive]}
+                  >
+                    <Text style={[styles.roleText, inviteRole === item && styles.roleTextActive]}>
+                      {item === "teacher" ? "معلم" : item === "parent" ? "ولي أمر" : "طالب"}
+                    </Text>
+                  </Pressable>
+                ))}
+              </View>
+              {inviteRole === "student" && classesQuery.data?.length ? (
+                <>
+                  <Text style={styles.label}>إلحاق تلقائي بصف (اختياري)</Text>
+                  <View style={styles.roleRow}>
+                    <Pressable
+                      onPress={() => setInviteClassId(null)}
+                      style={[styles.roleChip, inviteClassId === null && styles.roleChipActive]}
+                    >
+                      <Text style={[styles.roleText, inviteClassId === null && styles.roleTextActive]}>بدون صف</Text>
+                    </Pressable>
+                    {classesQuery.data.map((cls) => (
+                      <Pressable
+                        key={cls.id}
+                        onPress={() => setInviteClassId(cls.id)}
+                        style={[styles.roleChip, inviteClassId === cls.id && styles.roleChipActive]}
+                      >
+                        <Text style={[styles.roleText, inviteClassId === cls.id && styles.roleTextActive]}>{cls.name}</Text>
+                      </Pressable>
+                    ))}
+                  </View>
+                </>
+              ) : null}
+              <PrimaryButton
+                label={createInviteCode.isPending ? "جارٍ التوليد..." : "توليد رمز دعوة جديد"}
+                onPress={submitInviteCode}
+                disabled={createInviteCode.isPending}
+              />
+            </View>
+            <View style={styles.card}>
+              {inviteCodesQuery.data?.length ? (
+                inviteCodesQuery.data.map((inv) => (
+                  <View key={inv.id} style={styles.listRow}>
+                    <View style={styles.rowCopy}>
+                      <Text style={styles.rowTitle}>{inv.code}</Text>
+                      <Text style={styles.rowMeta}>
+                        {inv.role === "teacher" ? "معلم" : inv.role === "parent" ? "ولي أمر" : "طالب"}
+                        {inv.className ? ` · ${inv.className}` : ""} · {inv.usesCount}/{inv.maxUses} ·{" "}
+                        {inv.active ? "فعّال" : "متوقف"}
+                      </Text>
+                    </View>
+                    {inv.active ? (
+                      <Pressable
+                        onPress={() =>
+                          revokeInviteCode.mutate(
+                            { schoolId: activeSchoolId!, inviteId: inv.id },
+                            {
+                              onSuccess: () => {
+                                setMessage(`تم إيقاف الرمز ${inv.code}.`);
+                                void inviteCodesQuery.refetch();
+                              },
+                              onError: (error) => setMessage(error.message || "تعذر إيقاف الرمز."),
+                            },
+                          )
+                        }
+                        style={styles.smallButton}
+                      >
+                        <Text style={styles.smallButtonText}>إيقاف</Text>
+                      </Pressable>
+                    ) : null}
+                  </View>
+                ))
+              ) : (
+                <Text style={styles.muted}>لا توجد رموز دعوة بعد. أنشئ رمزًا لمشاركته مع الطلاب أو المعلمين.</Text>
+              )}
             </View>
 
             <SectionTitle title="ربط ولي الأمر بالطالب" icon="family-restroom" />

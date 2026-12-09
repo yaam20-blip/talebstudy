@@ -1,5 +1,11 @@
 import { z } from "zod";
-import { router, schoolAdminProcedure } from "./_core/trpc";
+import { protectedProcedure, router, schoolAdminProcedure } from "./_core/trpc";
+import {
+  createSchoolInviteCode,
+  listSchoolInviteCodes,
+  redeemSchoolInviteCode,
+  revokeSchoolInviteCode,
+} from "./invite-db";
 import {
   archiveSchoolSubject,
   createSchoolClass,
@@ -16,6 +22,12 @@ const classInput = schoolIdInput.extend({
   academicYear: z.string().trim().max(32).optional(),
 });
 const subjectInput = schoolIdInput.extend({ name: z.string().trim().min(2).max(120), color: z.string().regex(/^#[0-9A-Fa-f]{6}$/).optional() });
+const inviteCreateInput = schoolIdInput.extend({
+  role: z.enum(["student", "teacher", "parent"]),
+  classId: z.string().uuid().optional().nullable(),
+  maxUses: z.number().int().min(1).max(1000).optional(),
+  expiresInDays: z.number().int().min(1).max(90).optional(),
+});
 
 export const schoolRouter = router({
   managedSchools: schoolAdminProcedure.query(({ ctx }) => listManagedSchools(ctx.user)),
@@ -24,4 +36,12 @@ export const schoolRouter = router({
   subjects: schoolAdminProcedure.input(schoolIdInput).query(({ ctx, input }) => listSchoolSubjects(ctx.user, input.schoolId)),
   createSubject: schoolAdminProcedure.input(subjectInput).mutation(({ ctx, input }) => createSchoolSubject(ctx.user, input)),
   setSubjectActive: schoolAdminProcedure.input(schoolIdInput.extend({ subjectId: z.string().uuid(), active: z.boolean() })).mutation(({ ctx, input }) => archiveSchoolSubject(ctx.user, input)),
+  inviteCodes: schoolAdminProcedure.input(schoolIdInput).query(({ ctx, input }) => listSchoolInviteCodes(ctx.user, input.schoolId)),
+  createInviteCode: schoolAdminProcedure.input(inviteCreateInput).mutation(({ ctx, input }) => createSchoolInviteCode(ctx.user, input)),
+  revokeInviteCode: schoolAdminProcedure
+    .input(schoolIdInput.extend({ inviteId: z.string().uuid() }))
+    .mutation(({ ctx, input }) => revokeSchoolInviteCode(ctx.user, input)),
+  redeemInviteCode: protectedProcedure
+    .input(z.object({ code: z.string().trim().min(6).max(32) }))
+    .mutation(({ ctx, input }) => redeemSchoolInviteCode(ctx.user, input.code)),
 });

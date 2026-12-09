@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { TRPCError } from "@trpc/server";
 
 import type { InsertUser, User } from "../drizzle/postgres-schema";
@@ -6,6 +6,26 @@ import { ENV } from "./_core/env";
 import { normalizeEmail } from "./_core/password";
 import { writeAuditLog } from "./audit-db";
 import { getNotificationPool } from "./notifications-db";
+
+const CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+
+export function normalizeCode(code: string): string {
+  return code.replace(/[^a-zA-Z0-9]/g, "").toUpperCase();
+}
+
+export function generateFormattedCode(groups: number, groupLength: number): string {
+  const total = groups * groupLength;
+  const bytes = randomBytes(total);
+  const chars: string[] = [];
+  for (let i = 0; i < total; i += 1) {
+    chars.push(CODE_ALPHABET[bytes[i] % CODE_ALPHABET.length]);
+  }
+  const parts: string[] = [];
+  for (let g = 0; g < groups; g += 1) {
+    parts.push(chars.slice(g * groupLength, (g + 1) * groupLength).join(""));
+  }
+  return parts.join("-");
+}
 
 export type LocalAuthUserRecord = User & {
   passwordHash: string | null;
@@ -156,6 +176,102 @@ export async function updateLocalUserPassword(openId: string, passwordHash: stri
      WHERE open_id = $1`,
     [openId, passwordHash],
   );
+}
+
+const PASSWORD_RESET_TTL_MS = 30 * 60_000;
+
+export async function createPasswordResetToken(
+  userId: string,
+  ttlMs: number = PASSWORD_RESET_TTL_MS,
+): Promise<{ code: string; expiresAt: Date }> {
+  const pool = getNotificationPool();
+  const code = generateFormattedCode(3, 4);
+  const tokenHash = hashSessionToken(normalizeCode(code));
+  const expiresAt = new Date(Date.now() + ttlMs);
+
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    await client.query(
+      `DELETE FROM password_reset_tokens WHERE user_id = $1 AND (used_at IS NULL OR expires_at < now())`,
+      [userId],
+    );
+    await client.query(
+      `INSERT INTO password_reset_tokens (token_hash, user_id, expires_at)
+       VALUES ($1, $2, $3)`,
+      [tokenHash, userId, expiresAt],
+    );
+    await client.query("COMMIT");
+    return { code, expiresAt };
+  } catch (error) {
+    await client.query("ROLLBACK");
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
+export async function consumePasswordResetToken(input: {
+  email: string;
+  code: string;
+  newPasswordHash: string;
+}): Promise<{ ok: true; userId: string; openId: string } | { ok: false }> {
+  const pool = getNotificationPool();
+  const normalizedEmail = normalizeEmail(input.email);
+  const normalized = normalizeCode(input.code);
+  if (normalized.length < 8) return { ok: false };
+  const tokenHash = hashSessionToken(normalized);
+
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    const found = await client.query<{ userId: string; openId: string }>(
+      `SELECT u.id AS "userId", u.open_id AS "openId"
+       FROM password_reset_tokens prt
+       JOIN app_users u ON u.id = prt.user_id
+       WHERE prt.token_hash = $1
+         AND lower(u.email) = $2
+         AND prt.used_at IS NULL
+         AND prt.expires_at > now()
+       FOR UPDATE OF prt`,
+      [tokenHash, normalizedEmail],
+    );
+
+    const row = found.rows[0];
+    if (!row) {
+      await client.query("ROLLBACK");
+      return { ok: false };
+    }
+
+    await client.query(`UPDATE password_reset_tokens SET used_at = now() WHERE token_hash = $1`, [tokenHash]);
+    await client.query(
+      `UPDATE app_users
+       SET password_hash = $2,
+           login_method = COALESCE(login_method, 'email'),
+           updated_at = now()
+       WHERE id = $1`,
+      [row.userId, input.newPasswordHash],
+    );
+
+    await writeAuditLog(
+      {
+        actorOpenId: row.openId,
+        actorUserId: row.userId,
+        action: "auth.password_reset",
+        targetType: "user",
+        targetId: row.userId,
+      },
+      client,
+    );
+
+    await client.query("COMMIT");
+    return { ok: true, userId: row.userId, openId: row.openId };
+  } catch (error) {
+    await client.query("ROLLBACK");
+    throw error;
+  } finally {
+    client.release();
+  }
 }
 
 export async function revokeSessionToken(token: string, openId: string, expiresAt: Date): Promise<void> {

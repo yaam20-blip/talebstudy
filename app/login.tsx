@@ -23,7 +23,7 @@ const navy = "#0D2747";
 const sky = "#1D5FAF";
 const danger = "#B42318";
 
-type AuthMode = "login" | "register";
+type AuthMode = "login" | "register" | "reset";
 
 export default function LoginScreen() {
   const router = useRouter();
@@ -32,9 +32,63 @@ export default function LoginScreen() {
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [resetCode, setResetCode] = useState("");
+  const [resetCodeSent, setResetCodeSent] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  const handleRequestReset = async () => {
+    setError(null);
+    setNotice(null);
+    const trimmedEmail = email.trim();
+    if (!trimmedEmail) {
+      setError("يرجى إدخال بريدك الإلكتروني أولًا.");
+      return;
+    }
+    setLoading(true);
+    try {
+      const result = await Api.requestPasswordReset(trimmedEmail);
+      setResetCodeSent(true);
+      setNotice(result.message);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "تعذر إرسال رمز الاستعادة حاليًا.");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleConfirmReset = async () => {
+    setError(null);
+    setNotice(null);
+    const trimmedEmail = email.trim();
+    if (!trimmedEmail || resetCode.trim().length < 8) {
+      setError("يرجى إدخال البريد الإلكتروني ورمز الاستعادة كاملًا.");
+      return;
+    }
+    if (password.length < 8) {
+      setError("كلمة المرور الجديدة يجب أن لا تقل عن 8 أحرف.");
+      return;
+    }
+    setLoading(true);
+    try {
+      const result = await Api.resetPassword({
+        email: trimmedEmail,
+        code: resetCode.trim(),
+        newPassword: password,
+      });
+      setMode("login");
+      setResetCode("");
+      setResetCodeSent(false);
+      setPassword("");
+      setNotice(result.message);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "تعذر إعادة تعيين كلمة المرور.");
+    } finally {
+      setLoading(false);
+    }
+  };
 
   const handleSubmit = async () => {
     setError(null);
@@ -115,12 +169,18 @@ export default function LoginScreen() {
               <MaterialIcons name="school" size={28} color="#fff" />
             </View>
             <Text style={styles.title}>
-              {mode === "login" ? "تسجيل الدخول إلى حسابك" : "إنشاء حساب جديد"}
+              {mode === "login"
+                ? "تسجيل الدخول إلى حسابك"
+                : mode === "register"
+                  ? "إنشاء حساب جديد"
+                  : "استعادة كلمة المرور"}
             </Text>
             <Text style={styles.subtitle}>
               {mode === "login"
                 ? "سجّل دخولك لمزامنة مهامك الدراسية وإشعاراتك عبر جميع أجهزتك."
-                : "أنشئ حسابًا مستقلاً للطالب أو المعلم أو ولي الأمر في ثوانٍ."}
+                : mode === "register"
+                  ? "أنشئ حسابًا مستقلاً للطالب أو المعلم أو ولي الأمر في ثوانٍ."
+                  : "أدخل بريدك الإلكتروني لتلقي رمز الاستعادة وتعيين كلمة مرور جديدة."}
             </Text>
           </View>
 
@@ -129,6 +189,7 @@ export default function LoginScreen() {
               onPress={() => {
                 setMode("login");
                 setError(null);
+                setNotice(null);
               }}
               style={[styles.modeTab, mode === "login" && styles.modeTabActive]}
               accessibilityRole="tab"
@@ -142,6 +203,7 @@ export default function LoginScreen() {
               onPress={() => {
                 setMode("register");
                 setError(null);
+                setNotice(null);
               }}
               style={[styles.modeTab, mode === "register" && styles.modeTabActive]}
               accessibilityRole="tab"
@@ -185,34 +247,63 @@ export default function LoginScreen() {
               />
             </View>
 
-            <View style={styles.fieldGroup}>
-              <Text style={styles.label}>كلمة المرور</Text>
-              <View style={styles.passwordWrap}>
-                <Pressable
-                  onPress={() => setShowPassword((prev) => !prev)}
-                  style={styles.eyeBtn}
-                  accessibilityRole="button"
-                  accessibilityLabel={showPassword ? "إخفاء كلمة المرور" : "إظهار كلمة المرور"}
-                >
-                  <MaterialIcons
-                    name={showPassword ? "visibility-off" : "visibility"}
-                    size={20}
-                    color={muted}
-                  />
-                </Pressable>
+            {mode === "reset" && resetCodeSent ? (
+              <View style={styles.fieldGroup}>
+                <Text style={styles.label}>رمز الاستعادة</Text>
                 <TextInput
-                  value={password}
-                  onChangeText={setPassword}
-                  placeholder={mode === "register" ? "8 أحرف على الأقل" : "أدخل كلمة المرور"}
+                  value={resetCode}
+                  onChangeText={setResetCode}
+                  placeholder="XXXX-XXXX-XXXX"
                   placeholderTextColor="#8B9BB0"
-                  style={styles.passwordInput}
+                  style={styles.input}
                   textAlign="right"
-                  secureTextEntry={!showPassword}
-                  autoComplete={mode === "register" ? "new-password" : "current-password"}
-                  onSubmitEditing={handleSubmit}
+                  autoCapitalize="characters"
+                  autoCorrect={false}
                 />
               </View>
-            </View>
+            ) : null}
+
+            {mode !== "reset" || resetCodeSent ? (
+              <View style={styles.fieldGroup}>
+                <Text style={styles.label}>
+                  {mode === "reset" ? "كلمة المرور الجديدة" : "كلمة المرور"}
+                </Text>
+                <View style={styles.passwordWrap}>
+                  <Pressable
+                    onPress={() => setShowPassword((prev) => !prev)}
+                    style={styles.eyeBtn}
+                    accessibilityRole="button"
+                    accessibilityLabel={showPassword ? "إخفاء كلمة المرور" : "إظهار كلمة المرور"}
+                  >
+                    <MaterialIcons
+                      name={showPassword ? "visibility-off" : "visibility"}
+                      size={20}
+                      color={muted}
+                    />
+                  </Pressable>
+                  <TextInput
+                    value={password}
+                    onChangeText={setPassword}
+                    placeholder={
+                      mode === "register" || mode === "reset" ? "8 أحرف على الأقل" : "أدخل كلمة المرور"
+                    }
+                    placeholderTextColor="#8B9BB0"
+                    style={styles.passwordInput}
+                    textAlign="right"
+                    secureTextEntry={!showPassword}
+                    autoComplete={mode === "login" ? "current-password" : "new-password"}
+                    onSubmitEditing={mode === "reset" ? handleConfirmReset : handleSubmit}
+                  />
+                </View>
+              </View>
+            ) : null}
+
+            {notice ? (
+              <View style={styles.noticeBox}>
+                <MaterialIcons name="check-circle-outline" size={18} color="#126844" />
+                <Text style={styles.noticeText}>{notice}</Text>
+              </View>
+            ) : null}
 
             {error ? (
               <View style={styles.errorBox}>
@@ -221,21 +312,73 @@ export default function LoginScreen() {
               </View>
             ) : null}
 
-            <Pressable
-              onPress={handleSubmit}
-              disabled={loading}
-              style={[styles.primaryBtn, loading && { opacity: 0.7 }]}
-              accessibilityRole="button"
-            >
-              <MaterialIcons name={mode === "login" ? "login" : "person-add"} size={19} color="#fff" />
-              <Text style={styles.primaryBtnText}>
-                {loading
-                  ? "جارٍ المعالجة..."
-                  : mode === "login"
-                    ? "تسجيل الدخول"
-                    : "إنشاء الحساب"}
-              </Text>
-            </Pressable>
+            {mode === "reset" ? (
+              <>
+                <Pressable
+                  onPress={resetCodeSent ? handleConfirmReset : handleRequestReset}
+                  disabled={loading}
+                  style={[styles.primaryBtn, loading && { opacity: 0.7 }]}
+                  accessibilityRole="button"
+                >
+                  <MaterialIcons name="lock-reset" size={19} color="#fff" />
+                  <Text style={styles.primaryBtnText}>
+                    {loading
+                      ? "جارٍ المعالجة..."
+                      : resetCodeSent
+                        ? "تأكيد كلمة المرور الجديدة"
+                        : "إرسال رمز الاستعادة"}
+                  </Text>
+                </Pressable>
+                <Pressable
+                  onPress={() => {
+                    if (resetCodeSent) {
+                      setResetCodeSent(false);
+                    } else {
+                      setMode("login");
+                    }
+                    setError(null);
+                  }}
+                  style={styles.forgotLink}
+                  accessibilityRole="button"
+                >
+                  <Text style={styles.forgotLinkText}>
+                    {resetCodeSent ? "إعادة إرسال الرمز" : "العودة لتسجيل الدخول"}
+                  </Text>
+                </Pressable>
+              </>
+            ) : (
+              <>
+                <Pressable
+                  onPress={handleSubmit}
+                  disabled={loading}
+                  style={[styles.primaryBtn, loading && { opacity: 0.7 }]}
+                  accessibilityRole="button"
+                >
+                  <MaterialIcons name={mode === "login" ? "login" : "person-add"} size={19} color="#fff" />
+                  <Text style={styles.primaryBtnText}>
+                    {loading
+                      ? "جارٍ المعالجة..."
+                      : mode === "login"
+                        ? "تسجيل الدخول"
+                        : "إنشاء الحساب"}
+                  </Text>
+                </Pressable>
+                {mode === "login" ? (
+                  <Pressable
+                    onPress={() => {
+                      setMode("reset");
+                      setResetCodeSent(false);
+                      setError(null);
+                      setNotice(null);
+                    }}
+                    style={styles.forgotLink}
+                    accessibilityRole="button"
+                  >
+                    <Text style={styles.forgotLinkText}>نسيت كلمة المرور؟</Text>
+                  </Pressable>
+                ) : null}
+              </>
+            )}
           </View>
 
           <Pressable
@@ -336,6 +479,20 @@ const styles = StyleSheet.create({
     marginBottom: 12,
   },
   errorText: { flex: 1, color: danger, fontSize: 12, fontWeight: "700", textAlign: "right" },
+  noticeBox: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    backgroundColor: "#E7F8F0",
+    borderWidth: 1,
+    borderColor: "#B7E4CE",
+    borderRadius: 12,
+    padding: 10,
+    marginBottom: 12,
+  },
+  noticeText: { flex: 1, color: "#126844", fontSize: 12, fontWeight: "700", textAlign: "right" },
+  forgotLink: { alignItems: "center", marginTop: 12, paddingVertical: 4 },
+  forgotLinkText: { color: sky, fontSize: 12, fontWeight: "800" },
   primaryBtn: {
     flexDirection: "row",
     alignItems: "center",
