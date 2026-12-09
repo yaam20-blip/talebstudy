@@ -21,10 +21,14 @@ POSTGRES_DATABASE_URL=postgresql://<user>:<pass>@<host>:5432/<db>
 PG_SSL_REJECT_UNAUTHORIZED=true
 PG_POOL_MAX=10
 
-MANUS_PROJECT_ID=<your-manus-project-id>
-MANUS_JWT_SECRET=<random-secret-at-least-32-chars>
-MANUS_OAUTH_API_URL=<oauth-api-url>
-MANUS_OAUTH_PORTAL_URL=<oauth-portal-url>
+APP_ID=talebstudy
+JWT_SECRET=<random-secret-at-least-32-chars>
+CRON_SECRET=<random-secret-at-least-24-chars>
+
+# اختياري فقط في حال استخدام Manus OAuth بدل/مع المصادقة المستقلة بالبريد وكلمة المرور:
+# MANUS_PROJECT_ID=<your-manus-project-id>
+# MANUS_OAUTH_API_URL=<oauth-api-url>
+# MANUS_OAUTH_PORTAL_URL=<oauth-portal-url>
 
 EXPO_WEB_PREVIEW_URL=https://<your-web-domain>
 EXPO_PUBLIC_API_BASE_URL=https://<your-api-domain>
@@ -40,8 +44,13 @@ EXPO_PUBLIC_SENTRY_DSN=https://<key>@<host>/<project-id>
 ## 3. خطوات النشر بالترتيب
 
 ### أ) تطبيق الترحيلات وإنشاء أول مدرسة
+> عند النشر عبر **Render** (`render.yaml`) أو **Railway** (`railway.json`) يُنفَّذ `node dist/migrate.js` تلقائيًا في `preDeployCommand` قبل تشغيل الإصدار الجديد.
+
 ```bash
+# محليًا أو داخل حاوية Docker
 pnpm db:push:postgres
+# أو داخل الحاوية المبنية للإنتاج:
+# docker run --rm --env-file .env talebstudy-api node dist/migrate.js
 
 BOOTSTRAP_CONFIRM=YES pnpm bootstrap:school \
   --school "اسم المدرسة" \

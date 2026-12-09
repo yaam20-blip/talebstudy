@@ -3,6 +3,7 @@ services:
     name: talebstudy-api
     runtime: docker
     dockerfilePath: ./Dockerfile
+    preDeployCommand: node dist/migrate.js
     healthCheckPath: /api/health
     autoDeploy: true
     envVars:
@@ -12,6 +13,8 @@ services:
         value: "3000"
       - key: TRUST_PROXY
         value: "1"
+      - key: APP_ID
+        value: talebstudy
       - key: APP_TIMEZONE
         value: Asia/Riyadh
       - key: PG_SSL_REJECT_UNAUTHORIZED
@@ -22,16 +25,10 @@ services:
         fromDatabase:
           name: talebstudy-db
           property: connectionString
-      - key: MANUS_JWT_SECRET
+      - key: JWT_SECRET
         generateValue: true
       - key: CRON_SECRET
         generateValue: true
-      - key: MANUS_PROJECT_ID
-        sync: false
-      - key: MANUS_OAUTH_API_URL
-        sync: false
-      - key: MANUS_OAUTH_PORTAL_URL
-        sync: false
       - key: EXPO_WEB_PREVIEW_URL
         sync: false
       - key: SENTRY_DSN

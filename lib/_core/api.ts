@@ -37,7 +37,7 @@ export async function apiCall<T>(endpoint: string, options: RequestInit = {}): P
       let errorMessage = errorText;
       try {
         const errorJson = JSON.parse(errorText);
-        errorMessage = errorJson.error || errorJson.message || errorText;
+        errorMessage = errorJson.message || errorJson.error || errorText;
       } catch {
         // Not JSON, use text as is
       }
@@ -80,6 +80,49 @@ export async function logout(): Promise<void> {
   await apiCall<void>("/api/auth/logout", {
     method: "POST",
   });
+}
+
+export type AuthUserDto = {
+  id: string | number;
+  openId: string;
+  name: string | null;
+  email: string | null;
+  loginMethod: string | null;
+  lastSignedIn: string;
+};
+
+export async function registerWithEmail(input: {
+  name: string;
+  email: string;
+  password: string;
+}): Promise<{ sessionToken: string; user: AuthUserDto }> {
+  const result = await apiCall<{ app_session_id: string; user: AuthUserDto }>("/api/auth/register", {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+  return { sessionToken: result.app_session_id, user: result.user };
+}
+
+export async function loginWithEmail(input: {
+  email: string;
+  password: string;
+}): Promise<{ sessionToken: string; user: AuthUserDto }> {
+  const result = await apiCall<{ app_session_id: string; user: AuthUserDto }>("/api/auth/login", {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+  return { sessionToken: result.app_session_id, user: result.user };
+}
+
+export async function changePassword(input: {
+  currentPassword?: string;
+  newPassword: string;
+}): Promise<{ sessionToken: string }> {
+  const result = await apiCall<{ success: boolean; app_session_id: string }>("/api/auth/change-password", {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+  return { sessionToken: result.app_session_id };
 }
 
 // Get current authenticated user (web uses cookie-based auth)

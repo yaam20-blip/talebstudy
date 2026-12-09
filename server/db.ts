@@ -1,10 +1,22 @@
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { TRPCError } from "@trpc/server";
 
 import type { InsertUser, User } from "../drizzle/postgres-schema";
 import { ENV } from "./_core/env";
+import { normalizeEmail } from "./_core/password";
 import { writeAuditLog } from "./audit-db";
 import { getNotificationPool } from "./notifications-db";
+
+export type LocalAuthUserRecord = User & {
+  passwordHash: string | null;
+};
+
+export class EmailAlreadyExistsError extends Error {
+  constructor() {
+    super("هذا البريد الإلكتروني مسجل مسبقًا.");
+    this.name = "EmailAlreadyExistsError";
+  }
+}
 
 export function hashSessionToken(token: string): string {
   return createHash("sha256").update(token).digest("hex");
@@ -76,6 +88,74 @@ export async function getUserByOpenId(openId: string): Promise<User | undefined>
   );
 
   return result.rows[0];
+}
+
+export async function getLocalUserByEmail(email: string): Promise<LocalAuthUserRecord | undefined> {
+  const pool = getNotificationPool();
+  const normalized = normalizeEmail(email);
+  const result = await pool.query<LocalAuthUserRecord>(
+    `SELECT id, open_id AS "openId", name, email, login_method AS "loginMethod", role,
+            password_hash AS "passwordHash",
+            created_at AS "createdAt", updated_at AS "updatedAt", last_signed_in AS "lastSignedIn"
+     FROM app_users
+     WHERE lower(email) = $1
+     LIMIT 1`,
+    [normalized],
+  );
+  return result.rows[0];
+}
+
+export async function getLocalUserWithPasswordByOpenId(openId: string): Promise<LocalAuthUserRecord | undefined> {
+  const pool = getNotificationPool();
+  const result = await pool.query<LocalAuthUserRecord>(
+    `SELECT id, open_id AS "openId", name, email, login_method AS "loginMethod", role,
+            password_hash AS "passwordHash",
+            created_at AS "createdAt", updated_at AS "updatedAt", last_signed_in AS "lastSignedIn"
+     FROM app_users
+     WHERE open_id = $1
+     LIMIT 1`,
+    [openId],
+  );
+  return result.rows[0];
+}
+
+export async function createLocalUser(input: {
+  name: string;
+  email: string;
+  passwordHash: string;
+}): Promise<User> {
+  const pool = getNotificationPool();
+  const normalizedEmail = normalizeEmail(input.email);
+  const openId = `local_${randomUUID()}`;
+  const now = new Date();
+  try {
+    const result = await pool.query<User>(
+      `INSERT INTO app_users (open_id, name, email, password_hash, login_method, role, last_signed_in, updated_at)
+       VALUES ($1, $2, $3, $4, 'email', 'user', $5, now())
+       RETURNING id, open_id AS "openId", name, email, login_method AS "loginMethod", role,
+                 created_at AS "createdAt", updated_at AS "updatedAt", last_signed_in AS "lastSignedIn"`,
+      [openId, input.name.trim(), normalizedEmail, input.passwordHash, now],
+    );
+    return result.rows[0];
+  } catch (error) {
+    const pgError = error as { code?: string };
+    if (pgError.code === "23505") {
+      throw new EmailAlreadyExistsError();
+    }
+    throw error;
+  }
+}
+
+export async function updateLocalUserPassword(openId: string, passwordHash: string): Promise<void> {
+  const pool = getNotificationPool();
+  await pool.query(
+    `UPDATE app_users
+     SET password_hash = $2,
+         login_method = COALESCE(login_method, 'email'),
+         updated_at = now()
+     WHERE open_id = $1`,
+    [openId, passwordHash],
+  );
 }
 
 export async function revokeSessionToken(token: string, openId: string, expiresAt: Date): Promise<void> {
@@ -174,7 +254,7 @@ export async function deleteUserAccount(openId: string): Promise<{ deleted: true
       mode = "anonymized";
       await client.query(
         `UPDATE app_users
-         SET open_id = $2, name = 'حساب محذوف', email = NULL, login_method = NULL, role = 'user', updated_at = now()
+         SET open_id = $2, name = 'حساب محذوف', email = NULL, password_hash = NULL, login_method = NULL, role = 'user', updated_at = now()
          WHERE id = $1`,
         [userId, `deleted:${userId}`],
       );

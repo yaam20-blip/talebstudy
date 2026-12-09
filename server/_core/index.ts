@@ -5,6 +5,7 @@ import rateLimit from "express-rate-limit";
 import { randomUUID } from "node:crypto";
 import { createServer } from "http";
 import { createExpressMiddleware } from "@trpc/server/adapters/express";
+import { registerLocalAuthRoutes } from "./local-auth";
 import { registerOAuthRoutes } from "./oauth";
 import { registerStorageProxy } from "./storageProxy";
 import { appRouter } from "../routers";
@@ -25,10 +26,10 @@ function validateServerEnv() {
   if (!ENV.isProduction) return;
   const errors: string[] = [];
   if (!ENV.cookieSecret || ENV.cookieSecret.length < 32) {
-    errors.push("MANUS_JWT_SECRET must be set and at least 32 characters in production");
+    errors.push("JWT_SECRET (or MANUS_JWT_SECRET) must be set and at least 32 characters in production");
   }
   if (!ENV.appId) {
-    errors.push("MANUS_PROJECT_ID must be set in production");
+    errors.push("APP_ID (or MANUS_PROJECT_ID) must be set in production");
   }
   if (errors.length) {
     throw new Error(`[api] Invalid production configuration:\n- ${errors.join("\n- ")}`);
@@ -95,6 +96,7 @@ async function startServer() {
   app.use(express.urlencoded({ limit: BODY_LIMIT, extended: true }));
 
   registerStorageProxy(app, apiLimiter);
+  registerLocalAuthRoutes(app);
   registerOAuthRoutes(app);
 
   app.get("/api/health", (_req, res) => {

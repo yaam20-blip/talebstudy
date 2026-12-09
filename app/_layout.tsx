@@ -101,6 +101,7 @@ export default function RootLayout() {
             <StudyProvider>
               <Stack screenOptions={{ headerShown: false }}>
                 <Stack.Screen name="(tabs)" />
+                <Stack.Screen name="login" />
                 <Stack.Screen name="oauth/callback" />
                 <Stack.Screen name="privacy" />
                 <Stack.Screen name="notifications" />

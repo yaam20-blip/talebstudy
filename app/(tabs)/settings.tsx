@@ -2,9 +2,10 @@ import { MaterialIcons } from "@expo/vector-icons";
 import * as Notifications from "expo-notifications";
 import { useRouter, type Href } from "expo-router";
 import { useState } from "react";
-import { Platform, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 
 import { ScreenContainer } from "@/components/screen-container";
+import * as Api from "@/lib/_core/api";
 import * as Auth from "@/lib/_core/auth";
 import { cancelLocalStudyNotifications, scheduleTodayStudyNotifications } from "@/lib/local-notifications";
 import { getCurrentExpoPushToken } from "@/lib/push-registration";
@@ -30,6 +31,10 @@ export default function NotificationSettingsScreen() {
   const router = useRouter();
   const { tasks } = useStudy();
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [showChangePassword, setShowChangePassword] = useState(false);
+  const [currentPassword, setCurrentPassword] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [changingPassword, setChangingPassword] = useState(false);
   const [draft, setDraft] = useState<{
     enabled?: boolean;
     minutesBeforeTask?: number;
@@ -131,6 +136,31 @@ export default function NotificationSettingsScreen() {
     }
   };
 
+  const handleChangePassword = async () => {
+    if (newPassword.length < 8) {
+      setMessage("كلمة المرور الجديدة يجب أن لا تقل عن 8 أحرف.");
+      return;
+    }
+    setChangingPassword(true);
+    try {
+      const result = await Api.changePassword({
+        currentPassword: currentPassword || undefined,
+        newPassword,
+      });
+      if (Platform.OS !== "web" && result.sessionToken) {
+        await Auth.setSessionToken(result.sessionToken);
+      }
+      setCurrentPassword("");
+      setNewPassword("");
+      setShowChangePassword(false);
+      setMessage("تم تحديث كلمة المرور وتجديد جلستك بنجاح.");
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "تعذر تحديث كلمة المرور حاليًا.");
+    } finally {
+      setChangingPassword(false);
+    }
+  };
+
   const handleDeleteAccount = async () => {
     try {
       await deleteAccountMutation.mutateAsync();
@@ -162,17 +192,33 @@ export default function NotificationSettingsScreen() {
 
         <View style={styles.statusCard}>
           <View style={styles.statusIcon}>
-            <MaterialIcons name="cloud-done" size={22} color="#16865A" />
+            <MaterialIcons name={meQuery.data ? "verified-user" : "cloud-done"} size={22} color="#16865A" />
           </View>
           <View style={styles.statusCopy}>
-            <Text style={styles.statusTitle}>خادم الإشعارات الطرفية</Text>
+            <Text style={styles.statusTitle}>
+              {meQuery.data ? meQuery.data.name || meQuery.data.email || "حساب مسجل" : "خادم الإشعارات الطرفية"}
+            </Text>
             <Text style={styles.statusText}>
-              {preferencesQuery.isLoading
-                ? "جارٍ قراءة التفضيلات..."
-                : "تُحفظ تفضيلاتك على حسابك ويمكن مزامنتها بين الأجهزة."}
+              {meQuery.data?.email
+                ? `${meQuery.data.email} — تُزامَن تفضيلاتك ومهامك تلقائيًا.`
+                : preferencesQuery.isLoading
+                  ? "جارٍ قراءة التفضيلات..."
+                  : "سجّل دخولك لمزامنة تفضيلاتك ومهامك بين جميع أجهزتك."}
             </Text>
           </View>
         </View>
+
+        {!meQuery.data ? (
+          <Pressable
+            onPress={() => router.push("/login" as Href)}
+            style={styles.loginCardBtn}
+            accessibilityRole="button"
+            accessibilityLabel="تسجيل الدخول أو إنشاء حساب"
+          >
+            <MaterialIcons name="login" size={19} color="#fff" />
+            <Text style={styles.primaryText}>تسجيل الدخول أو إنشاء حساب</Text>
+          </Pressable>
+        ) : null}
 
         <SettingRow
           title="تفعيل إشعارات المذاكرة"
@@ -273,6 +319,63 @@ export default function NotificationSettingsScreen() {
 
         {meQuery.data ? (
           <>
+            {showChangePassword ? (
+              <View style={styles.card}>
+                <Text style={styles.cardTitle}>تغيير كلمة المرور</Text>
+                <TextInput
+                  value={currentPassword}
+                  onChangeText={setCurrentPassword}
+                  placeholder="كلمة المرور الحالية (إن وُجدت)"
+                  placeholderTextColor="#8B9BB0"
+                  secureTextEntry
+                  textAlign="right"
+                  style={styles.passwordInput}
+                />
+                <TextInput
+                  value={newPassword}
+                  onChangeText={setNewPassword}
+                  placeholder="كلمة المرور الجديدة (8 أحرف على الأقل)"
+                  placeholderTextColor="#8B9BB0"
+                  secureTextEntry
+                  textAlign="right"
+                  style={styles.passwordInput}
+                />
+                <View style={styles.dangerActions}>
+                  <Pressable
+                    onPress={handleChangePassword}
+                    disabled={changingPassword}
+                    style={[styles.primary, { flex: 1, paddingVertical: 11 }]}
+                    accessibilityRole="button"
+                  >
+                    <Text style={styles.primaryText}>
+                      {changingPassword ? "جارٍ التحديث..." : "حفظ كلمة المرور"}
+                    </Text>
+                  </Pressable>
+                  <Pressable
+                    onPress={() => {
+                      setShowChangePassword(false);
+                      setCurrentPassword("");
+                      setNewPassword("");
+                    }}
+                    style={styles.dangerCancelBtn}
+                    accessibilityRole="button"
+                  >
+                    <Text style={styles.dangerCancelText}>إلغاء</Text>
+                  </Pressable>
+                </View>
+              </View>
+            ) : (
+              <Pressable
+                onPress={() => setShowChangePassword(true)}
+                style={styles.secondary}
+                accessibilityRole="button"
+                accessibilityLabel="تغيير كلمة المرور"
+              >
+                <MaterialIcons name="lock-reset" size={18} color={sky} />
+                <Text style={styles.secondaryText}>تغيير كلمة المرور</Text>
+              </Pressable>
+            )}
+
             <Pressable
               onPress={handleLogout}
               disabled={logoutMutation.isPending}
@@ -393,6 +496,8 @@ const styles = StyleSheet.create({
   timeText: { color: ink, fontSize: 16, fontWeight: "900" },
   timeLabel: { color: muted, fontSize: 9, marginTop: 3 },
   primary: { flexDirection: "row", gap: 7, alignItems: "center", justifyContent: "center", backgroundColor: navy, borderRadius: 14, paddingVertical: 14 },
+  loginCardBtn: { flexDirection: "row", gap: 7, alignItems: "center", justifyContent: "center", backgroundColor: sky, borderRadius: 14, paddingVertical: 13, marginBottom: 13 },
+  passwordInput: { backgroundColor: "#F5F8FC", borderWidth: 1, borderColor: "#D7E1EC", borderRadius: 11, paddingHorizontal: 12, paddingVertical: 10, color: ink, fontSize: 13, marginTop: 10 },
   primaryText: { color: "#fff", fontSize: 12, fontWeight: "900" },
   secondary: { flexDirection: "row", gap: 7, alignItems: "center", justifyContent: "center", borderWidth: 1, borderColor: "#AFC9E8", borderRadius: 14, paddingVertical: 13, marginTop: 9 },
   secondaryText: { color: sky, fontSize: 12, fontWeight: "900" },

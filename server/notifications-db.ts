@@ -2,7 +2,12 @@ import pg from "pg";
 import { TRPCError } from "@trpc/server";
 
 function readConnectionString() {
-  return process.env.SUPABASE_DATABASE_URL ?? process.env.POSTGRES_DATABASE_URL ?? "";
+  return (
+    process.env.SUPABASE_DATABASE_URL ??
+    process.env.POSTGRES_DATABASE_URL ??
+    process.env.DATABASE_URL ??
+    ""
+  );
 }
 let pool: pg.Pool | null = null;
 
@@ -13,7 +18,9 @@ export function getNotificationPool() {
   }
   if (!pool) {
     // التحقق من شهادة TLS مفعّل افتراضيًا؛ عطّله صراحةً فقط عبر PG_SSL_REJECT_UNAUTHORIZED=false.
-    const useSsl = /supabase|neon|render/i.test(connectionString);
+    const useSsl =
+      /supabase|neon|render|railway|sslmode=require/i.test(connectionString) ||
+      process.env.PG_SSL === "true";
     pool = new pg.Pool({
       connectionString,
       max: Number(process.env.PG_POOL_MAX ?? 10),

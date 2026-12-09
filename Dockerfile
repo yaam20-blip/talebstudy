@@ -16,8 +16,9 @@ RUN node -e ' \
 COPY tsconfig.json ./
 COPY server ./server
 COPY shared ./shared
+COPY scripts ./scripts
 COPY drizzle ./drizzle
-RUN npx esbuild server/_core/index.ts --platform=node --packages=external --bundle --format=esm --outdir=dist \
+RUN npx esbuild index=server/_core/index.ts migrate=scripts/migrate-notifications.ts --platform=node --packages=external --bundle --format=esm --outdir=dist \
   && npm prune --omit=dev
 
 FROM node:22-alpine AS runner

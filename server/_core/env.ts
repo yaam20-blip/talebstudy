@@ -1,5 +1,5 @@
 export const ENV = {
-  appId: process.env.MANUS_PROJECT_ID ?? process.env.VITE_APP_ID ?? "",
+  appId: process.env.MANUS_PROJECT_ID ?? process.env.APP_ID ?? process.env.VITE_APP_ID ?? "talebstudy",
   cookieSecret: process.env.MANUS_JWT_SECRET ?? process.env.JWT_SECRET ?? "",
   databaseUrl:
     process.env.SUPABASE_DATABASE_URL ??

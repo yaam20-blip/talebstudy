@@ -23,6 +23,7 @@ export const appUsers = pgTable("app_users", {
   openId: varchar("open_id", { length: 128 }).notNull().unique(),
   name: text("name"),
   email: varchar("email", { length: 320 }),
+  passwordHash: text("password_hash"),
   loginMethod: varchar("login_method", { length: 64 }),
   role: systemUserRole("role").default("user").notNull(),
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
@@ -188,7 +189,7 @@ export const revokedSessions = pgTable("revoked_sessions", {
 
 export const appUserRelations = relations(appUsers, ({ many, one }) => ({ memberships: many(schoolMemberships), devices: many(notificationDevices), preferences: one(notificationPreferences) }));
 export type AppUser = typeof appUsers.$inferSelect;
-export type User = AppUser;
-export type InsertUser = typeof appUsers.$inferInsert;
+export type User = Omit<AppUser, "passwordHash">;
+export type InsertUser = Omit<typeof appUsers.$inferInsert, "passwordHash">;
 export type NotificationPreference = typeof notificationPreferences.$inferSelect;
 export type NotificationDevice = typeof notificationDevices.$inferSelect;

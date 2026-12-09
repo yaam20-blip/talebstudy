@@ -3,19 +3,24 @@ import pg from "pg";
 import { applyPostgresMigrations } from "./postgres-migrations";
 
 const connectionString =
-  process.env.SUPABASE_DATABASE_URL ?? process.env.POSTGRES_DATABASE_URL;
+  process.env.SUPABASE_DATABASE_URL ??
+  process.env.POSTGRES_DATABASE_URL ??
+  process.env.DATABASE_URL;
 
 if (!connectionString) {
-  throw new Error("SUPABASE_DATABASE_URL or POSTGRES_DATABASE_URL is required");
+  throw new Error("SUPABASE_DATABASE_URL, POSTGRES_DATABASE_URL, or DATABASE_URL is required");
 }
 
 async function main() {
+  const useSsl =
+    /supabase|neon|render|railway|sslmode=require/i.test(connectionString!) ||
+    process.env.PG_SSL === "true";
+
   const pool = new pg.Pool({
     connectionString,
     max: 2,
-    ssl: connectionString!.includes("supabase")
-      ? { rejectUnauthorized: false }
-      : undefined,
+    connectionTimeoutMillis: 10_000,
+    ssl: useSsl ? { rejectUnauthorized: process.env.PG_SSL_REJECT_UNAUTHORIZED !== "false" } : undefined,
   });
   try {
     await applyPostgresMigrations(pool);
