@@ -56,17 +56,19 @@ const publicRuntime = {
     process.env.EXPO_PUBLIC_APP_ID ??
     "",
   apiBaseUrl: process.env.EXPO_PUBLIC_API_BASE_URL ?? "",
-  expoProjectId: process.env.EXPO_PUBLIC_EXPO_PROJECT_ID ?? "",
+  expoProjectId:
+    process.env.EXPO_PUBLIC_EXPO_PROJECT_ID || "b6067104-1508-4c05-93d7-fc2dfa86bc48",
   sentryDsn: process.env.EXPO_PUBLIC_SENTRY_DSN ?? "",
 };
 
 const config: ExpoConfig = {
   name: env.appName,
   slug: env.appSlug,
+  owner: "yaam20-blip",
   version: "1.0.0",
   extra: {
     ...publicRuntime,
-    ...(publicRuntime.expoProjectId ? { eas: { projectId: publicRuntime.expoProjectId } } : {}),
+    eas: { projectId: publicRuntime.expoProjectId },
   },
   orientation: "portrait",
   icon: "./assets/images/icon.png",
