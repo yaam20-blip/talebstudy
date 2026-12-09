@@ -1,0 +1,63 @@
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: talebstudy
+      POSTGRES_PASSWORD: ${STAGING_DB_PASSWORD:-talebstudy_staging_pass}
+      POSTGRES_DB: talebstudy_staging
+    volumes:
+      - talebstudy_staging_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U talebstudy -d talebstudy_staging"]
+      interval: 5s
+      timeout: 5s
+      start_period: 45s
+      retries: 20
+
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "${STAGING_API_PORT:-3000}:3000"
+    environment:
+      NODE_ENV: production
+      PORT: "3000"
+      TRUST_PROXY: "${TRUST_PROXY:-1}"
+      APP_ID: "${APP_ID:-talebstudy}"
+      APP_TIMEZONE: "${APP_TIMEZONE:-Asia/Riyadh}"
+      RUN_MIGRATIONS_ON_START: "true"
+      PG_POOL_MAX: "10"
+      POSTGRES_DATABASE_URL: "postgresql://talebstudy:${STAGING_DB_PASSWORD:-talebstudy_staging_pass}@db:5432/talebstudy_staging"
+      JWT_SECRET: "${STAGING_JWT_SECRET:-staging-jwt-secret-replace-before-public-prod-2026}"
+      CRON_SECRET: "${STAGING_CRON_SECRET:-staging-cron-secret-replace-before-prod-2026}"
+      EXPO_WEB_PREVIEW_URL: "${STAGING_WEB_URL:-http://localhost:8081}"
+      RESEND_API_KEY: "${RESEND_API_KEY:-}"
+      MAIL_FROM: "${MAIL_FROM:-}"
+      SENTRY_DSN: "${SENTRY_DSN:-}"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:3000/api/ready || exit 1"]
+      interval: 10s
+      timeout: 5s
+      start_period: 15s
+      retries: 6
+
+  web:
+    image: nginx:alpine
+    restart: unless-stopped
+    depends_on:
+      api:
+        condition: service_healthy
+    ports:
+      - "${STAGING_WEB_PORT:-8081}:80"
+    volumes:
+      - ./web-build:/usr/share/nginx/html:ro
+      - ./deploy/nginx.web.conf:/etc/nginx/conf.d/default.conf:ro
+
+volumes:
+  talebstudy_staging_pgdata:
