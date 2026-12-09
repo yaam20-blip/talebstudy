@@ -13,7 +13,7 @@ if (!connectionString) {
 
 async function main() {
   const useSsl =
-    /supabase|neon|render|railway|sslmode=require/i.test(connectionString!) ||
+    /supabase|neon|render|railway|koyeb|sslmode=require/i.test(connectionString!) ||
     process.env.PG_SSL === "true";
 
   const pool = new pg.Pool({

@@ -19,7 +19,7 @@ export function getNotificationPool() {
   if (!pool) {
     // التحقق من شهادة TLS مفعّل افتراضيًا؛ عطّله صراحةً فقط عبر PG_SSL_REJECT_UNAUTHORIZED=false.
     const useSsl =
-      /supabase|neon|render|railway|sslmode=require/i.test(connectionString) ||
+      /supabase|neon|render|railway|koyeb|sslmode=require/i.test(connectionString) ||
       process.env.PG_SSL === "true";
     pool = new pg.Pool({
       connectionString,
