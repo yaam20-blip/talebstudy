@@ -69,6 +69,14 @@ export default function TabLayout() {
         }}
       />
       <Tabs.Screen
+        name="exams"
+        options={{
+          title: "الاختبارات",
+          tabBarAccessibilityLabel: "الانتقال إلى الاختبارات الأسبوعية",
+          tabBarIcon: ({ color }) => <MaterialIcons size={24} name="quiz" color={color as string} />,
+        }}
+      />
+      <Tabs.Screen
         name="progress"
         options={{
           title: "التقدم",

@@ -1,0 +1,515 @@
+import { MaterialIcons } from "@expo/vector-icons";
+import { useState } from "react";
+import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+
+import { ScreenContainer } from "@/components/screen-container";
+import { StudyDataStateCard } from "@/components/study-data-state";
+import { DEMO_MODE } from "@/constants/app-mode";
+import { useStudy } from "@/lib/study-store";
+import { trpc } from "@/lib/trpc";
+
+const navy = "#0D2747";
+const sky = "#1D5FAF";
+const ink = "#12233B";
+const muted = "#4F6075";
+const green = "#16865A";
+const orange = "#B54708";
+const red = "#B42318";
+
+export default function WeeklyExamsScreen() {
+  const { role, dataState } = useStudy();
+  const serverRole = role === "admin" ? "school_admin" : role;
+  const examsQuery = trpc.exams.list.useQuery(
+    { asRole: serverRole },
+    { enabled: !DEMO_MODE && dataState === "ready", retry: false },
+  );
+
+  const [activeExamId, setActiveExamId] = useState<string | null>(null);
+  const [reportExamId, setReportExamId] = useState<string | null>(null);
+
+  return (
+    <ScreenContainer safeAreaClassName="bg-[#F8FBFF]" edges={["top", "left", "right"]}>
+      <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
+        <View style={styles.header}>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.title}>الاختبارات الأسبوعية</Text>
+            <Text style={styles.subtitle}>
+              اختبارات مبنية على الدروس المشروحة فعلياً خلال الأسبوع مع تحليل الأخطاء وتوليد مهام علاجية تلقائية
+            </Text>
+          </View>
+          <View style={styles.iconBox}>
+            <MaterialIcons name="quiz" size={24} color={sky} />
+          </View>
+        </View>
+
+        <StudyDataStateCard dataState={dataState} />
+
+        {DEMO_MODE ? (
+          <View style={styles.card}>
+            <Text style={styles.cardTitle}>وضع المعاينة</Text>
+            <Text style={styles.muted}>
+              سجّل الدخول بحسابك الحقيقي لإنشاء الاختبارات الأسبوعية من الدروس المعتمدة وتصحيحها تلقائياً على قاعدة البيانات.
+            </Text>
+          </View>
+        ) : null}
+
+        {!DEMO_MODE && dataState === "ready" ? (
+          <>
+            {role === "teacher" ? (
+              <TeacherExamBuilder onCreated={() => void examsQuery.refetch()} />
+            ) : null}
+
+            <Text style={styles.sectionTitle}>
+              {role === "teacher"
+                ? "الاختبارات التي أنشأتها"
+                : role === "parent"
+                  ? "نتائج اختبارات الأبناء الأسبوعية"
+                  : "اختباراتي الأسبوعية"}
+            </Text>
+
+            {examsQuery.isLoading ? (
+              <View style={styles.card}><Text style={styles.muted}>جارٍ تحميل الاختبارات...</Text></View>
+            ) : !examsQuery.data?.length ? (
+              <View style={styles.card}>
+                <MaterialIcons name="assignment-turned-in" size={24} color={sky} />
+                <Text style={styles.muted}>لا توجد اختبارات أسبوعية منشورة بعد.</Text>
+              </View>
+            ) : (
+              examsQuery.data.map((exam: any) => (
+                <View key={`${exam.id}-${exam.studentId ?? "self"}`} style={styles.card}>
+                  <View style={styles.rowBetween}>
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.cardTitle}>{exam.title}</Text>
+                      <Text style={styles.meta}>
+                        {exam.subjectName} · {exam.className} · {exam.questionCount} أسئلة · {exam.durationMinutes} دقيقة
+                        {exam.studentName ? ` · الطالب: ${exam.studentName}` : ""}
+                      </Text>
+                    </View>
+                    {exam.percent !== undefined && exam.percent !== null ? (
+                      <View
+                        style={[
+                          styles.scorePill,
+                          { backgroundColor: exam.percent >= exam.passPercent ? "#E7F8F0" : "#FFF1F2" },
+                        ]}
+                      >
+                        <Text
+                          style={[
+                            styles.scorePillText,
+                            { color: exam.percent >= exam.passPercent ? green : red },
+                          ]}
+                        >
+                          {exam.percent}%
+                        </Text>
+                      </View>
+                    ) : null}
+                  </View>
+
+                  {Array.isArray(exam.weakTopics) && exam.weakTopics.length > 0 ? (
+                    <View style={styles.weakBox}>
+                      <Text style={styles.weakTitle}>موضوعات تحتاج تقوية:</Text>
+                      {exam.weakTopics.map((w: any, idx: number) => (
+                        <Text key={idx} style={styles.weakItem}>
+                          • {w.topicLabel} ({w.missedCount} أخطاء)
+                        </Text>
+                      ))}
+                    </View>
+                  ) : null}
+
+                  {exam.teacherNote ? (
+                    <Text style={styles.noteLine}>ملاحظة المعلم: {exam.teacherNote}</Text>
+                  ) : null}
+
+                  <View style={styles.actionsRow}>
+                    {role === "student" ? (
+                      <Pressable
+                        onPress={() => setActiveExamId(activeExamId === exam.id ? null : exam.id)}
+                        style={styles.primaryBtn}
+                      >
+                        <Text style={styles.primaryBtnText}>
+                          {exam.attemptId
+                            ? activeExamId === exam.id
+                              ? "إغلاق المراجعة"
+                              : "عرض النتيجة والإجابات"
+                            : activeExamId === exam.id
+                              ? "إغلاق الاختبار"
+                              : "بدء الاختبار الآن"}
+                        </Text>
+                      </Pressable>
+                    ) : null}
+
+                    {role === "teacher" || role === "admin" ? (
+                      <Pressable
+                        onPress={() => setReportExamId(reportExamId === exam.id ? null : exam.id)}
+                        style={styles.secondaryBtn}
+                      >
+                        <Text style={styles.secondaryBtnText}>
+                          {reportExamId === exam.id
+                            ? "إخفاء التقرير"
+                            : `تقرير الفصل (${exam.attemptCount ?? 0} تسليم · متوسط ${exam.averagePercent ?? 0}%)`}
+                        </Text>
+                      </Pressable>
+                    ) : null}
+                  </View>
+
+                  {role === "student" && activeExamId === exam.id ? (
+                    <StudentExamRunner
+                      examId={exam.id}
+                      onSubmitted={() => void examsQuery.refetch()}
+                    />
+                  ) : null}
+
+                  {(role === "teacher" || role === "admin") && reportExamId === exam.id ? (
+                    <TeacherExamReport examId={exam.id} />
+                  ) : null}
+                </View>
+              ))
+            )}
+          </>
+        ) : null}
+      </ScrollView>
+    </ScreenContainer>
+  );
+}
+
+function TeacherExamBuilder({ onCreated }: { onCreated: () => void }) {
+  const schoolsQuery = trpc.teacher.schools.useQuery(undefined, { retry: false });
+  const [schoolId, setSchoolId] = useState<string | null>(null);
+  const [classId, setClassId] = useState<string | null>(null);
+  const [subjectId, setSubjectId] = useState<string | null>(null);
+  const [selectedLessons, setSelectedLessons] = useState<string[]>([]);
+  const [title, setTitle] = useState("");
+  const [duration, setDuration] = useState("30");
+  const [customEssay, setCustomEssay] = useState("");
+  const [statusMsg, setStatusMsg] = useState<string | null>(null);
+
+  const activeSchoolId = schoolId ?? schoolsQuery.data?.[0]?.id ?? null;
+  const classesQuery = trpc.teacher.classes.useQuery(
+    { schoolId: activeSchoolId! },
+    { enabled: Boolean(activeSchoolId), retry: false },
+  );
+  const activeClassId = classId ?? classesQuery.data?.[0]?.id ?? null;
+  const subjectsQuery = trpc.teacher.subjects.useQuery(
+    { schoolId: activeSchoolId!, classId: activeClassId! },
+    { enabled: Boolean(activeSchoolId && activeClassId), retry: false },
+  );
+  const activeSubjectId = subjectId ?? subjectsQuery.data?.[0]?.id ?? null;
+  const lessonsQuery = trpc.exams.approvedLessons.useQuery(
+    { schoolId: activeSchoolId!, classId: activeClassId!, subjectId: activeSubjectId! },
+    { enabled: Boolean(activeSchoolId && activeClassId && activeSubjectId), retry: false },
+  );
+  const createMutation = trpc.exams.create.useMutation();
+
+  const toggleLesson = (id: string) => {
+    setSelectedLessons((cur) => (cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id]));
+  };
+
+  const handleCreate = async () => {
+    if (!activeSchoolId || !activeClassId || !activeSubjectId || !selectedLessons.length || title.trim().length < 2) {
+      setStatusMsg("أدخل عنوان الاختبار واختر درساً معتمداً واحداً على الأقل من دروس الأسبوع.");
+      return;
+    }
+    try {
+      const res = await createMutation.mutateAsync({
+        schoolId: activeSchoolId,
+        classId: activeClassId,
+        subjectId: activeSubjectId,
+        title: title.trim(),
+        lessonRecordIds: selectedLessons,
+        durationMinutes: Math.max(5, Math.min(180, Number(duration) || 30)),
+        customQuestions: customEssay.trim()
+          ? [
+              {
+                lessonRecordId: selectedLessons[0],
+                questionType: "essay",
+                prompt: customEssay.trim(),
+                points: 4,
+              },
+            ]
+          : undefined,
+      });
+      setTitle("");
+      setCustomEssay("");
+      setSelectedLessons([]);
+      setStatusMsg(`تم نشر الاختبار الأسبوعي بنجاح (${res.questionCount} أسئلة · تم إشعار ${res.notifiedStudents} طالب).`);
+      onCreated();
+    } catch (error) {
+      setStatusMsg(error instanceof Error ? error.message : "تعذر إنشاء الاختبار الأسبوعي.");
+    }
+  };
+
+  return (
+    <View style={styles.card}>
+      <Text style={styles.cardTitle}>إنشاء اختبار أسبوعي من الدروس المعتمدة</Text>
+      <Text style={styles.meta}>يجمع النظام أسئلة الدروس التي اعتمدتها خلال الأسبوع تلقائياً ويربط كل سؤال بموضوع درسه.</Text>
+
+      {(schoolsQuery.data?.length ?? 0) > 1 ? (
+        <View style={styles.chipsRow}>
+          {schoolsQuery.data?.map((sch) => (
+            <Pressable
+              key={sch.id}
+              onPress={() => {
+                setSchoolId(sch.id);
+                setClassId(null);
+                setSubjectId(null);
+                setSelectedLessons([]);
+              }}
+              style={[styles.chip, activeSchoolId === sch.id && styles.chipActive]}
+            >
+              <Text style={[styles.chipText, activeSchoolId === sch.id && styles.chipTextActive]}>{sch.name}</Text>
+            </Pressable>
+          ))}
+        </View>
+      ) : null}
+
+      <View style={styles.chipsRow}>
+        {classesQuery.data?.map((c) => (
+          <Pressable key={c.id} onPress={() => { setClassId(c.id); setSelectedLessons([]); }} style={[styles.chip, activeClassId === c.id && styles.chipActive]}>
+            <Text style={[styles.chipText, activeClassId === c.id && styles.chipTextActive]}>{c.name}</Text>
+          </Pressable>
+        ))}
+      </View>
+      <View style={styles.chipsRow}>
+        {subjectsQuery.data?.map((s) => (
+          <Pressable key={s.id} onPress={() => { setSubjectId(s.id); setSelectedLessons([]); }} style={[styles.chip, activeSubjectId === s.id && styles.chipActive]}>
+            <Text style={[styles.chipText, activeSubjectId === s.id && styles.chipTextActive]}>{s.name}</Text>
+          </Pressable>
+        ))}
+      </View>
+
+      <TextInput value={title} onChangeText={setTitle} placeholder="عنوان الاختبار (مثال: اختبار الأسبوع الثالث — العلوم)" placeholderTextColor={muted} style={styles.input} textAlign="right" />
+      <TextInput value={duration} onChangeText={setDuration} placeholder="مدة الاختبار بالدقائق (30)" keyboardType="numeric" placeholderTextColor={muted} style={styles.input} textAlign="right" />
+
+      <Text style={styles.label}>اختر الدروس المعتمدة الداخلة في الاختبار ({selectedLessons.length})</Text>
+      {lessonsQuery.data?.length ? (
+        lessonsQuery.data.map((les) => {
+          const checked = selectedLessons.includes(les.id);
+          return (
+            <Pressable key={les.id} onPress={() => toggleLesson(les.id)} style={[styles.lessonPickRow, checked && styles.lessonPickActive]}>
+              <MaterialIcons name={checked ? "check-box" : "check-box-outline-blank"} size={20} color={checked ? sky : muted} />
+              <View style={{ flex: 1 }}>
+                <Text style={styles.lessonPickTitle}>{les.lessonTitle} ({les.lessonDate})</Text>
+                <Text style={styles.meta}>{les.lessonTopic} · {les.activityCount} أسئلة جاهزة</Text>
+              </View>
+            </Pressable>
+          );
+        })
+      ) : (
+        <Text style={styles.muted}>لا توجد دروس معتمدة مؤخراً لهذا الصف والمادة. اعتمد درساً من شاشة «اليوم» أولاً.</Text>
+      )}
+
+      <TextInput
+        value={customEssay}
+        onChangeText={setCustomEssay}
+        placeholder="سؤال مقالي أو مسألة إضافية (اختياري — للتصحيح اليدوي)"
+        placeholderTextColor={muted}
+        multiline
+        style={[styles.input, { marginTop: 8, minHeight: 56 }]}
+        textAlign="right"
+      />
+
+      <Pressable onPress={() => void handleCreate()} disabled={createMutation.isPending} style={[styles.primaryBtn, { marginTop: 8 }]}>
+        <MaterialIcons name="publish" size={18} color="#fff" />
+        <Text style={styles.primaryBtnText}>
+          {createMutation.isPending ? "جارٍ النشر..." : "إنشاء ونشر الاختبار الأسبوعي"}
+        </Text>
+      </Pressable>
+      {statusMsg ? <Text style={styles.successNote}>{statusMsg}</Text> : null}
+    </View>
+  );
+}
+
+function StudentExamRunner({ examId, onSubmitted }: { examId: string; onSubmitted: () => void }) {
+  const detailsQuery = trpc.exams.details.useQuery({ examId }, { retry: false });
+  const submitMutation = trpc.exams.submitAttempt.useMutation();
+  const utils = trpc.useUtils();
+  const [answers, setAnswers] = useState<Record<string, string>>({});
+  const [resultMsg, setResultMsg] = useState<string | null>(null);
+
+  if (detailsQuery.isLoading) return <Text style={styles.muted}>جارٍ تحميل الأسئلة...</Text>;
+  const data = detailsQuery.data;
+  if (!data) return null;
+
+  const submitted = Boolean(data.myAttempt);
+
+  const handleSubmit = async () => {
+    try {
+      const res = await submitMutation.mutateAsync({ examId, answers });
+      setResultMsg(
+        `تم التسليم! الدرجة التلقائية: ${res.autoScore}/${res.maxScore} (${res.percent}%)${res.remedialTaskIds.length ? ` — أُضيفت ${res.remedialTaskIds.length} مهام علاجية تلقائياً لخطتك المنزلية.` : ""}`,
+      );
+      await Promise.all([
+        detailsQuery.refetch(),
+        utils.tasks.myTasks.invalidate(),
+        utils.learning.dailyStudyPlan.invalidate(),
+      ]);
+      onSubmitted();
+    } catch (error) {
+      setResultMsg(error instanceof Error ? error.message : "تعذر تسليم الاختبار.");
+    }
+  };
+
+  return (
+    <View style={styles.runnerBox}>
+      {data.questions.map((q, idx) => {
+        const currentAns = submitted ? (data.myAttempt?.answers?.[q.id] ?? "") : (answers[q.id] ?? "");
+        return (
+          <View key={q.id} style={styles.qCard}>
+            <Text style={styles.qPrompt}>
+              {idx + 1}. {q.prompt} ({q.points} درجات)
+            </Text>
+            {Array.isArray(q.options) && q.options.length > 0 ? (
+              <View style={styles.chipsRow}>
+                {q.options.map((opt) => (
+                  <Pressable
+                    key={opt}
+                    disabled={submitted}
+                    onPress={() => setAnswers((cur) => ({ ...cur, [q.id]: opt }))}
+                    style={[styles.chip, currentAns === opt && styles.chipActive]}
+                  >
+                    <Text style={[styles.chipText, currentAns === opt && styles.chipTextActive]}>{opt}</Text>
+                  </Pressable>
+                ))}
+              </View>
+            ) : (
+              <TextInput
+                editable={!submitted}
+                value={currentAns}
+                onChangeText={(txt) => setAnswers((cur) => ({ ...cur, [q.id]: txt }))}
+                placeholder="اكتب إجابتك هنا..."
+                placeholderTextColor={muted}
+                multiline={q.questionType === "essay" || q.questionType === "short_answer"}
+                style={styles.input}
+                textAlign="right"
+              />
+            )}
+            {submitted && q.correctAnswer ? (
+              <Text style={styles.correctHint}>الإجابة النموذجية: {q.correctAnswer}</Text>
+            ) : null}
+          </View>
+        );
+      })}
+      {!submitted ? (
+        <Pressable onPress={() => void handleSubmit()} disabled={submitMutation.isPending} style={styles.primaryBtn}>
+          <Text style={styles.primaryBtnText}>
+            {submitMutation.isPending ? "جارٍ التصحيح..." : "تسليم الاختبار والتصحيح التلقائي"}
+          </Text>
+        </Pressable>
+      ) : null}
+      {resultMsg ? <Text style={styles.successNote}>{resultMsg}</Text> : null}
+    </View>
+  );
+}
+
+function TeacherExamReport({ examId }: { examId: string }) {
+  const reportQuery = trpc.exams.report.useQuery({ examId }, { retry: false });
+  const gradeMutation = trpc.exams.gradeAttempt.useMutation();
+  const [scores, setScores] = useState<Record<string, string>>({});
+  const [notes, setNotes] = useState<Record<string, string>>({});
+
+  if (reportQuery.isLoading) return <Text style={styles.muted}>جارٍ تحميل التقرير...</Text>;
+  const data = reportQuery.data;
+  if (!data) return null;
+
+  return (
+    <View style={styles.runnerBox}>
+      <Text style={styles.label}>
+        متوسط الفصل: {data.averagePercent}% · عدد المتقدمين: {data.attemptCount}
+      </Text>
+      {data.mostMissedTopics.length ? (
+        <View style={styles.weakBox}>
+          <Text style={styles.weakTitle}>أكثر الموضوعات التي أخفق فيها الفصل:</Text>
+          {data.mostMissedTopics.map((t) => (
+            <Text key={t.topicLabel} style={styles.weakItem}>
+              • {t.topicLabel} ({t.missCount} إخفاقات)
+            </Text>
+          ))}
+        </View>
+      ) : null}
+
+      {data.attempts.map((a) => (
+        <View key={a.attemptId} style={styles.qCard}>
+          <View style={styles.rowBetween}>
+            <Text style={styles.lessonPickTitle}>{a.studentName}</Text>
+            <Text style={[styles.scorePillText, { color: a.percent >= 60 ? green : red }]}>
+              {a.totalScore}/{a.maxScore} ({a.percent}%) · {a.status === "graded" ? "مُصحّح" : "بانتظار المقالي"}
+            </Text>
+          </View>
+          {a.status !== "graded" ? (
+            <View style={{ marginTop: 8, gap: 6 }}>
+              <TextInput
+                value={scores[a.attemptId] ?? ""}
+                onChangeText={(v) => setScores((cur) => ({ ...cur, [a.attemptId]: v }))}
+                placeholder="درجة الأسئلة المقالية"
+                keyboardType="numeric"
+                placeholderTextColor={muted}
+                style={styles.input}
+                textAlign="right"
+              />
+              <TextInput
+                value={notes[a.attemptId] ?? ""}
+                onChangeText={(v) => setNotes((cur) => ({ ...cur, [a.attemptId]: v }))}
+                placeholder="ملاحظة للطالب وولي الأمر"
+                placeholderTextColor={muted}
+                style={styles.input}
+                textAlign="right"
+              />
+              <Pressable
+                onPress={async () => {
+                  await gradeMutation.mutateAsync({
+                    attemptId: a.attemptId,
+                    manualScore: Math.max(0, Number(scores[a.attemptId]) || 0),
+                    teacherNote: notes[a.attemptId] || undefined,
+                  });
+                  await reportQuery.refetch();
+                }}
+                style={styles.secondaryBtn}
+              >
+                <Text style={styles.secondaryBtnText}>اعتماد الدرجة النهائية</Text>
+              </Pressable>
+            </View>
+          ) : null}
+        </View>
+      ))}
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  scroll: { paddingHorizontal: 20, paddingTop: 20, paddingBottom: 40, writingDirection: "rtl" },
+  header: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 12, marginBottom: 18 },
+  title: { color: ink, fontSize: 24, fontWeight: "900", textAlign: "right" },
+  subtitle: { color: muted, fontSize: 12, lineHeight: 18, marginTop: 4, textAlign: "right" },
+  iconBox: { width: 48, height: 48, borderRadius: 15, backgroundColor: "#EAF3FF", alignItems: "center", justifyContent: "center" },
+  sectionTitle: { color: ink, fontSize: 16, fontWeight: "900", textAlign: "right", marginTop: 14, marginBottom: 10 },
+  card: { backgroundColor: "#fff", borderRadius: 18, borderWidth: 1, borderColor: "#D7E1EC", padding: 14, marginBottom: 12 },
+  cardTitle: { color: navy, fontSize: 15, fontWeight: "900", textAlign: "right" },
+  meta: { color: muted, fontSize: 11, textAlign: "right", marginTop: 3 },
+  muted: { color: muted, fontSize: 12, textAlign: "center", marginTop: 6 },
+  label: { color: ink, fontSize: 12, fontWeight: "800", textAlign: "right", marginVertical: 6 },
+  rowBetween: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: 8 },
+  scorePill: { borderRadius: 10, paddingHorizontal: 10, paddingVertical: 5 },
+  scorePillText: { fontSize: 12, fontWeight: "900" },
+  chipsRow: { flexDirection: "row", flexWrap: "wrap", gap: 6, marginVertical: 6 },
+  chip: { backgroundColor: "#F5F8FC", borderWidth: 1, borderColor: "#C3CFDC", borderRadius: 10, paddingHorizontal: 10, paddingVertical: 7 },
+  chipActive: { backgroundColor: "#EAF3FF", borderColor: sky },
+  chipText: { color: muted, fontSize: 11, fontWeight: "700" },
+  chipTextActive: { color: sky, fontWeight: "900" },
+  input: { backgroundColor: "#F5F8FC", borderWidth: 1, borderColor: "#D7E1EC", borderRadius: 11, paddingHorizontal: 12, paddingVertical: 10, color: ink, fontSize: 13, marginBottom: 8 },
+  lessonPickRow: { flexDirection: "row", alignItems: "center", gap: 8, backgroundColor: "#F8FBFF", borderRadius: 12, borderWidth: 1, borderColor: "#E2EAF4", padding: 10, marginBottom: 6 },
+  lessonPickActive: { borderColor: sky, backgroundColor: "#EAF3FF" },
+  lessonPickTitle: { color: ink, fontSize: 13, fontWeight: "800", textAlign: "right" },
+  primaryBtn: { flexDirection: "row", gap: 6, alignItems: "center", justifyContent: "center", backgroundColor: navy, borderRadius: 12, paddingVertical: 11, paddingHorizontal: 14 },
+  primaryBtnText: { color: "#fff", fontSize: 12, fontWeight: "900" },
+  secondaryBtn: { backgroundColor: "#EAF3FF", borderWidth: 1, borderColor: "#AFC9E8", borderRadius: 12, paddingVertical: 10, paddingHorizontal: 14, alignItems: "center" },
+  secondaryBtnText: { color: sky, fontSize: 12, fontWeight: "900" },
+  actionsRow: { flexDirection: "row", gap: 8, marginTop: 10 },
+  weakBox: { backgroundColor: "#FFF7ED", borderWidth: 1, borderColor: "#FED7AA", borderRadius: 12, padding: 10, marginTop: 8 },
+  weakTitle: { color: orange, fontSize: 12, fontWeight: "900", textAlign: "right" },
+  weakItem: { color: red, fontSize: 11, fontWeight: "700", textAlign: "right", marginTop: 3 },
+  noteLine: { color: sky, fontSize: 12, fontWeight: "800", textAlign: "right", marginTop: 6 },
+  successNote: { color: green, fontSize: 12, fontWeight: "800", textAlign: "right", marginTop: 8 },
+  runnerBox: { marginTop: 12, paddingTop: 12, borderTopWidth: 1, borderTopColor: "#E5EDF6" },
+  qCard: { backgroundColor: "#F8FBFF", borderRadius: 12, borderWidth: 1, borderColor: "#E2ECF7", padding: 11, marginBottom: 9 },
+  qPrompt: { color: ink, fontSize: 13, fontWeight: "800", textAlign: "right", marginBottom: 8 },
+  correctHint: { color: green, fontSize: 11, fontWeight: "800", textAlign: "right", marginTop: 4 },
+});

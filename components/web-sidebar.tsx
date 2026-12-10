@@ -34,6 +34,7 @@ export function WebSidebar({ canAccessAdmin }: { canAccessAdmin: boolean }) {
     { href: "/" as Href, match: ["/", "/(tabs)", "/index"], label: "لوحة اليوم", icon: "today" },
     { href: "/planner" as Href, match: ["/planner", "/(tabs)/planner"], label: "الخطة الدراسية", icon: "event-note" },
     { href: "/subjects" as Href, match: ["/subjects", "/(tabs)/subjects"], label: "المواد الدراسية", icon: "menu-book" },
+    { href: "/exams" as Href, match: ["/exams", "/(tabs)/exams"], label: "الاختبارات الأسبوعية", icon: "quiz" },
     { href: "/progress" as Href, match: ["/progress", "/(tabs)/progress"], label: "التقدم والتحصيل", icon: "insights" },
     {
       href: "/notifications" as Href,
