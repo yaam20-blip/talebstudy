@@ -1,0 +1,91 @@
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${PROD_DB_USER:-talebstudy}
+      POSTGRES_PASSWORD: ${PROD_DB_PASSWORD:?PROD_DB_PASSWORD is required}
+      POSTGRES_DB: ${PROD_DB_NAME:-talebstudy_prod}
+    volumes:
+      - talebstudy_prod_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${PROD_DB_USER:-talebstudy} -d ${PROD_DB_NAME:-talebstudy_prod}"]
+      interval: 5s
+      timeout: 5s
+      start_period: 45s
+      retries: 20
+
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      PORT: "3000"
+      TRUST_PROXY: "1"
+      APP_ID: "${APP_ID:-talebstudy}"
+      APP_TIMEZONE: "${APP_TIMEZONE:-Asia/Riyadh}"
+      RUN_MIGRATIONS_ON_START: "true"
+      PG_POOL_MAX: "${PG_POOL_MAX:-15}"
+      POSTGRES_DATABASE_URL: "postgresql://${PROD_DB_USER:-talebstudy}:${PROD_DB_PASSWORD:?PROD_DB_PASSWORD is required}@db:5432/${PROD_DB_NAME:-talebstudy_prod}"
+      JWT_SECRET: "${JWT_SECRET:?JWT_SECRET (min 32 chars) is required}"
+      CRON_SECRET: "${CRON_SECRET:?CRON_SECRET (min 24 chars) is required}"
+      EXPO_WEB_PREVIEW_URL: "https://${APP_DOMAIN:?APP_DOMAIN is required}"
+      RESEND_API_KEY: "${RESEND_API_KEY:-}"
+      MAIL_FROM: "${MAIL_FROM:-مذاكرتي اليومية <no-reply@talebstudy.app>}"
+      SENTRY_DSN: "${SENTRY_DSN:-}"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:3000/api/ready || exit 1"]
+      interval: 15s
+      timeout: 5s
+      start_period: 20s
+      retries: 6
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    depends_on:
+      api:
+        condition: service_healthy
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      APP_DOMAIN: "${APP_DOMAIN:?APP_DOMAIN is required}"
+    volumes:
+      - ./deploy/Caddyfile.prod:/etc/caddy/Caddyfile:ro
+      - ./web-build:/srv/web:ro
+      - talebstudy_caddy_data:/data
+      - talebstudy_caddy_config:/config
+
+  backup:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      PGHOST: db
+      PGPORT: "5432"
+      PGUSER: "${PROD_DB_USER:-talebstudy}"
+      PGPASSWORD: "${PROD_DB_PASSWORD:?PROD_DB_PASSWORD is required}"
+      PGDATABASE: "${PROD_DB_NAME:-talebstudy_prod}"
+      BACKUP_DIR: /backups
+      BACKUP_RETENTION_DAYS: "${BACKUP_RETENTION_DAYS:-30}"
+    volumes:
+      - ./backups:/backups
+      - ./deploy/pg-backup.sh:/usr/local/bin/pg-backup.sh:ro
+    entrypoint:
+      - /bin/sh
+      - -c
+      - "while true; do /bin/sh /usr/local/bin/pg-backup.sh || true; sleep 86400; done"
+
+volumes:
+  talebstudy_prod_pgdata:
+  talebstudy_caddy_data:
+  talebstudy_caddy_config:

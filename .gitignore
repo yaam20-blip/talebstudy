@@ -36,6 +36,10 @@ yarn-error.*
 .env
 .env.*
 !.env.example
+!.env.production.example
+
+# database backups
+backups/
 
 # typescript
 *.tsbuildinfo

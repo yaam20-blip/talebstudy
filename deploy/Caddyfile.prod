@@ -1,0 +1,28 @@
+{$APP_DOMAIN} {
+    encode zstd gzip
+
+    header {
+        Strict-Transport-Security "max-age=31536000; includeSubDomains; preload"
+        X-Content-Type-Options "nosniff"
+        X-Frame-Options "DENY"
+        Referrer-Policy "strict-origin-when-cross-origin"
+        -Server
+    }
+
+    handle /api/* {
+        reverse_proxy api:3000 {
+            header_up X-Forwarded-Proto {scheme}
+            header_up X-Real-IP {remote_host}
+        }
+    }
+
+    handle {
+        root * /srv/web
+
+        @static path /_expo/static/*
+        header @static Cache-Control "public, max-age=2592000, immutable"
+
+        try_files {path} {path}.html {path}/ /index.html
+        file_server
+    }
+}
