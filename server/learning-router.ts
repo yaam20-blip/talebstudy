@@ -5,6 +5,8 @@ import {
   addTeacherFeedback,
   deleteTimetableSlot,
   getParentDashboard,
+  getSchedulePreferences,
+  getSmartDailyStudyPlan,
   getStudentDashboardSummary,
   getTeacherTaskTracking,
   getTodayTimetable,
@@ -14,6 +16,7 @@ import {
   recordStudySession,
   setDailyStudyGoal,
   setReviewActivityApproval,
+  updateSchedulePreferences,
   upsertTimetableSlot,
 } from "./learning-db";
 
@@ -147,4 +150,33 @@ export const learningRouter = router({
   parentDashboard: protectedProcedure
     .input(z.object({ date: dateStr.optional() }).optional())
     .query(({ ctx, input }) => getParentDashboard(ctx.user, input)),
+
+  /* محرك الجدولة اليومية الذكية وتفضيلات روتين الطالب */
+  getSchedulePreferences: protectedProcedure.query(({ ctx }) => getSchedulePreferences(ctx.user)),
+
+  updateSchedulePreferences: protectedProcedure
+    .input(
+      z.object({
+        schoolEndTime: hhmm.optional(),
+        lunchRestMinutes: z.number().int().min(0).max(180).optional(),
+        sleepTime: hhmm.optional(),
+        eveningBreakStart: hhmm.optional(),
+        eveningBreakMinutes: z.number().int().min(0).max(120).optional(),
+        maxSessionMinutes: z.number().int().min(20).max(60).optional(),
+        shortBreakMinutes: z.number().int().min(5).max(30).optional(),
+        maxDailyStudyMinutes: z.number().int().min(30).max(360).optional(),
+      }),
+    )
+    .mutation(({ ctx, input }) => updateSchedulePreferences(ctx.user, input)),
+
+  dailyStudyPlan: protectedProcedure
+    .input(
+      z
+        .object({
+          date: dateStr.optional(),
+          studentId: uuid.optional(),
+        })
+        .optional(),
+    )
+    .query(({ ctx, input }) => getSmartDailyStudyPlan(ctx.user, input)),
 });

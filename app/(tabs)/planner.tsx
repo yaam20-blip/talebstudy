@@ -3,6 +3,7 @@ import { useMemo, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 
 import { ScreenContainer } from "@/components/screen-container";
+import { SmartDailyPlanCard } from "@/components/smart-daily-plan-card";
 import { StudyDataStateCard } from "@/components/study-data-state";
 import { useStudy, statusColor, statusLabel } from "@/lib/study-store";
 
@@ -42,6 +43,7 @@ export default function PlannerScreen() {
         </View>
         <StudyDataStateCard dataState={dataState} />
         {canShowContent && <>
+        <SmartDailyPlanCard />
         <View style={styles.weekStrip}>
           {days.map((day, index) => <View key={day} style={[styles.day, index === 0 && styles.activeDay]}>
             <Text style={[styles.dayName, index === 0 && styles.activeText]}>{day}</Text>

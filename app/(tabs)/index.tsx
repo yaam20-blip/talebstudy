@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "reac
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 
 import { ScreenContainer } from "@/components/screen-container";
+import { SmartDailyPlanCard } from "@/components/smart-daily-plan-card";
 import {
   LessonApprovalPanel,
   ParentSmartDashboard,
@@ -352,6 +353,15 @@ function StudentPanel({ todayTasks, completed, progress, minutes, getSubject, to
         loading={timetableQuery.isLoading}
       />
     ) : null}
+
+    <SmartDailyPlanCard
+      compact
+      onStartTaskTimer={(id) => {
+        setTimerTaskId(id);
+        setRunning(true);
+        setSessionStartedAt(new Date());
+      }}
+    />
 
     {activeTimerTask ? (
       <View style={styles.timerCard}>
