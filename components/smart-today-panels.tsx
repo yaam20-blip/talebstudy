@@ -342,7 +342,7 @@ export function LessonApprovalPanel({
 
       <Pressable onPress={() => setCumulativeReview((v) => !v)} style={styles.checkboxRow}>
         <MaterialIcons name={cumulativeReview ? "check-box" : "check-box-outline-blank"} size={20} color={skyText} />
-        <Text style={styles.checkboxText}>إنشاء خطة مراجعة تراكمية تلقائية (بعد 3 أيام و7 أيام)</Text>
+        <Text style={styles.checkboxText}>إنشاء خطة مراجعة متباعدة تلقائية (+1 / +3 / +7 / +14 يوماً)</Text>
       </Pressable>
 
       <View style={styles.btnRow}>

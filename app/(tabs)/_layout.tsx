@@ -1,15 +1,19 @@
 import { Tabs } from "expo-router";
+import { Platform, View, useWindowDimensions } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import MaterialIcons from "@expo/vector-icons/MaterialIcons";
 
 import { HapticTab } from "@/components/haptic-tab";
+import { WebSidebar } from "@/components/web-sidebar";
 import { DEMO_MODE } from "@/constants/app-mode";
 import { useStudy } from "@/lib/study-store";
 import { trpc } from "@/lib/trpc";
-import { Platform } from "react-native";
 
 export default function TabLayout() {
   const { role, dataState } = useStudy();
+  const { width } = useWindowDimensions();
+  const isDesktopWeb = Platform.OS === "web" && width >= 900;
+
   const roleProfile = trpc.roles.profile.useQuery(undefined, {
     enabled: !DEMO_MODE && (dataState === "ready" || dataState === "loading"),
     retry: false,
@@ -21,21 +25,23 @@ export default function TabLayout() {
   const bottomPadding = Platform.OS === "web" ? 12 : Math.max(insets.bottom, 8);
   const tabBarHeight = 56 + bottomPadding;
 
-  return (
+  const tabs = (
     <Tabs
       screenOptions={{
         tabBarActiveTintColor: "#1D5FAF",
         tabBarInactiveTintColor: "#52657A",
         headerShown: false,
         tabBarButton: HapticTab,
-        tabBarStyle: {
-          paddingTop: 8,
-          paddingBottom: bottomPadding,
-          height: tabBarHeight,
-          backgroundColor: "#FFFFFF",
-          borderTopColor: "#D7E1EC",
-          borderTopWidth: 0.5,
-        },
+        tabBarStyle: isDesktopWeb
+          ? { display: "none" }
+          : {
+              paddingTop: 8,
+              paddingBottom: bottomPadding,
+              height: tabBarHeight,
+              backgroundColor: "#FFFFFF",
+              borderTopColor: "#D7E1EC",
+              borderTopWidth: 0.5,
+            },
       }}
     >
       <Tabs.Screen
@@ -88,5 +94,16 @@ export default function TabLayout() {
         }}
       />
     </Tabs>
+  );
+
+  if (!isDesktopWeb) {
+    return tabs;
+  }
+
+  return (
+    <View style={{ flex: 1, flexDirection: "row", backgroundColor: "#F4F8FD" }}>
+      <WebSidebar canAccessAdmin={canAccessAdmin} />
+      <View style={{ flex: 1 }}>{tabs}</View>
+    </View>
   );
 }

@@ -8,6 +8,7 @@ import {
 } from "./invite-db";
 import {
   archiveSchoolSubject,
+  createSchool,
   createSchoolClass,
   createSchoolSubject,
   listManagedSchools,
@@ -32,6 +33,15 @@ const inviteCreateInput = schoolIdInput.extend({
 });
 
 export const schoolRouter = router({
+  createSchool: protectedProcedure
+    .input(
+      z.object({
+        name: z.string().trim().min(2, "اسم المدرسة قصير جدًا.").max(120),
+        code: z.string().trim().min(3, "رمز المدرسة يجب أن لا يقل عن 3 أحرف.").max(64),
+        timezone: z.string().trim().max(64).optional(),
+      }),
+    )
+    .mutation(({ ctx, input }) => createSchool(ctx.user, input)),
   managedSchools: schoolAdminProcedure.query(({ ctx }) => listManagedSchools(ctx.user)),
   classes: schoolAdminProcedure.input(schoolIdInput).query(({ ctx, input }) => listSchoolClasses(ctx.user, input.schoolId)),
   createClass: schoolAdminProcedure.input(classInput).mutation(({ ctx, input }) => createSchoolClass(ctx.user, input)),

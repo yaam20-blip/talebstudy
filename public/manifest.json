@@ -1,0 +1,12 @@
+{
+  "name": "مذاكرتي اليومية — منصة المتابعة التعليمية الذكية",
+  "short_name": "مذاكرتي",
+  "description": "منصة تعليمية ذكية تربط الجدول المدرسي والدروس بالمذاكرة المنزلية والمراجعة المتباعدة.",
+  "lang": "ar",
+  "dir": "rtl",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#F8FBFF",
+  "theme_color": "#0D2747",
+  "orientation": "any"
+}

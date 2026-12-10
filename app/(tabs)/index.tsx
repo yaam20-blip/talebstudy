@@ -160,7 +160,14 @@ export default function HomeScreen() {
         {dataState === "loading" && <DataStateCard title="جارٍ تحميل خطتك" text="ننتظر استجابة الخادم قبل عرض أي بيانات." />}
         {dataState === "signed-out" && <DataStateCard title="سجّل الدخول لعرض خطتك" text="لا نعرض بيانات تجريبية داخل حساب حقيقي. سجّل الدخول ثم أعد المحاولة." actionLabel="تسجيل الدخول أو إنشاء حساب" onAction={signIn} />}
         {dataState === "error" && <DataStateCard title="تعذر تحميل البيانات" text="لم نستطع الوصول إلى الخادم. لا تظهر بيانات وهمية بدلًا منها؛ أعد المحاولة بعد قليل." />}
-        {dataState === "ready" && !availableRoles.length && <DataStateCard title="لا توجد عضوية مدرسية" text="حسابك مسجل لكنه غير مرتبط بمدرسة بعد. تواصل مع إدارة المدرسة لإضافتك." />}
+        {dataState === "ready" && !availableRoles.length && (
+          <DataStateCard
+            title="ابدأ بإعداد مدرستك أو الانضمام برمز دعوة"
+            text="حسابك مسجل بنجاح. يمكنك الانضمام إلى مدرستك باستخدام رمز الدعوة أو إنشاء مدرسة جديدة مباشرة من الإعدادات."
+            actionLabel="الانتقال إلى الإعدادات لإعداد المدرسة أو إدخال رمز الدعوة"
+            onAction={() => router.push("/settings" as Href)}
+          />
+        )}
         {(dataState === "demo" || dataState === "ready") && availableRoles.includes(role) && <>
         {role === "student" && <StudentPanel todayTasks={todayTasks} completed={completed} progress={progress} minutes={minutes} getSubject={getSubject} toggleTask={toggleTask} logTaskMinutes={logTaskMinutes} />}
         {role === "teacher" && <TeacherPanel tasks={tasks} getSubject={getSubject} newTitle={newTitle} setNewTitle={setNewTitle} newType={newType} setNewType={setNewType} submitTask={submitTask} />}

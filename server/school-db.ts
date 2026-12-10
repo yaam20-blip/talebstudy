@@ -37,6 +37,74 @@ export async function listManagedSchools(user: SchoolUser) {
   return result.rows;
 }
 
+/**
+ * يتيح لأي مستخدم مسجل إنشاء مدرسته وتعيين نفسه مديرًا لها مباشرة من الواجهة
+ * دون الحاجة لتشغيل سكربت CLI على الخادم.
+ */
+export async function createSchool(
+  user: SchoolUser,
+  input: { name: string; code: string; timezone?: string },
+) {
+  const appUserId = await ensureNotificationUser(user);
+  const normalizedCode = input.code
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9-]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+  if (normalizedCode.length < 3) {
+    throw new TRPCError({ code: "BAD_REQUEST", message: "رمز المدرسة يجب أن يحتوي على 3 أحرف أو أرقام إنجليزية على الأقل." });
+  }
+
+  const pool = getNotificationPool();
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    let inserted;
+    try {
+      inserted = await client.query<{ id: string; name: string; code: string; timezone: string }>(
+        `INSERT INTO schools (name, code, timezone)
+         VALUES ($1, $2, $3)
+         RETURNING id, name, code, timezone`,
+        [input.name.trim(), normalizedCode, input.timezone?.trim() || "Asia/Riyadh"],
+      );
+    } catch (error) {
+      if ((error as { code?: string })?.code === "23505") {
+        throw new TRPCError({ code: "CONFLICT", message: "رمز المدرسة مستخدم بالفعل. اختر رمزًا آخر." });
+      }
+      throw error;
+    }
+
+    const school = inserted.rows[0];
+    await client.query(
+      `INSERT INTO school_memberships (school_id, user_id, role, active)
+       VALUES ($1, $2, 'school_admin'::app_role, true)
+       ON CONFLICT (school_id, user_id, role) DO UPDATE SET active = true`,
+      [school.id, appUserId],
+    );
+
+    await writeAuditLog(
+      {
+        schoolId: school.id,
+        actorOpenId: user.openId,
+        actorUserId: appUserId,
+        action: "school.create",
+        targetType: "school",
+        targetId: school.id,
+        after: school,
+      },
+      client,
+    );
+
+    await client.query("COMMIT");
+    return school;
+  } catch (error) {
+    await client.query("ROLLBACK");
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
 export async function listSchoolClasses(user: SchoolUser, schoolId: string) {
   await findSchoolAdminMembership(user, schoolId);
   const result = await getNotificationPool().query(

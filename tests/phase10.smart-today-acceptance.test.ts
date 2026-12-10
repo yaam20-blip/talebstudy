@@ -15,7 +15,7 @@ import {
   upsertTimetableSlot,
 } from "../server/learning-db";
 import { getNotificationPool } from "../server/notifications-db";
-import { createSchoolClass, createSchoolSubject } from "../server/school-db";
+import { createSchool, createSchoolClass, createSchoolSubject } from "../server/school-db";
 import { listTasksForUser } from "../server/tasks-db";
 
 describe("phase 10: lesson-specific review activity generator", () => {
@@ -65,11 +65,12 @@ describe.skipIf(!hasTestDb)("phase 10: 12-step end-to-end Smart Today & Timetabl
 
   beforeAll(async () => {
     const pool = getNotificationPool();
-    const schoolRes = await pool.query<{ id: string }>(
-      `INSERT INTO schools (name, code, timezone) VALUES ($1, $2, 'Asia/Riyadh') RETURNING id`,
-      ["مدرسة المستقبل الذكية", schoolCode],
-    );
-    schoolId = schoolRes.rows[0].id;
+    const createdSchool = await createSchool(adminUser, {
+      name: "مدرسة المستقبل الذكية",
+      code: schoolCode,
+      timezone: "Asia/Riyadh",
+    });
+    schoolId = createdSchool.id;
 
     const createUserWithRole = async (
       u: { openId: string; name: string; email: string },
@@ -86,7 +87,6 @@ describe.skipIf(!hasTestDb)("phase 10: 12-step end-to-end Smart Today & Timetabl
       return uRes.rows[0].id;
     };
 
-    await createUserWithRole(adminUser, "school_admin");
     await createUserWithRole(teacherUser, "teacher");
     studentADbId = await createUserWithRole(studentA, "student");
     const studentBDbId = await createUserWithRole(studentB, "student");
@@ -204,7 +204,7 @@ describe.skipIf(!hasTestDb)("phase 10: 12-step end-to-end Smart Today & Timetabl
     expect(approved.primaryTaskId).toBeTruthy();
     expect(approved.assignedStudentCount).toBe(1); // ONLY Student A in Class A!
     expect(approved.reviewActivityCount).toBeGreaterThanOrEqual(7);
-    expect(approved.cumulativeTaskIds).toHaveLength(2);
+    expect(approved.cumulativeTaskIds).toHaveLength(4); // +1, +3, +7, +14 days spaced repetition!
 
     // Rule #4 Idempotency: Re-approving the same lesson updates it and NEVER creates duplicate tasks!
     const reApproved = await recordAndApproveLesson(teacherUser, {
@@ -222,14 +222,20 @@ describe.skipIf(!hasTestDb)("phase 10: 12-step end-to-end Smart Today & Timetabl
     });
     expect(reApproved.primaryTaskId).toBe(approved.primaryTaskId);
 
-    // 6, 7 & 8. Student A sees the timetable + 3 tasks (1 primary + 2 cumulative); Student B (Class B) sees ZERO!
+    // 6, 7 & 8. Student A sees the timetable + 5 tasks (1 primary + 4 spaced-repetition +1/+3/+7/+14); Student B (Class B) sees ZERO!
     const studentASchedule = await getTodayTimetable(studentA, { date: lessonDate, asRole: "student" });
     expect(studentASchedule.slots).toHaveLength(1);
     expect(studentASchedule.slots[0].lessonTitle).toBe("الجهاز الهضمي");
     expect(studentASchedule.slots[0].approvedAt).toBeTruthy();
 
     const studentATasks = await listTasksForUser(studentA, schoolId, "student");
-    expect(studentATasks).toHaveLength(3);
+    expect(studentATasks).toHaveLength(5);
+    expect(
+      studentATasks
+        .map((t) => t.reviewCycleDay)
+        .filter((d): d is number => typeof d === "number")
+        .sort((a, b) => a - b),
+    ).toEqual([1, 3, 7, 14]);
     const primaryTask = studentATasks.find((t) => t.id === approved.primaryTaskId);
     expect(primaryTask).toBeTruthy();
     expect(primaryTask.lessonTopic).toBe("الأجزاء الرئيسية ووظيفة كل عضو في الجهاز الهضمي");

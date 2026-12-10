@@ -828,13 +828,20 @@ export async function recordAndApproveLesson(
         reviewActivityCount = existingActivities.rows[0].count;
       }
 
-      // 4) خطة المراجعة التراكمية المتباعدة (+3 أيام و+7 أيام) بدون أي تكرار.
+      // 4) خطة المراجعة المتباعدة الكاملة (+1 / +3 / +7 / +14 يوماً) بدون أي تكرار.
       if (input.enableCumulativeReview !== false) {
         const baseTime = defaultDueAt.getTime();
-        for (const cycleDay of [3, 7]) {
+        const spacedPlan: { day: number; label: string; guidance: string; minutes: number }[] = [
+          { day: 1, label: "اليوم التالي (+1)", guidance: "استرجاع سريع لأهم نقاط الدرس دون النظر للكتاب", minutes: 10 },
+          { day: 3, label: "بعد 3 أيام", guidance: "حل أسئلة وتدريبات تطبيقية على موضوع الدرس", minutes: 15 },
+          { day: 7, label: "بعد 7 أيام", guidance: "اختبار ذاتي قصير لقياس ثبات الفهم", minutes: 20 },
+          { day: 14, label: "بعد 14 يوماً", guidance: "مراجعة شاملة وتثبيت طويل المدى قبل الاختبارات", minutes: 25 },
+        ];
+        for (const step of spacedPlan) {
+          const cycleDay = step.day;
           const cycleDue = new Date(baseTime + cycleDay * 24 * 60 * 60_000);
-          const cycleTitle = `مراجعة تراكمية (بعد ${cycleDay} أيام): ${input.lessonTitle.trim()}`;
-          const cycleDesc = `مراجعة تثبيت لموضوع «${input.lessonTopic.trim()}» في مادة ${slot.subjectName} وحل اختبار الفهم القصير.`;
+          const cycleTitle = `مراجعة متباعدة (${step.label}): ${input.lessonTitle.trim()}`;
+          const cycleDesc = `${step.guidance} — موضوع «${input.lessonTopic.trim()}» في مادة ${slot.subjectName}.`;
 
           const existingCycle = await client.query<{ id: string }>(
             `SELECT id FROM study_tasks
@@ -848,7 +855,7 @@ export async function recordAndApproveLesson(
             cycleTaskId = existingCycle.rows[0].id;
             await client.query(
               `UPDATE study_tasks
-               SET title = $2, description = $3, lesson_topic = $4, unit_name = $5, pages_ref = $6, due_at = $7, updated_at = now()
+               SET title = $2, description = $3, lesson_topic = $4, unit_name = $5, pages_ref = $6, due_at = $7, estimated_minutes = $8, updated_at = now()
                WHERE id = $1`,
               [
                 cycleTaskId,
@@ -858,6 +865,7 @@ export async function recordAndApproveLesson(
                 input.unitName?.trim() || null,
                 input.pagesRef?.trim() || null,
                 cycleDue,
+                step.minutes,
               ],
             );
           } else {
@@ -867,7 +875,7 @@ export async function recordAndApproveLesson(
                  description, lesson_record_id, lesson_topic, unit_name, pages_ref,
                  review_cycle_day, due_at, estimated_minutes, priority
                )
-               VALUES ($1, $2, $3, $4, $5, 'درس'::task_type, 'مراجعة درس', $6, $7, $8, $9, $10, $11, $12, 15, 'متوسطة')
+               VALUES ($1, $2, $3, $4, $5, 'درس'::task_type, 'مراجعة درس', $6, $7, $8, $9, $10, $11, $12, $13, 'متوسطة')
                RETURNING id`,
               [
                 slot.schoolId,
@@ -882,6 +890,7 @@ export async function recordAndApproveLesson(
                 input.pagesRef?.trim() || null,
                 cycleDay,
                 cycleDue,
+                step.minutes,
               ],
             );
             cycleTaskId = insertedCycle.rows[0].id;

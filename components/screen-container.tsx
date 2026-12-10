@@ -1,4 +1,4 @@
-import { View, type ViewProps } from "react-native";
+import { Platform, View, useWindowDimensions, type ViewProps } from "react-native";
 import { SafeAreaView, type Edge } from "react-native-safe-area-context";
 
 import { cn } from "@/lib/utils";
@@ -24,19 +24,9 @@ export interface ScreenContainerProps extends ViewProps {
 }
 
 /**
- * A container component that properly handles SafeArea and background colors.
- *
- * The outer View extends to full screen (including status bar area) with the background color,
- * while the inner SafeAreaView ensures content is within safe bounds.
- *
- * Usage:
- * ```tsx
- * <ScreenContainer className="p-4">
- *   <Text className="text-2xl font-bold text-foreground">
- *     Welcome
- *   </Text>
- * </ScreenContainer>
- * ```
+ * حاوية الشاشة الموحدة للجوال والويب:
+ * على الجوال تملأ العرض بالكامل مع احترام SafeArea،
+ * وعلى شاشات الحاسوب (الويب >= 900px) توضّب المحتوى بعرض مقروء متمركز (1080px).
  */
 export function ScreenContainer({
   children,
@@ -47,21 +37,22 @@ export function ScreenContainer({
   style,
   ...props
 }: ScreenContainerProps) {
+  const { width } = useWindowDimensions();
+  const isDesktopWeb = Platform.OS === "web" && width >= 900;
+
   return (
-    <View
-      className={cn(
-        "flex-1",
-        "bg-background",
-        containerClassName
-      )}
-      {...props}
-    >
-      <SafeAreaView
-        edges={edges}
-        className={cn("flex-1", safeAreaClassName)}
-        style={style}
-      >
-        <View className={cn("flex-1", className)}>{children}</View>
+    <View className={cn("flex-1", "bg-background", containerClassName)} {...props}>
+      <SafeAreaView edges={edges} className={cn("flex-1", safeAreaClassName)} style={style}>
+        <View
+          className={cn("flex-1", className)}
+          style={
+            isDesktopWeb
+              ? { maxWidth: 1080, width: "100%", alignSelf: "center" }
+              : undefined
+          }
+        >
+          {children}
+        </View>
       </SafeAreaView>
     </View>
   );
