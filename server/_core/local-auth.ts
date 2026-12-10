@@ -151,9 +151,13 @@ export function registerLocalAuthRoutes(app: Express) {
         lastSignedIn: signedInAt,
       });
 
+      const minIssuedAt = record.sessionValidAfter
+        ? new Date(record.sessionValidAfter).getTime() + 1
+        : 0;
       const sessionToken = await sdk.createSessionToken(record.openId, {
         name: record.name ?? "",
         expiresInMs: SESSION_TTL_MS,
+        issuedAtMs: Math.max(Date.now(), minIssuedAt),
       });
 
       const cookieOptions = getSessionCookieOptions(req);
@@ -210,13 +214,14 @@ export function registerLocalAuthRoutes(app: Express) {
       }
 
       const newHash = await hashPassword(parsed.data.newPassword);
-      await updateLocalUserPassword(record.openId, newHash);
+      const invalidatedAt = await updateLocalUserPassword(record.openId, newHash);
 
-      // إبطال الجلسة السابقة وإصدار جلسة جديدة نظيفة بعد تغيير كلمة المرور.
+      // إبطال الجلسة السابقة وجميع جلسات الأجهزة الأخرى ثم إصدار جلسة جديدة نظيفة.
       await sdk.revokeRequestSession(req).catch(() => undefined);
       const freshToken = await sdk.createSessionToken(record.openId, {
         name: record.name ?? "",
         expiresInMs: SESSION_TTL_MS,
+        issuedAtMs: Math.max(Date.now(), invalidatedAt.getTime() + 1),
       });
       const cookieOptions = getSessionCookieOptions(req);
       res.cookie(getSessionCookieName(req), freshToken, {

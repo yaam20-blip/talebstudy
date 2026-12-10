@@ -252,8 +252,8 @@ export async function createWeeklyExam(
     const studentIds = studentsRes.rows.map((r) => r.id);
     if (studentIds.length > 0) {
       await client.query(
-        `INSERT INTO notification_events (recipient_id, type, title, body, data, dedupe_key, status)
-         SELECT uid, 'weekly-exam', $2, $3, $4::jsonb, ('weekly-exam:' || $5 || ':' || uid::text), 'sent'
+        `INSERT INTO notification_events (recipient_id, type, title, body, data, scheduled_for, dedupe_key, status)
+         SELECT uid, 'weekly-exam', $2, $3, $4::jsonb, now(), ('weekly-exam:' || $5 || ':' || uid::text), 'queued'
          FROM UNNEST($1::uuid[]) AS uid
          ON CONFLICT (dedupe_key) DO NOTHING`,
         [
@@ -624,14 +624,16 @@ export async function submitExamAttempt(
         : `أداء ممتاز! الدرجة: ${autoScore}/${maxScore} (${percent}%).`;
 
     await client.query(
-      `INSERT INTO notification_events (recipient_id, type, title, body, data, status)
-       SELECT uid, 'exam-result', $2, $3, $4::jsonb, 'sent'
-       FROM UNNEST($1::uuid[]) AS uid`,
+      `INSERT INTO notification_events (recipient_id, type, title, body, data, scheduled_for, dedupe_key, status)
+       SELECT uid, 'exam-result', $2, $3, $4::jsonb, now(), ('exam-result:' || $5 || ':' || uid::text), 'queued'
+       FROM UNNEST($1::uuid[]) AS uid
+       ON CONFLICT (dedupe_key) DO NOTHING`,
       [
         recipients,
         `نتيجة الاختبار الأسبوعي: ${exam.title}`,
         summaryText,
         JSON.stringify({ examId: exam.id, attemptId, percent }),
+        attemptId,
       ],
     );
 
@@ -705,14 +707,16 @@ export async function gradeExamAttempt(
   );
   const recipients = [row.studentId, ...parentsRes.rows.map((p) => p.parentId)];
   await pool.query(
-    `INSERT INTO notification_events (recipient_id, type, title, body, data, status)
-     SELECT uid, 'exam-graded', $2, $3, $4::jsonb, 'sent'
-     FROM UNNEST($1::uuid[]) AS uid`,
+    `INSERT INTO notification_events (recipient_id, type, title, body, data, scheduled_for, dedupe_key, status)
+     SELECT uid, 'exam-graded', $2, $3, $4::jsonb, now(), ('exam-graded:' || $5 || ':' || uid::text), 'queued'
+     FROM UNNEST($1::uuid[]) AS uid
+     ON CONFLICT (dedupe_key) DO NOTHING`,
     [
       recipients,
       `اكتمل تصحيح الاختبار: ${row.title}`,
       `الدرجة النهائية: ${totalScore}/${row.maxScore} (${percent}%)${input.teacherNote?.trim() ? ` — ملاحظة المعلم: ${input.teacherNote.trim()}` : ""}`,
       JSON.stringify({ examId: row.examId, attemptId: row.id, percent }),
+      row.id,
     ],
   );
 

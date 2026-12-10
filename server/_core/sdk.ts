@@ -133,7 +133,7 @@ class SDKServer {
    */
   async createSessionToken(
     openId: string,
-    options: { expiresInMs?: number; name?: string } = {},
+    options: { expiresInMs?: number; name?: string; issuedAtMs?: number } = {},
   ): Promise<string> {
     return this.signSession(
       {
@@ -147,9 +147,9 @@ class SDKServer {
 
   async signSession(
     payload: SessionPayload,
-    options: { expiresInMs?: number } = {},
+    options: { expiresInMs?: number; issuedAtMs?: number } = {},
   ): Promise<string> {
-    const issuedAt = Date.now();
+    const issuedAt = options.issuedAtMs ?? Date.now();
     const expiresInMs = options.expiresInMs ?? SESSION_TTL_MS;
     const expirationSeconds = Math.floor((issuedAt + expiresInMs) / 1000);
     const secretKey = this.getSessionSecret();
@@ -158,15 +158,17 @@ class SDKServer {
       openId: payload.openId,
       appId: payload.appId,
       name: payload.name,
+      iatMs: issuedAt,
     })
       .setProtectedHeader({ alg: "HS256", typ: "JWT" })
+      .setIssuedAt(Math.floor(issuedAt / 1000))
       .setExpirationTime(expirationSeconds)
       .sign(secretKey);
   }
 
   async verifySession(
     cookieValue: string | undefined | null,
-  ): Promise<{ openId: string; appId: string; name: string } | null> {
+  ): Promise<{ openId: string; appId: string; name: string; iatMs: number } | null> {
     if (!cookieValue) {
       console.warn("[Auth] Missing session cookie");
       return null;
@@ -177,7 +179,7 @@ class SDKServer {
       const { payload } = await jwtVerify(cookieValue, secretKey, {
         algorithms: ["HS256"],
       });
-      const { openId, appId, name } = payload as Record<string, unknown>;
+      const { openId, appId, name, iatMs, iat } = payload as Record<string, unknown>;
 
       // نرفض أي جلسة صادرة لتطبيق آخر حتى لو وُقّعت بنفس السر.
       if (!isNonEmptyString(openId) || !isNonEmptyString(appId)) {
@@ -193,10 +195,18 @@ class SDKServer {
         return null;
       }
 
+      const resolvedIatMs =
+        typeof iatMs === "number" && Number.isFinite(iatMs)
+          ? iatMs
+          : typeof iat === "number" && Number.isFinite(iat)
+            ? iat * 1000
+            : 0;
+
       return {
         openId,
         appId,
         name: typeof name === "string" ? name : "",
+        iatMs: resolvedIatMs,
       };
     } catch {
       console.warn("[Auth] Session verification failed");
@@ -290,7 +300,15 @@ class SDKServer {
       throw ForbiddenError("User not found");
     }
 
-    // نحدّث lastSignedIn كل 15 دقيقة فقط بدل كتابة MySQL مع كل طلب.
+    // إبطال شامل لأي جلسة صدرت قبل آخر تغيير/استعادة لكلمة المرور أو إبطال جماعي.
+    if (user.sessionValidAfter) {
+      const validAfterMs = new Date(user.sessionValidAfter).getTime();
+      if (Number.isFinite(validAfterMs) && session.iatMs < validAfterMs) {
+        throw ForbiddenError("Session has been invalidated");
+      }
+    }
+
+    // نحدّث lastSignedIn كل 15 دقيقة فقط بدل كتابة PostgreSQL مع كل طلب.
     const lastSeen = user.lastSignedIn ? new Date(user.lastSignedIn).getTime() : 0;
     if (signedInAt.getTime() - lastSeen > LAST_SIGNED_IN_REFRESH_MS) {
       await db.upsertUser({

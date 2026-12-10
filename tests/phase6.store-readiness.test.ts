@@ -66,16 +66,16 @@ describe("phase 6: session revocation & account deletion", () => {
   });
 
   it("anonymizes user account when they authored school tasks, and hard-deletes otherwise", async () => {
-    const makeClient = (authoredCount: number) => ({
+    const makeClient = (hasAcademicHistory: boolean) => ({
       query: vi.fn(async (sql: string) => {
         if (sql.includes("FROM app_users WHERE open_id")) return { rows: [{ id: "user-uuid" }] };
-        if (sql.includes("FROM study_tasks WHERE created_by")) return { rows: [{ count: authoredCount }] };
+        if (sql.includes("hasAcademicHistory")) return { rows: [{ hasAcademicHistory }] };
         return { rows: [] };
       }),
       release: vi.fn(),
     });
 
-    const anonymizeClient = makeClient(3);
+    const anonymizeClient = makeClient(true);
     mocks.getNotificationPool.mockReturnValue({ connect: vi.fn().mockResolvedValue(anonymizeClient) });
     await expect(deleteUserAccount("teacher-1")).resolves.toEqual({ deleted: true, mode: "anonymized" });
     expect(anonymizeClient.query).toHaveBeenCalledWith(
@@ -83,7 +83,7 @@ describe("phase 6: session revocation & account deletion", () => {
       ["user-uuid", "deleted:user-uuid"],
     );
 
-    const hardDeleteClient = makeClient(0);
+    const hardDeleteClient = makeClient(false);
     mocks.getNotificationPool.mockReturnValue({ connect: vi.fn().mockResolvedValue(hardDeleteClient) });
     await expect(deleteUserAccount("student-1")).resolves.toEqual({ deleted: true, mode: "hard" });
     expect(hardDeleteClient.query).toHaveBeenCalledWith(

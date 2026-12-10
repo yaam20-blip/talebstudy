@@ -100,6 +100,7 @@ export async function getUserByOpenId(openId: string): Promise<User | undefined>
 
   const result = await pool.query<User>(
     `SELECT id, open_id AS "openId", name, email, login_method AS "loginMethod", role,
+            session_valid_after AS "sessionValidAfter",
             created_at AS "createdAt", updated_at AS "updatedAt", last_signed_in AS "lastSignedIn"
      FROM app_users
      WHERE open_id = $1
@@ -116,6 +117,7 @@ export async function getLocalUserByEmail(email: string): Promise<LocalAuthUserR
   const result = await pool.query<LocalAuthUserRecord>(
     `SELECT id, open_id AS "openId", name, email, login_method AS "loginMethod", role,
             password_hash AS "passwordHash",
+            session_valid_after AS "sessionValidAfter",
             created_at AS "createdAt", updated_at AS "updatedAt", last_signed_in AS "lastSignedIn"
      FROM app_users
      WHERE lower(email) = $1
@@ -130,6 +132,7 @@ export async function getLocalUserWithPasswordByOpenId(openId: string): Promise<
   const result = await pool.query<LocalAuthUserRecord>(
     `SELECT id, open_id AS "openId", name, email, login_method AS "loginMethod", role,
             password_hash AS "passwordHash",
+            session_valid_after AS "sessionValidAfter",
             created_at AS "createdAt", updated_at AS "updatedAt", last_signed_in AS "lastSignedIn"
      FROM app_users
      WHERE open_id = $1
@@ -166,16 +169,22 @@ export async function createLocalUser(input: {
   }
 }
 
-export async function updateLocalUserPassword(openId: string, passwordHash: string): Promise<void> {
+export async function updateLocalUserPassword(
+  openId: string,
+  passwordHash: string,
+  invalidatedAt: Date = new Date(),
+): Promise<Date> {
   const pool = getNotificationPool();
   await pool.query(
     `UPDATE app_users
      SET password_hash = $2,
+         session_valid_after = $3,
          login_method = COALESCE(login_method, 'email'),
          updated_at = now()
      WHERE open_id = $1`,
-    [openId, passwordHash],
+    [openId, passwordHash, invalidatedAt],
   );
+  return invalidatedAt;
 }
 
 const PASSWORD_RESET_TTL_MS = 30 * 60_000;
@@ -243,14 +252,16 @@ export async function consumePasswordResetToken(input: {
       return { ok: false };
     }
 
+    const invalidatedAt = new Date();
     await client.query(`UPDATE password_reset_tokens SET used_at = now() WHERE token_hash = $1`, [tokenHash]);
     await client.query(
       `UPDATE app_users
        SET password_hash = $2,
+           session_valid_after = $3,
            login_method = COALESCE(login_method, 'email'),
            updated_at = now()
        WHERE id = $1`,
-      [row.userId, input.newPasswordHash],
+      [row.userId, input.newPasswordHash, invalidatedAt],
     );
 
     await writeAuditLog(
@@ -353,6 +364,7 @@ export async function deleteUserAccount(openId: string): Promise<{ deleted: true
     await client.query(`DELETE FROM notification_devices WHERE user_id = $1`, [userId]);
     await client.query(`DELETE FROM notification_preferences WHERE user_id = $1`, [userId]);
     await client.query(`DELETE FROM notification_events WHERE recipient_id = $1`, [userId]);
+    await client.query(`DELETE FROM password_reset_tokens WHERE user_id = $1`, [userId]);
     await client.query(`DELETE FROM class_members WHERE student_id = $1`, [userId]);
     await client.query(`DELETE FROM parent_student_links WHERE parent_id = $1 OR student_id = $1`, [userId]);
     await client.query(`DELETE FROM task_assignments WHERE student_id = $1`, [userId]);
@@ -360,17 +372,32 @@ export async function deleteUserAccount(openId: string): Promise<{ deleted: true
     await client.query(`DELETE FROM teaching_assignments WHERE teacher_id = $1`, [userId]);
     await client.query(`DELETE FROM school_memberships WHERE user_id = $1`, [userId]);
 
-    const authoredTasks = await client.query<{ count: number }>(
-      `SELECT count(*)::int AS count FROM study_tasks WHERE created_by = $1`,
+    // حماية السجل الأكاديمي للمدرسة: إذا كان المستخدم قد أنشأ مهاماً أو اختبارات أو دروساً أو حصصاً،
+    // نجهّل الحساب ونبطل جميع جلساته بدل الحذف الفيزيائي الذي يكسر المراجع أو يمسح جدول المدرسة.
+    const academicRefs = await client.query<{ hasAcademicHistory: boolean }>(
+      `SELECT (
+         EXISTS (SELECT 1 FROM study_tasks WHERE created_by = $1)
+         OR EXISTS (SELECT 1 FROM weekly_exams WHERE created_by = $1)
+         OR EXISTS (SELECT 1 FROM lesson_records WHERE teacher_id = $1)
+         OR EXISTS (SELECT 1 FROM timetable_slots WHERE teacher_id = $1)
+       ) AS "hasAcademicHistory"`,
       [userId],
     );
 
     let mode: "hard" | "anonymized" = "hard";
-    if ((authoredTasks.rows[0]?.count ?? 0) > 0) {
+    if (academicRefs.rows[0]?.hasAcademicHistory) {
       mode = "anonymized";
       await client.query(
         `UPDATE app_users
-         SET open_id = $2, name = 'حساب محذوف', email = NULL, password_hash = NULL, login_method = NULL, role = 'user', updated_at = now()
+         SET open_id = $2,
+             name = 'حساب محذوف',
+             email = NULL,
+             password_hash = NULL,
+             avatar_url = NULL,
+             login_method = NULL,
+             role = 'user',
+             session_valid_after = now(),
+             updated_at = now()
          WHERE id = $1`,
         [userId, `deleted:${userId}`],
       );

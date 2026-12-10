@@ -28,6 +28,7 @@ export const appUsers = pgTable("app_users", {
   role: systemUserRole("role").default("user").notNull(),
   avatarUrl: text("avatar_url"),
   dailyStudyGoalMinutes: integer("daily_study_goal_minutes").default(90).notNull(),
+  sessionValidAfter: timestamp("session_valid_after", { withTimezone: true }),
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
   lastSignedIn: timestamp("last_signed_in", { withTimezone: true }).defaultNow().notNull(),
@@ -225,9 +226,13 @@ export const passwordResetTokens = pgTable("password_reset_tokens", {
 
 export const appUserRelations = relations(appUsers, ({ many, one }) => ({ memberships: many(schoolMemberships), devices: many(notificationDevices), preferences: one(notificationPreferences) }));
 export type AppUser = typeof appUsers.$inferSelect;
-export type User = Omit<AppUser, "passwordHash" | "avatarUrl" | "dailyStudyGoalMinutes"> & {
+export type User = Omit<
+  AppUser,
+  "passwordHash" | "avatarUrl" | "dailyStudyGoalMinutes" | "sessionValidAfter"
+> & {
   avatarUrl?: string | null;
   dailyStudyGoalMinutes?: number;
+  sessionValidAfter?: Date | null;
 };
 export type InsertUser = Omit<typeof appUsers.$inferInsert, "passwordHash">;
 export type NotificationPreference = typeof notificationPreferences.$inferSelect;

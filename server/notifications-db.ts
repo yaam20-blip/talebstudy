@@ -169,6 +169,40 @@ export async function enqueueDueNotificationEvents() {
   );
   let created = taskEvents.rowCount ?? 0;
 
+  // تنبيهات استباقية لأولياء الأمور عند وجود مهام متأخرة لأبنائهم (مرة واحدة يومياً لكل ابن).
+  const todayKey = localDateKey(timezone);
+  const parentOverdue = await db.query(
+    `INSERT INTO notification_events (recipient_id, type, title, body, data, scheduled_for, dedupe_key, status)
+     SELECT o."parentId",
+            'parent-overdue-alert',
+            'تنبيه مهام متأخرة — ' || o."studentName",
+            'لدى ' || o."studentName" || ' عدد ' || o."overdueCount" || ' مهمة متأخرة تحتاج للمتابعة.',
+            jsonb_build_object('kind', 'parent-overdue-alert', 'studentId', o."studentId"::text, 'overdueCount', o."overdueCount"),
+            now(),
+            'parent-overdue:' || o."parentId"::text || ':' || o."studentId"::text || ':' || $1::text,
+            'queued'::notification_status
+     FROM (
+       SELECT psl.parent_id AS "parentId",
+              ta.student_id AS "studentId",
+              COALESCE(stu.name, stu.open_id) AS "studentName",
+              count(*)::int AS "overdueCount"
+       FROM parent_student_links psl
+       JOIN task_assignments ta ON ta.student_id = psl.student_id
+       JOIN study_tasks st ON st.id = ta.task_id
+       JOIN app_users stu ON stu.id = ta.student_id
+       LEFT JOIN task_progress tp ON tp.task_id = st.id AND tp.student_id = ta.student_id
+       LEFT JOIN notification_preferences np ON np.user_id = psl.parent_id
+       WHERE st.due_at IS NOT NULL
+         AND st.due_at < now()
+         AND COALESCE(tp.status, 'not_started') <> 'completed'
+         AND COALESCE(np.enabled, true) = true
+       GROUP BY psl.parent_id, ta.student_id, stu.name, stu.open_id
+     ) o
+     ON CONFLICT (dedupe_key) DO NOTHING`,
+    [todayKey],
+  );
+  created += parentOverdue.rowCount ?? 0;
+
   // الملخص اليومي: يُحسب اليوم ووقت الإرسال بالمنطقة الزمنية للتطبيق، ويُنشأ فقط حين يحين موعده.
   const summaries = await db.query(
     `INSERT INTO notification_events (recipient_id, type, title, body, data, scheduled_for, dedupe_key)
@@ -182,7 +216,7 @@ export async function enqueueDueNotificationEvents() {
      ) s
      WHERE s.due_at <= now() + interval '10 minutes' AND s.due_at > now() - interval '3 hours'
      ON CONFLICT (dedupe_key) DO NOTHING`,
-    [localDateKey(timezone), timezone],
+    [todayKey, timezone],
   );
   created += summaries.rowCount ?? 0;
   return { created };

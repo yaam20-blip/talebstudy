@@ -785,10 +785,10 @@ export async function recordAndApproveLesson(
           [primaryTaskId, studentIds],
         );
 
-        // إرسال إشعار فوري داخل التطبيق لطلاب الصف المعنيين فقط (مع منع التكرار عبر dedupe_key).
+        // جدولة إشعار لطلاب الصف المعنيين فقط (يظهر في الصندوق الداخلي ويُرسل كـ Push عبر العامل المجدول).
         await client.query(
-          `INSERT INTO notification_events (recipient_id, type, title, body, data, dedupe_key, status)
-           SELECT uid, 'lesson-homework', $2, $3, $4::jsonb, ('lesson-hw:' || $5 || ':' || uid::text), 'sent'
+          `INSERT INTO notification_events (recipient_id, type, title, body, data, scheduled_for, dedupe_key, status)
+           SELECT uid, 'lesson-homework', $2, $3, $4::jsonb, now(), ('lesson-hw:' || $5 || ':' || uid::text), 'queued'
            FROM UNNEST($1::uuid[]) AS uid
            ON CONFLICT (dedupe_key) DO NOTHING`,
           [
@@ -1520,22 +1520,8 @@ export async function getParentDashboard(user: LearningUser, input?: { date?: st
       .filter((s) => s.overdue > 0 || s.rate < 60)
       .sort((a, b) => b.overdue - a.overdue || a.rate - b.rate);
 
-    // تسجيل إشعار تنبيه لولي الأمر عند وجود مهام متأخرة (مرة واحدة يومياً لكل ابن).
-    if (overdueTasks.length > 0) {
-      await pool.query(
-        `INSERT INTO notification_events (recipient_id, type, title, body, data, dedupe_key, status)
-         VALUES ($1, 'parent-overdue-alert', $2, $3, $4::jsonb, $5, 'sent')
-         ON CONFLICT (dedupe_key) DO NOTHING`,
-        [
-          parentId,
-          `تنبيه مهام متأخرة — ${child.studentName}`,
-          `لدى ${child.studentName} عدد ${overdueTasks.length} مهمة متأخرة تحتاج للمتابعة.`,
-          JSON.stringify({ studentId: child.studentId, overdueCount: overdueTasks.length }),
-          `parent-overdue:${parentId}:${child.studentId}:${lessonDate}`,
-        ],
-      );
-    }
-
+    // تنبيهات تأخر المهام لولي الأمر تُجدول استباقيًا عبر enqueueDueNotificationEvents
+    // دون آثار جانبية للكتابة داخل استعلام القراءة.
     children.push({
       ...child,
       studiedMinutesToday: studyRes.rows[0]?.studiedMinutesToday ?? 0,
