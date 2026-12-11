@@ -24,6 +24,25 @@ const uuid = z.string().uuid();
 const hhmm = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "الوقت يجب أن يكون بصيغة HH:MM");
 const dateStr = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "التاريخ يجب أن يكون بصيغة YYYY-MM-DD");
 
+const safeAttachmentUrl = z
+  .string()
+  .trim()
+  .max(1000)
+  .refine(
+    (value) => {
+      if (!value) return true;
+      try {
+        const parsed = new URL(value);
+        return parsed.protocol === "https:" || parsed.protocol === "http:";
+      } catch {
+        return false;
+      }
+    },
+    { message: "رابط المرفق يجب أن يبدأ بـ https:// أو http://." },
+  )
+  .optional()
+  .nullable();
+
 export const learningRouter = router({
   /* إدارة الجداول (الإدارة) */
   listSchoolTimetable: schoolAdminProcedure
@@ -120,7 +139,7 @@ export const learningRouter = router({
         endedAt: z.coerce.date().optional(),
         durationSeconds: z.number().int().min(0).max(12 * 3600),
         markCompleted: z.boolean(),
-        attachmentUrl: z.string().trim().max(1000).optional().nullable(),
+        attachmentUrl: safeAttachmentUrl,
       }),
     )
     .mutation(({ ctx, input }) => recordStudySession(ctx.user, input)),

@@ -8,6 +8,7 @@ import {
   gradeExamAttempt,
   listApprovedLessonsForExam,
   listMyExams,
+  startExamAttempt,
   submitExamAttempt,
 } from "./exams-db";
 
@@ -71,6 +72,10 @@ export const examsRouter = router({
   details: protectedProcedure
     .input(z.object({ examId: uuid }))
     .query(({ ctx, input }) => getExamDetails(ctx.user, input.examId)),
+
+  startAttempt: protectedProcedure
+    .input(z.object({ examId: uuid }))
+    .mutation(({ ctx, input }) => startExamAttempt(ctx.user, input.examId)),
 
   submitAttempt: protectedProcedure
     .input(

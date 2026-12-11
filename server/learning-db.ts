@@ -1066,6 +1066,24 @@ export async function setReviewActivityApproval(
  * 5. مؤقت المذاكرة الفعلي + هدف المذاكرة اليومي + ملخص لوحة الطالب
  * ========================================================================== */
 
+export function normalizeSafeAttachmentUrl(raw: string | null | undefined): string | null {
+  const trimmed = raw?.trim();
+  if (!trimmed) return null;
+  if (trimmed.length > 1000) {
+    throw new TRPCError({ code: "BAD_REQUEST", message: "رابط المرفق طويل جدًا." });
+  }
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
+      throw new TRPCError({ code: "BAD_REQUEST", message: "رابط المرفق يجب أن يبدأ بـ https:// أو http:// فقط." });
+    }
+    return parsed.toString();
+  } catch (error) {
+    if (error instanceof TRPCError) throw error;
+    throw new TRPCError({ code: "BAD_REQUEST", message: "صيغة رابط المرفق غير صالحة." });
+  }
+}
+
 export async function recordStudySession(
   user: LearningUser,
   input: {
@@ -1077,6 +1095,7 @@ export async function recordStudySession(
     attachmentUrl?: string | null;
   },
 ) {
+  const safeAttachment = normalizeSafeAttachmentUrl(input.attachmentUrl);
   const studentId = await ensureNotificationUser(user);
   const pool = getNotificationPool();
   const client = await pool.connect();
@@ -1125,7 +1144,7 @@ export async function recordStudySession(
         durationMinutes,
         input.startedAt,
         completedAt,
-        input.attachmentUrl?.trim() || null,
+        safeAttachment,
       ],
     );
 

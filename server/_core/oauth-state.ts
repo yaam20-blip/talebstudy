@@ -63,10 +63,13 @@ export function verifyOAuthState(state: string): OAuthStatePayload | null {
  * أو deep link الخاص بالتطبيق. يمنع استخدام الخادم كـ open redirect.
  */
 export function isAllowedRedirectUri(redirectUri: string, requestHost: string | undefined): boolean {
-  // deep link الخاص بهذا التطبيق فقط: manus<SESSION_COOKIE_SUFFIX>://oauth/callback
+  // deep link الخاص بهذا التطبيق فقط: talebstudy://oauth/callback أو الصيغة السابقة للتوافق
   if (!/^https?:/i.test(redirectUri)) {
-    const appScheme = `manus${SESSION_COOKIE_SUFFIX}`.toLowerCase();
-    return new RegExp(`^${appScheme}://oauth/callback(?:[?#].*)?$`, "i").test(redirectUri);
+    const legacyScheme = `manus${SESSION_COOKIE_SUFFIX}`.toLowerCase();
+    return (
+      /^talebstudy:\/\/oauth\/callback(?:[?#].*)?$/i.test(redirectUri) ||
+      new RegExp(`^${legacyScheme}://oauth/callback(?:[?#].*)?$`, "i").test(redirectUri)
+    );
   }
 
   try {

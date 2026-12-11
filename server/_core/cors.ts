@@ -6,8 +6,8 @@ LOOPBACK_IPS.addSubnet("127.0.0.0", 8, "ipv4");
 LOOPBACK_IPS.addAddress("::1", "ipv6");
 LOOPBACK_IPS.addSubnet("::ffff:127.0.0.0", 104, "ipv6");
 
-function configuredOrigin(name: "EXPO_PACKAGER_PROXY_URL" | "EXPO_WEB_PREVIEW_URL"): string | null {
-  const value = process.env[name];
+function parseValidOrigin(raw: string): string | null {
+  const value = raw.trim();
   if (!value) return null;
   try {
     const url = new URL(value);
@@ -17,6 +17,21 @@ function configuredOrigin(name: "EXPO_PACKAGER_PROXY_URL" | "EXPO_WEB_PREVIEW_UR
   } catch {
     return null;
   }
+}
+
+function configuredOrigin(name: "EXPO_PACKAGER_PROXY_URL" | "EXPO_WEB_PREVIEW_URL"): string | null {
+  const value = process.env[name];
+  if (!value) return null;
+  return parseValidOrigin(value);
+}
+
+function configuredExtraOrigins(): string[] {
+  const raw = process.env.CORS_ALLOWED_ORIGINS;
+  if (!raw) return [];
+  return raw
+    .split(",")
+    .map((entry) => parseValidOrigin(entry))
+    .filter((origin): origin is string => Boolean(origin));
 }
 
 function pairedPreviewOrigin(packagerOrigin: string): string | null {
@@ -33,7 +48,7 @@ export function trustedExpoWebOrigins(): Set<string> {
   const preview = configuredOrigin("EXPO_WEB_PREVIEW_URL");
   // Loopback origins are request-local below. Never put one in this process-wide set: the
   // same starter can also be reached through a remote API host.
-  for (const configured of [packager, preview]) {
+  for (const configured of [packager, preview, ...configuredExtraOrigins()]) {
     if (configured && !originHasLoopbackHostname(configured)) origins.add(configured);
   }
   // Backward-compatible production fallback while every runtime starts injecting the explicit

@@ -1,5 +1,5 @@
 import { MaterialIcons } from "@expo/vector-icons";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 
 import { ScreenContainer } from "@/components/screen-container";
@@ -318,18 +318,54 @@ function TeacherExamBuilder({ onCreated }: { onCreated: () => void }) {
   );
 }
 
+function formatCountdown(seconds: number): string {
+  const safe = Math.max(0, Math.floor(seconds));
+  const mins = Math.floor(safe / 60);
+  const secs = safe % 60;
+  return `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
+}
+
 function StudentExamRunner({ examId, onSubmitted }: { examId: string; onSubmitted: () => void }) {
   const detailsQuery = trpc.exams.details.useQuery({ examId }, { retry: false });
+  const startMutation = trpc.exams.startAttempt.useMutation();
   const submitMutation = trpc.exams.submitAttempt.useMutation();
   const utils = trpc.useUtils();
   const [answers, setAnswers] = useState<Record<string, string>>({});
   const [resultMsg, setResultMsg] = useState<string | null>(null);
+  const [startedExpiresAtMs, setStartedExpiresAtMs] = useState<number | null>(null);
+  const [nowMs, setNowMs] = useState<number>(() => Date.now());
+  const startedRef = useRef(false);
+
+  const data = detailsQuery.data;
+  const submitted = Boolean(data?.myAttempt && data.myAttempt.status !== "in_progress");
+  const effectiveExpiresAtMs = data?.myAttempt?.expiresAt
+    ? new Date(data.myAttempt.expiresAt).getTime()
+    : startedExpiresAtMs;
+  const remainingSeconds =
+    effectiveExpiresAtMs !== null ? Math.max(0, Math.floor((effectiveExpiresAtMs - nowMs) / 1000)) : null;
+
+  useEffect(() => {
+    if (!data || submitted || data.myAttempt?.expiresAt || startedRef.current) return;
+    startedRef.current = true;
+    startMutation.mutate(
+      { examId },
+      {
+        onSuccess: (res) => {
+          setStartedExpiresAtMs(new Date(res.expiresAt).getTime());
+          setNowMs(Date.now());
+        },
+      },
+    );
+  }, [data, examId, startMutation, submitted]);
+
+  useEffect(() => {
+    if (!effectiveExpiresAtMs || submitted) return;
+    const timer = setInterval(() => setNowMs(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, [effectiveExpiresAtMs, submitted]);
 
   if (detailsQuery.isLoading) return <Text style={styles.muted}>جارٍ تحميل الأسئلة...</Text>;
-  const data = detailsQuery.data;
   if (!data) return null;
-
-  const submitted = Boolean(data.myAttempt);
 
   const handleSubmit = async () => {
     try {
@@ -350,6 +386,21 @@ function StudentExamRunner({ examId, onSubmitted }: { examId: string; onSubmitte
 
   return (
     <View style={styles.runnerBox}>
+      {!submitted && remainingSeconds !== null ? (
+        <View
+          style={[
+            styles.timerBanner,
+            remainingSeconds <= 180 ? { backgroundColor: "#FFF1F2", borderColor: "#FECDD3" } : null,
+          ]}
+        >
+          <MaterialIcons name="timer" size={18} color={remainingSeconds <= 180 ? red : navy} />
+          <Text style={[styles.timerText, remainingSeconds <= 180 ? { color: red } : null]}>
+            {remainingSeconds > 0
+              ? `الوقت المتبقي للاختبار: ${formatCountdown(remainingSeconds)}`
+              : "انتهى الوقت المخصص — يرجى تسليم إجاباتك فوراً"}
+          </Text>
+        </View>
+      ) : null}
       {data.questions.map((q, idx) => {
         const currentAns = submitted ? (data.myAttempt?.answers?.[q.id] ?? "") : (answers[q.id] ?? "");
         return (
@@ -509,6 +560,8 @@ const styles = StyleSheet.create({
   noteLine: { color: sky, fontSize: 12, fontWeight: "800", textAlign: "right", marginTop: 6 },
   successNote: { color: green, fontSize: 12, fontWeight: "800", textAlign: "right", marginTop: 8 },
   runnerBox: { marginTop: 12, paddingTop: 12, borderTopWidth: 1, borderTopColor: "#E5EDF6" },
+  timerBanner: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8, backgroundColor: "#EAF3FF", borderWidth: 1, borderColor: "#AFC9E8", borderRadius: 12, paddingVertical: 9, paddingHorizontal: 12, marginBottom: 10 },
+  timerText: { color: navy, fontSize: 13, fontWeight: "900" },
   qCard: { backgroundColor: "#F8FBFF", borderRadius: 12, borderWidth: 1, borderColor: "#E2ECF7", padding: 11, marginBottom: 9 },
   qPrompt: { color: ink, fontSize: 13, fontWeight: "800", textAlign: "right", marginBottom: 8 },
   correctHint: { color: green, fontSize: 11, fontWeight: "800", textAlign: "right", marginTop: 4 },

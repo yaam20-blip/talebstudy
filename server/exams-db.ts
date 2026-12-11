@@ -317,8 +317,11 @@ export async function listMyExams(user: ExamUser, input?: { asRole?: SchoolRole;
               s.name AS "subjectName", s.color AS "subjectColor",
               c.name AS "className", COALESCE(t.name, t.open_id) AS "teacherName",
               (SELECT count(*)::int FROM exam_questions q WHERE q.exam_id = we.id) AS "questionCount",
-              ea.id AS "attemptId", ea.total_score AS "totalScore", ea.max_score AS "maxScore",
-              ea.percent, ea.status AS "attemptStatus", ea.weak_topics AS "weakTopics",
+              ea.id AS "attemptId",
+              CASE WHEN ea.status = 'in_progress' THEN NULL ELSE ea.total_score END AS "totalScore",
+              CASE WHEN ea.status = 'in_progress' THEN NULL ELSE ea.max_score END AS "maxScore",
+              CASE WHEN ea.status = 'in_progress' THEN NULL ELSE ea.percent END AS percent,
+              ea.status AS "attemptStatus", ea.weak_topics AS "weakTopics",
               ea.teacher_note AS "teacherNote"
        FROM class_members cm
        JOIN weekly_exams we ON we.class_id = cm.class_id AND we.published = true
@@ -342,8 +345,11 @@ export async function listMyExams(user: ExamUser, input?: { asRole?: SchoolRole;
               c.name AS "className", COALESCE(stu.name, stu.open_id) AS "studentName",
               cm.student_id AS "studentId",
               (SELECT count(*)::int FROM exam_questions q WHERE q.exam_id = we.id) AS "questionCount",
-              ea.id AS "attemptId", ea.total_score AS "totalScore", ea.max_score AS "maxScore",
-              ea.percent, ea.status AS "attemptStatus", ea.weak_topics AS "weakTopics",
+              ea.id AS "attemptId",
+              CASE WHEN ea.status = 'in_progress' THEN NULL ELSE ea.total_score END AS "totalScore",
+              CASE WHEN ea.status = 'in_progress' THEN NULL ELSE ea.max_score END AS "maxScore",
+              CASE WHEN ea.status = 'in_progress' THEN NULL ELSE ea.percent END AS percent,
+              ea.status AS "attemptStatus", ea.weak_topics AS "weakTopics",
               ea.teacher_note AS "teacherNote"
        FROM parent_student_links psl
        JOIN app_users stu ON stu.id = psl.student_id
@@ -366,8 +372,8 @@ export async function listMyExams(user: ExamUser, input?: { asRole?: SchoolRole;
             s.name AS "subjectName", s.color AS "subjectColor",
             c.name AS "className",
             (SELECT count(*)::int FROM exam_questions q WHERE q.exam_id = we.id) AS "questionCount",
-            (SELECT count(*)::int FROM exam_attempts ea WHERE ea.exam_id = we.id) AS "attemptCount",
-            (SELECT COALESCE(ROUND(AVG(ea.percent))::int, 0) FROM exam_attempts ea WHERE ea.exam_id = we.id) AS "averagePercent",
+            (SELECT count(*)::int FROM exam_attempts ea WHERE ea.exam_id = we.id AND ea.status <> 'in_progress') AS "attemptCount",
+            (SELECT COALESCE(ROUND(AVG(ea.percent))::int, 0) FROM exam_attempts ea WHERE ea.exam_id = we.id AND ea.status <> 'in_progress') AS "averagePercent",
             (SELECT count(*)::int FROM exam_attempts ea WHERE ea.exam_id = we.id AND ea.status = 'submitted') AS "pendingGradingCount"
      FROM weekly_exams we
      JOIN subjects s ON s.id = we.subject_id
@@ -433,13 +439,24 @@ export async function getExamDetails(user: ExamUser, examId: string) {
     `SELECT id, answers, auto_score AS "autoScore", manual_score AS "manualScore",
             total_score AS "totalScore", max_score AS "maxScore", percent,
             weak_topics AS "weakTopics", remedial_task_ids AS "remedialTaskIds",
-            status, teacher_note AS "teacherNote", submitted_at AS "submittedAt"
+            status, teacher_note AS "teacherNote",
+            started_at AS "startedAt", submitted_at AS "submittedAt"
      FROM exam_attempts
      WHERE exam_id = $1 AND student_id = $2
      LIMIT 1`,
     [examId, actorId],
   );
-  const myAttempt = attemptRes.rows[0] ?? null;
+  const rawAttempt = attemptRes.rows[0] ?? null;
+  const myAttempt = rawAttempt
+    ? {
+        ...rawAttempt,
+        startedAt: rawAttempt.startedAt ? new Date(rawAttempt.startedAt).toISOString() : null,
+        submittedAt: rawAttempt.submittedAt ? new Date(rawAttempt.submittedAt).toISOString() : null,
+        expiresAt: rawAttempt.startedAt
+          ? new Date(new Date(rawAttempt.startedAt).getTime() + exam.durationMinutes * 60_000).toISOString()
+          : null,
+      }
+    : null;
 
   const questionsRes = await pool.query<{
     id: string;
@@ -461,14 +478,77 @@ export async function getExamDetails(user: ExamUser, examId: string) {
     [examId],
   );
 
-  // إخفاء الإجابات النموذجية عن الطالب قبل التسليم منعاً للغش.
-  const canRevealAnswers = isStaff || Boolean(myAttempt);
+  // إخفاء الإجابات النموذجية عن الطالب قبل التسليم منعاً للغش (بما في ذلك حالة in_progress).
+  const canRevealAnswers = isStaff || Boolean(myAttempt && myAttempt.status !== "in_progress");
   const questions = questionsRes.rows.map((q) => ({
     ...q,
     correctAnswer: canRevealAnswers ? q.correctAnswer : null,
   }));
 
   return { exam, questions, myAttempt };
+}
+
+const EXAM_SUBMIT_GRACE_MS = 60_000;
+
+export async function startExamAttempt(user: ExamUser, examId: string) {
+  const studentId = await ensureNotificationUser(user);
+  const pool = getNotificationPool();
+
+  const examRes = await pool.query<{ id: string; classId: string; durationMinutes: number }>(
+    `SELECT id, class_id AS "classId", duration_minutes AS "durationMinutes"
+     FROM weekly_exams
+     WHERE id = $1 AND published = true
+     LIMIT 1`,
+    [examId],
+  );
+  const exam = examRes.rows[0];
+  if (!exam) throw new TRPCError({ code: "NOT_FOUND", message: "الاختبار غير موجود." });
+
+  const inClass = await pool.query(
+    `SELECT 1 FROM class_members WHERE class_id = $1 AND student_id = $2 LIMIT 1`,
+    [exam.classId, studentId],
+  );
+  if (!inClass.rows[0]) {
+    throw new TRPCError({ code: "FORBIDDEN", message: "هذا الاختبار مخصص لصف آخر ولا يمكنك بدؤه." });
+  }
+
+  const existingRes = await pool.query<{ id: string; status: string; startedAt: Date }>(
+    `SELECT id, status, started_at AS "startedAt"
+     FROM exam_attempts
+     WHERE exam_id = $1 AND student_id = $2
+     LIMIT 1`,
+    [exam.id, studentId],
+  );
+  let row = existingRes.rows[0];
+  if (row && row.status !== "in_progress") {
+    throw new TRPCError({ code: "CONFLICT", message: "تم تسليم إجابات هذا الاختبار مسبقاً." });
+  }
+
+  if (!row) {
+    const inserted = await pool.query<{ id: string; status: string; startedAt: Date }>(
+      `INSERT INTO exam_attempts (exam_id, student_id, status, started_at)
+       VALUES ($1, $2, 'in_progress', now())
+       ON CONFLICT (exam_id, student_id) DO UPDATE SET exam_id = EXCLUDED.exam_id
+       RETURNING id, status, started_at AS "startedAt"`,
+      [exam.id, studentId],
+    );
+    row = inserted.rows[0];
+    if (row.status !== "in_progress") {
+      throw new TRPCError({ code: "CONFLICT", message: "تم تسليم إجابات هذا الاختبار مسبقاً." });
+    }
+  }
+
+  const startedAtMs = new Date(row.startedAt).getTime();
+  const expiresAtMs = startedAtMs + exam.durationMinutes * 60_000;
+  const remainingSeconds = Math.max(0, Math.floor((expiresAtMs - Date.now()) / 1000));
+
+  return {
+    attemptId: row.id,
+    startedAt: new Date(startedAtMs).toISOString(),
+    expiresAt: new Date(expiresAtMs).toISOString(),
+    durationMinutes: exam.durationMinutes,
+    remainingSeconds,
+  };
 }
 
 export async function submitExamAttempt(
@@ -489,11 +569,12 @@ export async function submitExamAttempt(
       subjectId: string;
       createdBy: string;
       title: string;
+      durationMinutes: number;
       subjectName: string;
     }>(
       `SELECT we.id, we.school_id AS "schoolId", we.class_id AS "classId",
               we.subject_id AS "subjectId", we.created_by AS "createdBy",
-              we.title, s.name AS "subjectName"
+              we.title, we.duration_minutes AS "durationMinutes", s.name AS "subjectName"
        FROM weekly_exams we
        JOIN subjects s ON s.id = we.subject_id
        WHERE we.id = $1 AND we.published = true
@@ -511,12 +592,26 @@ export async function submitExamAttempt(
       throw new TRPCError({ code: "FORBIDDEN", message: "هذا الاختبار مخصص لصف آخر ولا يمكنك تقديمه." });
     }
 
-    const existing = await client.query<{ id: string }>(
-      `SELECT id FROM exam_attempts WHERE exam_id = $1 AND student_id = $2 LIMIT 1`,
+    const existing = await client.query<{ id: string; status: string; startedAt: Date }>(
+      `SELECT id, status, started_at AS "startedAt"
+       FROM exam_attempts
+       WHERE exam_id = $1 AND student_id = $2
+       FOR UPDATE`,
       [exam.id, studentId],
     );
-    if (existing.rows[0]) {
+    const existingAttempt = existing.rows[0];
+    if (existingAttempt && existingAttempt.status !== "in_progress") {
       throw new TRPCError({ code: "CONFLICT", message: "تم تسليم إجابات هذا الاختبار مسبقاً." });
+    }
+    if (existingAttempt && existingAttempt.status === "in_progress") {
+      const deadlineMs =
+        new Date(existingAttempt.startedAt).getTime() + exam.durationMinutes * 60_000 + EXAM_SUBMIT_GRACE_MS;
+      if (Date.now() > deadlineMs) {
+        throw new TRPCError({
+          code: "BAD_REQUEST",
+          message: "انتهى الوقت المخصص لهذا الاختبار ولا يمكن تسليمه بعد الموعد.",
+        });
+      }
     }
 
     const qRes = await client.query<{
@@ -590,27 +685,59 @@ export async function submitExamAttempt(
     }
 
     const gradedAt = status === "graded" ? new Date() : null;
-    const attemptRes = await client.query<{ id: string }>(
-      `INSERT INTO exam_attempts (
-         exam_id, student_id, answers, auto_score, manual_score, total_score, max_score,
-         percent, weak_topics, remedial_task_ids, status, graded_at
-       )
-       VALUES ($1, $2, $3::jsonb, $4, 0, $4, $5, $6, $7::jsonb, $8::jsonb, $9, $10)
-       RETURNING id`,
-      [
-        exam.id,
-        studentId,
-        JSON.stringify(input.answers),
-        autoScore,
-        maxScore,
-        percent,
-        JSON.stringify(weakTopics),
-        JSON.stringify(remedialTaskIds),
-        status,
-        gradedAt,
-      ],
-    );
-    const attemptId = attemptRes.rows[0].id;
+    let attemptId: string;
+    if (existingAttempt) {
+      const updRes = await client.query<{ id: string }>(
+        `UPDATE exam_attempts
+         SET answers = $2::jsonb,
+             auto_score = $3,
+             manual_score = 0,
+             total_score = $3,
+             max_score = $4,
+             percent = $5,
+             weak_topics = $6::jsonb,
+             remedial_task_ids = $7::jsonb,
+             status = $8,
+             submitted_at = now(),
+             graded_at = $9
+         WHERE id = $1
+         RETURNING id`,
+        [
+          existingAttempt.id,
+          JSON.stringify(input.answers),
+          autoScore,
+          maxScore,
+          percent,
+          JSON.stringify(weakTopics),
+          JSON.stringify(remedialTaskIds),
+          status,
+          gradedAt,
+        ],
+      );
+      attemptId = updRes.rows[0].id;
+    } else {
+      const attemptRes = await client.query<{ id: string }>(
+        `INSERT INTO exam_attempts (
+           exam_id, student_id, answers, auto_score, manual_score, total_score, max_score,
+           percent, weak_topics, remedial_task_ids, status, started_at, submitted_at, graded_at
+         )
+         VALUES ($1, $2, $3::jsonb, $4, 0, $4, $5, $6, $7::jsonb, $8::jsonb, $9, now(), now(), $10)
+         RETURNING id`,
+        [
+          exam.id,
+          studentId,
+          JSON.stringify(input.answers),
+          autoScore,
+          maxScore,
+          percent,
+          JSON.stringify(weakTopics),
+          JSON.stringify(remedialTaskIds),
+          status,
+          gradedAt,
+        ],
+      );
+      attemptId = attemptRes.rows[0].id;
+    }
 
     // إشعار الطالب وولي أمره بالنتيجة والمهام العلاجية.
     const parentsRes = await client.query<{ parentId: string }>(
@@ -689,6 +816,21 @@ export async function gradeExamAttempt(
     throw new TRPCError({ code: "FORBIDDEN", message: "لا تملك صلاحية تصحيح هذا الاختبار." });
   }
 
+  // التحقق أن الدرجة المقالية لا تتجاوز مجموع درجات الأسئلة المقالية فقط في الاختبار.
+  const subjRes = await pool.query<{ subjectiveMaxScore: number }>(
+    `SELECT COALESCE(SUM(points), 0)::int AS "subjectiveMaxScore"
+     FROM exam_questions
+     WHERE exam_id = $1 AND question_type NOT IN ('mcq', 'true_false', 'fill_blank')`,
+    [row.examId],
+  );
+  const subjectiveMaxScore = subjRes.rows[0]?.subjectiveMaxScore ?? 0;
+  if (input.manualScore > subjectiveMaxScore) {
+    throw new TRPCError({
+      code: "BAD_REQUEST",
+      message: `الدرجة اليدوية (${input.manualScore}) تتجاوز مجموع درجات الأسئلة المقالية في هذا الاختبار (${subjectiveMaxScore}).`,
+    });
+  }
+
   const totalScore = Math.min(row.maxScore, Math.max(0, row.autoScore + input.manualScore));
   const percent = row.maxScore > 0 ? Math.round((totalScore / row.maxScore) * 100) : 0;
 
@@ -762,7 +904,7 @@ export async function getExamResultsReport(user: ExamUser, examId: string) {
             ea.teacher_note AS "teacherNote"
      FROM exam_attempts ea
      JOIN app_users u ON u.id = ea.student_id
-     WHERE ea.exam_id = $1
+     WHERE ea.exam_id = $1 AND ea.status <> 'in_progress'
      ORDER BY ea.percent DESC, u.name NULLS LAST`,
     [examId],
   );

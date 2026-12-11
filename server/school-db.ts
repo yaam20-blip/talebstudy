@@ -37,9 +37,15 @@ export async function listManagedSchools(user: SchoolUser) {
   return result.rows;
 }
 
+function getMaxSchoolsPerUser(): number {
+  const raw = Number(process.env.MAX_SCHOOLS_PER_USER ?? 3);
+  if (!Number.isFinite(raw)) return 3;
+  return Math.min(50, Math.max(1, Math.floor(raw)));
+}
+
 /**
  * يتيح لأي مستخدم مسجل إنشاء مدرسته وتعيين نفسه مديرًا لها مباشرة من الواجهة
- * دون الحاجة لتشغيل سكربت CLI على الخادم.
+ * دون الحاجة لتشغيل سكربت CLI على الخادم، مع سقف لمنع إساءة الاستخدام.
  */
 export async function createSchool(
   user: SchoolUser,
@@ -55,10 +61,24 @@ export async function createSchool(
     throw new TRPCError({ code: "BAD_REQUEST", message: "رمز المدرسة يجب أن يحتوي على 3 أحرف أو أرقام إنجليزية على الأقل." });
   }
 
+  const maxSchools = getMaxSchoolsPerUser();
   const pool = getNotificationPool();
   const client = await pool.connect();
   try {
     await client.query("BEGIN");
+    const ownedCountRes = await client.query<{ count: number }>(
+      `SELECT count(DISTINCT school_id)::int AS count
+       FROM school_memberships
+       WHERE user_id = $1 AND role = 'school_admin' AND active = true`,
+      [appUserId],
+    );
+    if ((ownedCountRes.rows[0]?.count ?? 0) >= maxSchools) {
+      throw new TRPCError({
+        code: "TOO_MANY_REQUESTS",
+        message: `بلغت الحد الأقصى المسموح لإنشاء المدارس (${maxSchools} مدارس لكل حساب).`,
+      });
+    }
+
     let inserted;
     try {
       inserted = await client.query<{ id: string; name: string; code: string; timezone: string }>(
