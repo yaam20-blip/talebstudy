@@ -264,7 +264,7 @@ describe.skipIf(!hasTestDb)("phase 16 (Audit P2): timetable overlap detection & 
     expect(c2Data?.totalTasks).toBeGreaterThanOrEqual(1);
     expect(c2Data?.todayLessons.some((l) => l.lessonTitle === "الاشتقاق")).toBe(true);
 
-    // 1 (ensureUser lookup) + 1 (children) + 3 (batched study/tasks/lessons) <= 6 استعلامات ثابتة مهما زاد عدد الأبناء
-    expect(queryCount).toBeLessThanOrEqual(6);
+    // 1 (ensureUser lookup) + 1 (children) + 4 (batched study/tasks/lessons/attendance) <= 7 استعلامات ثابتة مهما زاد عدد الأبناء
+    expect(queryCount).toBeLessThanOrEqual(7);
   });
 });

@@ -1,3 +1,4 @@
+import type { AttendanceStatus } from "../shared/learning";
 import {
   dayOfWeekFromDateStr,
   formatDateInTimezone,
@@ -31,6 +32,16 @@ type ClassLessonRow = {
   lessonTopic: string | null;
   status: string;
   approvedAt: Date | null;
+};
+
+type ChildAttendanceRow = {
+  studentId: string;
+  status: AttendanceStatus;
+  subjectName: string;
+  periodNumber: number;
+  note: string | null;
+  lessonDate: string;
+  isToday: boolean;
 };
 
 export async function getParentDashboard(user: LearningUser, input?: { date?: string }) {
@@ -74,7 +85,7 @@ export async function getParentDashboard(user: LearningUser, input?: { date?: st
     new Set(childrenRes.rows.map((c) => c.classId).filter((id): id is string => Boolean(id))),
   );
 
-  const [studyRes, tasksRes, lessonsRes] = await Promise.all([
+  const [studyRes, tasksRes, lessonsRes, attendanceRes] = await Promise.all([
     pool.query<{ studentId: string; studiedMinutesToday: number }>(
       `SELECT student_id AS "studentId",
               COALESCE(SUM(duration_minutes), 0)::int AS "studiedMinutesToday"
@@ -122,6 +133,23 @@ export async function getParentDashboard(user: LearningUser, input?: { date?: st
           [classIds, lessonDate, dayOfWeek],
         )
       : Promise.resolve({ rows: [] as ClassLessonRow[] }),
+    pool.query<ChildAttendanceRow>(
+      `SELECT ar.student_id AS "studentId",
+              ar.status,
+              s.name AS "subjectName",
+              ts.period_number AS "periodNumber",
+              ar.note,
+              to_char(ar.lesson_date, 'YYYY-MM-DD') AS "lessonDate",
+              (ar.lesson_date = $2::date) AS "isToday"
+       FROM attendance_records ar
+       JOIN timetable_slots ts ON ts.id = ar.slot_id
+       JOIN subjects s ON s.id = ts.subject_id
+       WHERE ar.student_id = ANY($1::uuid[])
+         AND ar.lesson_date >= ($2::date - INTERVAL '14 days')::date
+         AND ar.lesson_date <= $2::date
+       ORDER BY ar.lesson_date DESC, ts.period_number ASC`,
+      [studentIds, lessonDate],
+    ),
   ]);
 
   const studyByStudent = new Map<string, number>();
@@ -141,6 +169,13 @@ export async function getParentDashboard(user: LearningUser, input?: { date?: st
     const list = lessonsByClass.get(row.classId);
     if (list) list.push(row);
     else lessonsByClass.set(row.classId, [row]);
+  }
+
+  const attendanceByStudent = new Map<string, ChildAttendanceRow[]>();
+  for (const row of attendanceRes.rows) {
+    const list = attendanceByStudent.get(row.studentId);
+    if (list) list.push(row);
+    else attendanceByStudent.set(row.studentId, [row]);
   }
 
   const children = childrenRes.rows.map((child) => {
@@ -170,6 +205,13 @@ export async function getParentDashboard(user: LearningUser, input?: { date?: st
       .filter((s) => s.overdue > 0 || s.rate < 60)
       .sort((a, b) => b.overdue - a.overdue || a.rate - b.rate);
 
+    const attRows = attendanceByStudent.get(child.studentId) ?? [];
+    const todayAttendance = attRows
+      .filter((a) => a.isToday)
+      .map(({ studentId: _s, isToday: _t, ...rest }) => rest);
+    const recentAbsences = attRows.filter((a) => a.status === "absent" || a.status === "excused").length;
+    const recentLates = attRows.filter((a) => a.status === "late").length;
+
     return {
       ...child,
       studiedMinutesToday: studyByStudent.get(child.studentId) ?? 0,
@@ -179,6 +221,12 @@ export async function getParentDashboard(user: LearningUser, input?: { date?: st
       overdueTasksCount: overdueTasks.length,
       completionRate,
       needsAttentionSubjects,
+      attendanceSummary: {
+        recentTotal: attRows.length,
+        recentAbsences,
+        recentLates,
+        todayRecords: todayAttendance,
+      },
       todayLessons: lessonRows.map(({ classId: _classId, ...l }) => ({
         ...l,
         approvedAt: l.approvedAt ? l.approvedAt.toISOString() : null,

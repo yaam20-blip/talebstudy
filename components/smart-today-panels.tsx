@@ -4,6 +4,7 @@ import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-
 
 import {
   ARABIC_WEEKDAYS,
+  ATTENDANCE_STATUS_LABELS,
   HOMEWORK_CATEGORIES,
   LESSON_STATUS_LABELS,
   REVIEW_ACTIVITY_LABELS,
@@ -676,6 +677,44 @@ export function ParentSmartDashboard() {
               </Text>
             </View>
           ))}
+        </View>
+      ) : null}
+
+      {child.attendanceSummary && child.attendanceSummary.recentTotal > 0 ? (
+        <View style={styles.formCard}>
+          <Text style={styles.activitiesTitle}>
+            الحضور والغياب (آخر 14 يوماً · {child.attendanceSummary.recentAbsences} غياب ·{" "}
+            {child.attendanceSummary.recentLates} تأخر)
+          </Text>
+          {child.attendanceSummary.todayRecords.length ? (
+            child.attendanceSummary.todayRecords.map((att) => (
+              <View key={`${att.periodNumber}-${att.subjectName}`} style={styles.slotTitleRow}>
+                <Text style={styles.slotSubject}>
+                  ح{att.periodNumber}: {att.subjectName}
+                </Text>
+                <Text
+                  style={[
+                    styles.miniTagText,
+                    {
+                      color:
+                        att.status === "present"
+                          ? green
+                          : att.status === "absent"
+                            ? red
+                            : att.status === "late"
+                              ? orange
+                              : skyText,
+                    },
+                  ]}
+                >
+                  {ATTENDANCE_STATUS_LABELS[att.status]}
+                  {att.note ? ` · ${att.note}` : ""}
+                </Text>
+              </View>
+            ))
+          ) : (
+            <Text style={styles.emptyText}>لا توجد سجلات حضور مسجّلة لليوم حتى الآن.</Text>
+          )}
         </View>
       ) : null}
 

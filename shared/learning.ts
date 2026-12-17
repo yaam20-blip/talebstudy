@@ -14,6 +14,16 @@ export type HomeworkCategory = (typeof HOMEWORK_CATEGORIES)[number];
 export const LESSON_STATUSES = ["not_started", "in_progress", "completed", "cancelled"] as const;
 export type LessonStatus = (typeof LESSON_STATUSES)[number];
 
+export const ATTENDANCE_STATUSES = ["present", "absent", "late", "excused"] as const;
+export type AttendanceStatus = (typeof ATTENDANCE_STATUSES)[number];
+
+export const ATTENDANCE_STATUS_LABELS: Record<AttendanceStatus, string> = {
+  present: "حاضر",
+  absent: "غائب",
+  late: "متأخر",
+  excused: "غائب بعذر",
+};
+
 export const LESSON_STATUS_LABELS: Record<LessonStatus, string> = {
   not_started: "لم تبدأ",
   in_progress: "جارية",

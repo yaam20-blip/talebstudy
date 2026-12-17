@@ -3,6 +3,7 @@ import { useRouter, type Href } from "expo-router";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 
+import { SlotAttendancePanel } from "@/components/attendance-panel";
 import { ScreenContainer } from "@/components/screen-container";
 import { SmartDailyPlanCard } from "@/components/smart-daily-plan-card";
 import {
@@ -561,13 +562,22 @@ function TeacherPanel({ tasks, getSubject, newTitle, setNewTitle, newType, setNe
           actionHint="اضغط على الحصة لتسجيل موضوع الدرس واعتماده"
         />
         {selectedSlot ? (
-          <LessonApprovalPanel
-            key={`${selectedSlot.slotId}-${selectedSlot.lessonDate}`}
-            slot={selectedSlot}
-            onSuccess={async () => {
-              await Promise.all([teacherTimetable.refetch(), utils.tasks.myTasks.invalidate()]);
-            }}
-          />
+          <>
+            <LessonApprovalPanel
+              key={`${selectedSlot.slotId}-${selectedSlot.lessonDate}`}
+              slot={selectedSlot}
+              onSuccess={async () => {
+                await Promise.all([teacherTimetable.refetch(), utils.tasks.myTasks.invalidate()]);
+              }}
+            />
+            <SlotAttendancePanel
+              key={`att-${selectedSlot.slotId}-${selectedSlot.lessonDate}`}
+              slot={selectedSlot}
+              onSaved={async () => {
+                await utils.tasks.myTasks.invalidate();
+              }}
+            />
+          </>
         ) : null}
       </>
     ) : null}
