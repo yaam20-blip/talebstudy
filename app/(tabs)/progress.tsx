@@ -5,7 +5,9 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 
 import { ScreenContainer } from "@/components/screen-container";
 import { StudyDataStateCard } from "@/components/study-data-state";
+import { DEMO_MODE } from "@/constants/app-mode";
 import { useStudy, type StudyTask } from "@/lib/study-store";
+import { trpc } from "@/lib/trpc";
 
 const navy = "#0D2747";
 const ink = "#12233B";
@@ -51,10 +53,18 @@ export default function ProgressScreen() {
   const router = useRouter();
   const { tasks, dataState } = useStudy();
   const canShowContent = dataState === "ready" || dataState === "demo";
+  const analyticsQuery = trpc.analytics.studentReport.useQuery(
+    { days: 30 },
+    { enabled: !DEMO_MODE && dataState === "ready", retry: false },
+  );
+  const analytics = analyticsQuery.data;
   const completed = tasks.filter((task) => task.status === "completed").length;
   const remaining = tasks.length - completed;
   // جمع الدقائق الفعلية المسجّلة عبر مؤقت المذاكرة (minutesSpent) بدل المدة المقدّرة (Audit P2-7).
-  const loggedMinutes = tasks.reduce((sum, task) => sum + Math.max(0, task.minutesSpent ?? 0), 0);
+  const loggedMinutes = Math.max(
+    tasks.reduce((sum, task) => sum + Math.max(0, task.minutesSpent ?? 0), 0),
+    analytics?.totalStudyMinutes ?? 0,
+  );
   const percentage = tasks.length ? Math.round((completed / tasks.length) * 100) : 0;
   const bars = useMemo(() => buildLastSevenDays(tasks), [tasks]);
   const activeDays = bars.filter((bar) => bar.completed > 0).length;
@@ -154,6 +164,79 @@ export default function ProgressScreen() {
               </View>
             </View>
 
+            {analytics ? (
+              <>
+                <View style={styles.statGrid}>
+                  <View style={styles.statCard}>
+                    <View style={[styles.statIcon, { backgroundColor: "#EAF3FF" }]} accessible={false}>
+                      <MaterialIcons accessible={false} name="quiz" size={20} color={skyText} />
+                    </View>
+                    <Text style={styles.statNumber}>
+                      {analytics.avgExamPercent !== null ? `${analytics.avgExamPercent}%` : "—"}
+                    </Text>
+                    <Text style={styles.statLabel}>متوسط الاختبارات</Text>
+                  </View>
+                  <View style={styles.statCard}>
+                    <View style={[styles.statIcon, { backgroundColor: "#E7F8F0" }]} accessible={false}>
+                      <MaterialIcons accessible={false} name="event-available" size={20} color="#16865A" />
+                    </View>
+                    <Text style={styles.statNumber}>{analytics.attendanceRate}%</Text>
+                    <Text style={styles.statLabel}>نسبة الحضور (30 يومًا)</Text>
+                  </View>
+                  <View style={styles.statCard}>
+                    <View style={[styles.statIcon, { backgroundColor: "#FFF4D9" }]} accessible={false}>
+                      <MaterialIcons accessible={false} name="show-chart" size={20} color="#946200" />
+                    </View>
+                    <Text style={styles.statNumber}>
+                      {analytics.weeklyMinutesDelta >= 0 ? `+${analytics.weeklyMinutesDelta}د` : `${analytics.weeklyMinutesDelta}د`}
+                    </Text>
+                    <Text style={styles.statLabel}>التحسن الأسبوعي</Text>
+                  </View>
+                </View>
+
+                {analytics.subjectBreakdown.length ? (
+                  <View style={styles.subjectReportCard}>
+                    <View style={styles.cardHeader}>
+                      <Text style={styles.cardTitle}>مستوى التحصيل حسب المادة</Text>
+                      <Text style={styles.cardHint}>آخر 30 يومًا</Text>
+                    </View>
+                    {analytics.subjectBreakdown.map((sub) => {
+                      const isStrong = sub.compositeScore >= 80;
+                      const isWeak = sub.compositeScore < 70;
+                      return (
+                        <View key={sub.subjectId} style={styles.subjectRow}>
+                          <View style={styles.subjectRowCopy}>
+                            <Text style={styles.subjectRowName}>{sub.subjectName}</Text>
+                            <Text style={styles.subjectRowMeta}>
+                              إنجاز المهام {sub.taskCompletionRate}%
+                              {sub.avgExamPercent !== null ? ` · متوسط الاختبارات ${sub.avgExamPercent}%` : ""}
+                            </Text>
+                          </View>
+                          <View
+                            style={[
+                              styles.levelBadge,
+                              {
+                                backgroundColor: isWeak ? "#FFF1F2" : isStrong ? "#E7F8F0" : "#EAF3FF",
+                              },
+                            ]}
+                          >
+                            <Text
+                              style={[
+                                styles.levelBadgeText,
+                                { color: isWeak ? "#B42318" : isStrong ? "#16865A" : skyText },
+                              ]}
+                            >
+                              {sub.level}
+                            </Text>
+                          </View>
+                        </View>
+                      );
+                    })}
+                  </View>
+                ) : null}
+              </>
+            ) : null}
+
             <Pressable
               style={({ pressed }) => [styles.focusCard, pressed && styles.focusCardPressed]}
               onPress={() => router.push("/(tabs)")}
@@ -217,4 +300,11 @@ const styles = StyleSheet.create({
   focusCopy: { flex: 1 },
   focusTitle: { color: ink, fontWeight: "900", fontSize: 13, textAlign: "right" },
   focusText: { color: muted, fontSize: 11, marginTop: 3, lineHeight: 17, textAlign: "right" },
+  subjectReportCard: { backgroundColor: "#fff", borderRadius: 19, padding: 17, borderWidth: 1, borderColor: "#D7E1EC", marginTop: 14, gap: 10 },
+  subjectRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 10, paddingTop: 10, borderTopWidth: 1, borderTopColor: "#EEF3F9" },
+  subjectRowCopy: { flex: 1 },
+  subjectRowName: { color: ink, fontSize: 14, fontWeight: "800", textAlign: "right" },
+  subjectRowMeta: { color: muted, fontSize: 11, marginTop: 2, textAlign: "right" },
+  levelBadge: { borderRadius: 10, paddingHorizontal: 10, paddingVertical: 5 },
+  levelBadgeText: { fontSize: 11, fontWeight: "800" },
 });

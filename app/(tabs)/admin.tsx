@@ -3,6 +3,7 @@ import { useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 
 import { ScreenContainer } from "@/components/screen-container";
+import { SchoolReportsPanel } from "@/components/school-reports-panel";
 import { trpc } from "@/lib/trpc";
 import { ARABIC_WEEKDAYS } from "@/shared/learning";
 
@@ -14,13 +15,14 @@ const border = "#D7E1EC";
 const emptySchoolId = "00000000-0000-0000-0000-000000000000";
 const PAGE_SIZE = 20;
 
-type AdminTab = "members" | "structure" | "timetable" | "assignments" | "audit";
+type AdminTab = "members" | "structure" | "timetable" | "assignments" | "reports" | "audit";
 
 const ADMIN_TABS: { id: AdminTab; label: string; icon: keyof typeof MaterialIcons.glyphMap }[] = [
   { id: "members", label: "العضويات", icon: "group-add" },
   { id: "structure", label: "الصفوف والمواد", icon: "class" },
   { id: "timetable", label: "الجداول والحصص", icon: "schedule" },
   { id: "assignments", label: "التكليفات", icon: "assignment-ind" },
+  { id: "reports", label: "التقارير والتحليلات", icon: "analytics" },
   { id: "audit", label: "سجل التدقيق", icon: "history" },
 ];
 
@@ -874,6 +876,13 @@ export default function SchoolAdminScreen() {
               )}
               <PaginationBar page={assignmentsPage} count={assignmentsQuery.data?.length ?? 0} pageSize={PAGE_SIZE} onChange={setAssignmentsPage} />
             </View>
+          </>
+        ) : null}
+
+        {activeTab === "reports" ? (
+          <>
+            <SectionTitle title="التقارير التنفيذية للمدرسة" icon="analytics" />
+            <SchoolReportsPanel schoolId={activeSchoolId} />
           </>
         ) : null}
 
