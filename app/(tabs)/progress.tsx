@@ -1,6 +1,7 @@
 import { MaterialIcons } from "@expo/vector-icons";
+import { useRouter } from "expo-router";
 import { useMemo } from "react";
-import { ScrollView, StyleSheet, Text, View } from "react-native";
+import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 
 import { ScreenContainer } from "@/components/screen-container";
 import { StudyDataStateCard } from "@/components/study-data-state";
@@ -47,20 +48,20 @@ function buildLastSevenDays(tasks: StudyTask[]) {
 }
 
 export default function ProgressScreen() {
+  const router = useRouter();
   const { tasks, dataState } = useStudy();
   const canShowContent = dataState === "ready" || dataState === "demo";
   const completed = tasks.filter((task) => task.status === "completed").length;
   const remaining = tasks.length - completed;
-  const completedMinutes = tasks
-    .filter((task) => task.status === "completed")
-    .reduce((sum, task) => sum + task.duration, 0);
+  // جمع الدقائق الفعلية المسجّلة عبر مؤقت المذاكرة (minutesSpent) بدل المدة المقدّرة (Audit P2-7).
+  const loggedMinutes = tasks.reduce((sum, task) => sum + Math.max(0, task.minutesSpent ?? 0), 0);
   const percentage = tasks.length ? Math.round((completed / tasks.length) * 100) : 0;
   const bars = useMemo(() => buildLastSevenDays(tasks), [tasks]);
   const activeDays = bars.filter((bar) => bar.completed > 0).length;
   const completedHoursLabel =
-    completedMinutes >= 60
-      ? `${(completedMinutes / 60).toFixed(1).replace(/\.0$/, "")}س`
-      : `${completedMinutes}د`;
+    loggedMinutes >= 60
+      ? `${(loggedMinutes / 60).toFixed(1).replace(/\.0$/, "")}س`
+      : `${loggedMinutes}د`;
 
   return (
     <ScreenContainer safeAreaClassName="bg-[#F8FBFF]" edges={["top", "left", "right"]}>
@@ -110,7 +111,7 @@ export default function ProgressScreen() {
                   <MaterialIcons accessible={false} name="schedule" size={20} color="#16865A" />
                 </View>
                 <Text style={styles.statNumber}>{completedHoursLabel}</Text>
-                <Text style={styles.statLabel}>وقت منجز</Text>
+                <Text style={styles.statLabel}>وقت فعلي مسجّل</Text>
               </View>
               <View style={styles.statCard}>
                 <View style={[styles.statIcon, { backgroundColor: "#FFF4D9" }]} accessible={false}>
@@ -153,7 +154,12 @@ export default function ProgressScreen() {
               </View>
             </View>
 
-            <View style={styles.focusCard}>
+            <Pressable
+              style={({ pressed }) => [styles.focusCard, pressed && styles.focusCardPressed]}
+              onPress={() => router.push("/(tabs)")}
+              accessibilityRole="button"
+              accessibilityLabel="عرض مهام خطة اليوم"
+            >
               <View style={styles.focusIcon} accessible={false}>
                 <MaterialIcons accessible={false} name="flag" size={22} color={skyText} />
               </View>
@@ -161,14 +167,14 @@ export default function ProgressScreen() {
                 <Text style={styles.focusTitle}>هدف الأسبوع</Text>
                 <Text style={styles.focusText}>
                   {remaining > 0
-                    ? `تبقّى لك ${remaining} مهام لإكمال خطتك الحالية.`
+                    ? `تبقّى لك ${remaining} مهام لإكمال خطتك الحالية — اضغط لفتح خطة اليوم.`
                     : tasks.length > 0
                       ? "أحسنت! أكملت جميع المهام المسندة إليك."
                       : "ستظهر أهدافك الأسبوعية تلقائيًا عند إضافة مهام جديدة."}
                 </Text>
               </View>
               <MaterialIcons accessible={false} name="chevron-left" size={20} color="#52657A" />
-            </View>
+            </Pressable>
           </>
         ) : null}
       </ScrollView>
@@ -206,6 +212,7 @@ const styles = StyleSheet.create({
   barFill: { width: 16, backgroundColor: skyText, borderRadius: 99 },
   barLabel: { color: muted, fontSize: 9, marginTop: 8 },
   focusCard: { backgroundColor: "#EAF3FF", borderRadius: 18, padding: 14, marginTop: 15, flexDirection: "row", alignItems: "center" },
+  focusCardPressed: { opacity: 0.85 },
   focusIcon: { width: 38, height: 38, borderRadius: 13, backgroundColor: "#D8EAFE", alignItems: "center", justifyContent: "center", marginLeft: 11 },
   focusCopy: { flex: 1 },
   focusTitle: { color: ink, fontWeight: "900", fontSize: 13, textAlign: "right" },

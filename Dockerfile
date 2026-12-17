@@ -3,15 +3,12 @@
 FROM node:22-alpine AS builder
 WORKDIR /app
 
-COPY package.json ./
-RUN node -e ' \
-  const pkg = JSON.parse(require("fs").readFileSync("package.json", "utf8")); \
-  const runtime = ["@trpc/server","axios","cookie","dotenv","express","express-rate-limit","helmet","jose","pg","superjson","zod"]; \
-  const serverDeps = Object.fromEntries(runtime.map((k) => [k, pkg.dependencies[k]])); \
-  const buildPkg = { name: pkg.name, version: pkg.version, private: true, type: "module", dependencies: serverDeps, devDependencies: { esbuild: pkg.devDependencies.esbuild } }; \
-  require("fs").writeFileSync("package.server.json", JSON.stringify(buildPkg, null, 2)); \
-' && mv package.server.json package.json \
-  && npm install --no-audit --no-fund
+COPY package.json pnpm-lock.yaml ./
+COPY scripts/extract-server-package.mjs ./scripts/extract-server-package.mjs
+RUN node scripts/extract-server-package.mjs package.server.json \
+  && mv package.server.json package.json \
+  && rm -f pnpm-lock.yaml \
+  && npm install --no-audit --no-fund --save-exact
 
 COPY tsconfig.json ./
 COPY server ./server

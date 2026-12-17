@@ -43,6 +43,14 @@ export default function RootLayout() {
         document.documentElement.dir = "rtl";
         document.documentElement.lang = "ar";
       }
+      if (
+        typeof window !== "undefined" &&
+        typeof navigator !== "undefined" &&
+        "serviceWorker" in navigator &&
+        (window.isSecureContext || window.location.hostname === "localhost" || window.location.hostname === "127.0.0.1")
+      ) {
+        void navigator.serviceWorker.register("/sw.js").catch(() => undefined);
+      }
     } else {
       I18nManager.allowRTL(true);
       if (!I18nManager.isRTL) {

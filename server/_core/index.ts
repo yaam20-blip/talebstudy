@@ -173,12 +173,12 @@ async function startServer() {
   });
 
   let shuttingDown = false;
-  const shutdown = (signal: string) => {
+  const shutdown = (signal: string, exitCode = 0) => {
     if (shuttingDown) return;
     shuttingDown = true;
-    serverLogger.info("server.shutdown.start", { signal });
+    serverLogger.info("server.shutdown.start", { signal, exitCode });
     const timeout = setTimeout(() => {
-      serverLogger.error("server.shutdown.timeout", { signal });
+      serverLogger.error("server.shutdown.timeout", { signal, exitCode });
       process.exit(1);
     }, 10_000);
     timeout.unref();
@@ -190,18 +190,23 @@ async function startServer() {
           void captureServerException(error, { tags: { phase: "shutdown" } });
         } finally {
           clearTimeout(timeout);
-          process.exit(0);
+          process.exit(exitCode);
         }
       })();
     });
   };
-  process.on("SIGTERM", () => shutdown("SIGTERM"));
-  process.on("SIGINT", () => shutdown("SIGINT"));
+  process.on("SIGTERM", () => shutdown("SIGTERM", 0));
+  process.on("SIGINT", () => shutdown("SIGINT", 0));
   process.on("unhandledRejection", (reason) => {
     void captureServerException(reason, { tags: { mechanism: "unhandledRejection" } });
   });
   process.on("uncaughtException", (error) => {
+    serverLogger.error("process.uncaughtException", {
+      message: error instanceof Error ? error.message : String(error),
+    });
     void captureServerException(error, { tags: { mechanism: "uncaughtException" } });
+    // إغلاق نظيف بكود خروج 1 حتى يعيد مدير الحاويات تشغيل الخادم بحالة ذاكرة سليمة (Audit P2-2).
+    shutdown("uncaughtException", 1);
   });
 
   return server;

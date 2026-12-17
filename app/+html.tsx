@@ -18,6 +18,10 @@ export default function RootHtml({ children }: PropsWithChildren) {
           content="منصة تعليمية ذكية تربط الجدول المدرسي اليومي والدروس المشروحة بالمهام المنزلية والمراجعة المتباعدة ومتابعة المعلم وولي الأمر والإدارة."
         />
         <meta name="theme-color" content="#0D2747" />
+        <meta name="apple-mobile-web-app-capable" content="yes" />
+        <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+        <link rel="icon" type="image/png" href="/icons/icon-192.png" />
+        <link rel="apple-touch-icon" href="/icons/icon-192.png" />
         <link rel="manifest" href="/manifest.json" />
         <ScrollViewStyleReset />
         <style
