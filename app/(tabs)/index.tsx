@@ -3,6 +3,7 @@ import { useRouter, type Href } from "expo-router";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 
+import { AdminCommandCenter } from "@/components/admin-command-center";
 import { SlotAttendancePanel } from "@/components/attendance-panel";
 import { ScreenContainer } from "@/components/screen-container";
 import { SelectDropdown } from "@/components/select-dropdown";
@@ -1392,21 +1393,15 @@ function ParentPanel({ tasks, todayTasks, progress }: { tasks: ReturnType<typeof
 function AdminPanel({ tasks, todayTasks }: { tasks: ReturnType<typeof useStudy>["tasks"]; todayTasks: ReturnType<typeof useStudy>["tasks"] }) {
   const completed = tasks.filter((task) => task.status === "completed").length;
   const exams = tasks.filter((task) => task.type === "امتحان").length;
-  const schools = trpc.school.managedSchools.useQuery(undefined, { enabled: !DEMO_MODE, retry: false });
-  const activeSchoolId = schools.data?.[0]?.id;
-  const members = trpc.memberships.members.useQuery({ schoolId: activeSchoolId! }, { enabled: Boolean(activeSchoolId), retry: false });
-  const activeMembers = members.data?.filter((member) => member.active).length;
-  const teachers = members.data?.filter((member) => member.active && member.role === "teacher").length;
-  const usersLabel = members.isSuccess ? String(activeMembers ?? 0) : "—";
-  const teachersLabel = members.isSuccess ? String(teachers ?? 0) : "—";
+  if (!DEMO_MODE) {
+    return <AdminCommandCenter />;
+  }
   return <>
     <View style={styles.roleHero}>
       <View style={styles.roleHeroIcon} accessible={false}><MaterialIcons accessible={false} name="admin-panel-settings" size={27} color="#9CC7FF" /></View>
       <View style={styles.roleHeroCopy}><Text style={styles.roleHeroTitle}>لوحة إدارة المدرسة</Text><Text style={styles.roleHeroText}>إشراف عام على خطط المعلمين ومتابعة تفاعل الطلاب وأولياء الأمور.</Text></View>
     </View>
     <View style={styles.adminGrid}>
-      <StatBox icon="groups" label="الأعضاء النشطون" value={usersLabel} color={skyText} />
-      <StatBox icon="school" label="المعلمون النشطون" value={teachersLabel} color="#6E43B8" />
       <StatBox icon="task-alt" label="المهام المنشورة" value={`${tasks.length}`} color="#16865A" />
       <StatBox icon="quiz" label="الامتحانات" value={`${exams}`} color="#946200" />
     </View>
@@ -1414,7 +1409,6 @@ function AdminPanel({ tasks, todayTasks }: { tasks: ReturnType<typeof useStudy>[
       <View style={styles.cardHeader}><Text style={styles.cardTitle}>حالة النظام اليوم</Text><View style={styles.liveBadge}><View style={styles.liveDot} accessible={false} /><Text style={styles.liveText}>مباشر</Text></View></View>
       <View style={styles.adminRow}><Text style={styles.adminValue}>{todayTasks.length}</Text><Text style={styles.adminLabel}>مهام مجدولة اليوم</Text></View>
       <View style={styles.adminRow}><Text style={styles.adminValue}>{completed}</Text><Text style={styles.adminLabel}>إنجازات مسجلة</Text></View>
-      <View style={styles.adminRow}><Text style={styles.adminValue}>{schools.isSuccess ? (schools.data?.[0]?.classCount ?? 0) : "—"}</Text><Text style={styles.adminLabel}>الصفوف في المدرسة</Text></View>
     </View>
   </>;
 }
