@@ -120,6 +120,7 @@ export function LiveClassroomRoom({
   const [fileTitle, setFileTitle] = useState("");
   const [fileUrl, setFileUrl] = useState("");
   const [fileType, setFileType] = useState<"pdf" | "image" | "presentation">("pdf");
+  const [uploadingFile, setUploadingFile] = useState(false);
   const [roomBanner, setRoomBanner] = useState<string | null>(null);
 
   const wsRef = useRef<WebSocket | null>(null);
@@ -228,7 +229,12 @@ export function LiveClassroomRoom({
               break;
             case "wb.op":
               setLiveOps((prev) => {
-                if (prev.some((o) => o.opId === msg.op.opId)) return prev;
+                const idx = prev.findIndex((o) => o.opId === msg.op.opId);
+                if (idx >= 0) {
+                  const next = [...prev];
+                  next[idx] = msg.op;
+                  return next;
+                }
                 return [...prev, msg.op];
               });
               break;
@@ -337,6 +343,12 @@ export function LiveClassroomRoom({
     [data?.pages, activePageIndex],
   );
 
+  const activePdfPageNumber = (() => {
+    if (!currentPageMeta?.backgroundUrl || !data?.files.length) return 1;
+    const match = data.files.find((f) => f.fileUrl === currentPageMeta.backgroundUrl);
+    return match?.currentPage ?? 1;
+  })();
+
   const connectedStudentIds = useMemo(
     () => participants.filter((p) => p.role === "student" && p.connected).map((p) => p.userId),
     [participants],
@@ -354,7 +366,15 @@ export function LiveClassroomRoom({
       payload,
       createdAt: new Date().toISOString(),
     };
-    setLiveOps((prev) => [...prev, optimistic]);
+    setLiveOps((prev) => {
+      const idx = prev.findIndex((o) => o.opId === opId);
+      if (idx >= 0) {
+        const next = [...prev];
+        next[idx] = optimistic;
+        return next;
+      }
+      return [...prev, optimistic];
+    });
     const sent = sendWs({ type: "wb.op", pageIndex: activePageIndex, opId, opType, payload });
     if (!sent) {
       void appendOpMut.mutateAsync({ sessionId, pageIndex: activePageIndex, opId, opType, payload }).catch(() => undefined);
@@ -403,6 +423,67 @@ export function LiveClassroomRoom({
     setPollOpt2("");
     setPollOpt3("");
     await roomQuery.refetch();
+  };
+
+  const handlePickAndUploadFile = () => {
+    if (Platform.OS !== "web" || typeof document === "undefined" || !data) {
+      setRoomBanner("الرفع المباشر من الجهاز متاح على المتصفح؛ يمكنك إدخال رابط ملف مرفوع مسبقاً.");
+      return;
+    }
+    const input = document.createElement("input");
+    input.type = "file";
+    input.accept = "application/pdf,image/png,image/jpeg,image/webp";
+    input.onchange = () => {
+      const file = input.files?.[0];
+      if (!file) return;
+      if (file.size > 5 * 1024 * 1024) {
+        setRoomBanner("الحد الأقصى لحجم الملف هو 5 ميجابايت.");
+        return;
+      }
+      setUploadingFile(true);
+      setRoomBanner("جارٍ رفع الملف بأمان إلى خادم المدرسة...");
+      const reader = new FileReader();
+      reader.onload = () => {
+        const base64 = typeof reader.result === "string" ? reader.result : "";
+        void fetch("/api/uploads", {
+          method: "POST",
+          credentials: "include",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            fileName: file.name,
+            mimeType: file.type || "application/pdf",
+            dataBase64: base64,
+            scope: "library",
+            schoolId: data.session.schoolId,
+          }),
+        })
+          .then(async (res) => {
+            const j = (await res.json().catch(() => ({}))) as { url?: string; message?: string };
+            if (!res.ok || !j.url) throw new Error(j.message || "تعذر رفع الملف.");
+            const detectedType: "pdf" | "image" = file.type === "application/pdf" ? "pdf" : "image";
+            await shareFileMut.mutateAsync({
+              sessionId,
+              title: fileTitle.trim() || file.name.replace(/\.[^.]+$/, ""),
+              fileType: detectedType,
+              fileUrl: j.url,
+              pageCount: detectedType === "pdf" ? 20 : 1,
+              setAsBoardPage: true,
+            });
+            setFileTitle("");
+            setFileUrl("");
+            setRoomBanner(`تم رفع «${file.name}» وعرضه مباشرة على السبورة لجميع الطلاب.`);
+            await roomQuery.refetch();
+          })
+          .catch((err) => {
+            setRoomBanner(err instanceof Error ? err.message : "تعذر رفع الملف حالياً.");
+          })
+          .finally(() => {
+            setUploadingFile(false);
+          });
+      };
+      reader.readAsDataURL(file);
+    };
+    input.click();
   };
 
   const handleShareFile = async () => {
@@ -679,6 +760,17 @@ export function LiveClassroomRoom({
             {isHost ? (
               <View style={styles.miniForm}>
                 <Text style={styles.miniFormTitle}>مشاركة ملف PDF أو صورة على السبورة</Text>
+                {Platform.OS === "web" ? (
+                  <Pressable
+                    onPress={handlePickAndUploadFile}
+                    disabled={uploadingFile}
+                    style={[styles.navyBtn, { backgroundColor: sky }]}
+                  >
+                    <Text style={styles.navyBtnText}>
+                      {uploadingFile ? "جارٍ رفع الملف..." : "رفع PDF أو صورة مباشرة من جهازك (حتى 5MB)"}
+                    </Text>
+                  </Pressable>
+                ) : null}
                 <View style={styles.chatKindRow}>
                   {(["pdf", "image", "presentation"] as const).map((ft) => (
                     <Pressable
@@ -831,6 +923,7 @@ export function LiveClassroomRoom({
             pageCount={pageCount}
             backgroundType={currentPageMeta?.backgroundType ?? "blank"}
             backgroundUrl={currentPageMeta?.backgroundUrl ?? null}
+            pdfPageNumber={activePdfPageNumber}
             ops={ops}
             onEmitOp={handleEmitOp}
             onSwitchPage={handleSwitchPage}

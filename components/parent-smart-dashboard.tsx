@@ -617,6 +617,20 @@ export function ParentSmartWorkspace() {
               <Text style={styles.attLbl}>تأخر</Text>
             </View>
           </View>
+
+          <View style={styles.itemRow}>
+            <View style={styles.itemTop}>
+              <Text style={styles.itemTitle}>حضور الفصول الافتراضية المباشرة</Text>
+              <View style={[styles.badge, { backgroundColor: "#EAF3FF" }]}>
+                <Text style={[styles.badgeText, { color: skyText }]}>
+                  {child.liveSessionsAttended ?? 0} حصة
+                </Text>
+              </View>
+            </View>
+            <Text style={styles.itemMeta}>
+              وقت التفاعل الفعلي: {child.liveEngagedMinutes ?? 0} دقيقة · عدد المشاركات (أسئلة / استطلاعات / سبورة): {child.liveInteractionCount ?? 0}
+            </Text>
+          </View>
           {!child.attendanceSummary.recentRecords.length ? (
             <Text style={styles.emptyText}>لم تُرصد سجلات حضور خلال آخر 14 يوماً.</Text>
           ) : (

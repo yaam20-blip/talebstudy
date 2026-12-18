@@ -302,6 +302,10 @@ function StudentPanel({ allTasks, subjects, getSubject, toggleTask, logTaskMinut
     { asRole: "student" },
     { enabled: !DEMO_MODE, retry: false },
   );
+  const studentLiveQuery = trpc.liveClassroom.listForStudent.useQuery(undefined, {
+    enabled: !DEMO_MODE,
+    retry: false,
+  });
   const timetableQuery = trpc.learning.todayTimetable.useQuery(
     { date: selectedDate, asRole: "student" },
     { enabled: !DEMO_MODE, retry: false },
@@ -520,8 +524,28 @@ function StudentPanel({ allTasks, subjects, getSubject, toggleTask, logTaskMinut
         };
       })
       .filter((item): item is NonNullable<typeof item> => Boolean(item));
-    return [...allTasks, ...examMarkers];
-  }, [allTasks, studentExamsQuery.data, todayKey]);
+    const liveMarkers = (studentLiveQuery.data ?? []).map((ls) => {
+      const dateKey = ls.scheduledStart.slice(0, 10);
+      return {
+        id: `stu-live-${ls.id}`,
+        subjectId: ls.subjectId,
+        title: `فصل مباشر: ${ls.title}`,
+        priority: "عالية" as const,
+        type: "درس" as const,
+        status: ls.status === "ended" ? ("completed" as const) : ("not_started" as const),
+        dueDate: dateKey,
+        day: dateKey === todayKey ? "اليوم" : dateKey,
+        duration: ls.durationMinutes,
+      };
+    });
+    return [...allTasks, ...examMarkers, ...liveMarkers];
+  }, [allTasks, studentExamsQuery.data, studentLiveQuery.data, todayKey]);
+
+  const selectedDateLiveSessions = useMemo(() => {
+    return (studentLiveQuery.data ?? []).filter(
+      (ls) => ls.status === "live" || ls.scheduledStart.slice(0, 10) === selectedDate,
+    );
+  }, [selectedDate, studentLiveQuery.data]);
 
   const selectedDateExams = useMemo(() => {
     return (studentExamsQuery.data ?? []).filter((ex: { scheduledAt?: string | Date | null; opensAt?: string | Date | null; weekEnd?: string | null }) => {
@@ -542,6 +566,35 @@ function StudentPanel({ allTasks, subjects, getSubject, toggleTask, logTaskMinut
         setExpandedTaskId(null);
       }}
     />
+
+    {selectedDateLiveSessions.length > 0 ? (
+      <Pressable
+        onPress={() => router.push("/live" as Href)}
+        style={{
+          backgroundColor: navy,
+          borderWidth: 1,
+          borderColor: "#F5C451",
+          borderRadius: 14,
+          padding: 12,
+          marginBottom: 12,
+          flexDirection: "row-reverse",
+          alignItems: "center",
+          gap: 10,
+        }}
+      >
+        <MaterialIcons name="cast-for-education" size={22} color="#F5C451" />
+        <View style={{ flex: 1 }}>
+          <Text style={{ fontSize: 13, fontWeight: "900", color: "#FFFFFF", textAlign: "right" }}>
+            {selectedDateLiveSessions.some((s) => s.status === "live")
+              ? `فصل مباشر جارٍ الآن: ${selectedDateLiveSessions.find((s) => s.status === "live")?.title}`
+              : `لديك ${selectedDateLiveSessions.length} حصة مباشرة مجدولة في ${selectedDate}`}
+          </Text>
+          <Text style={{ fontSize: 11, color: "#CFE2FF", textAlign: "right", marginTop: 2 }}>
+            اضغط للانضمام إلى الفصل المباشر والسبورة الذكية المتزامنة
+          </Text>
+        </View>
+      </Pressable>
+    ) : null}
 
     {selectedDateExams.length > 0 ? (
       <Pressable

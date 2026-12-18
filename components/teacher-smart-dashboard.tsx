@@ -85,6 +85,10 @@ export function TeacherSmartDashboard({
     { date: selectedDate, schoolId: activeSchoolId ?? undefined },
     { enabled: Boolean(meQuery.data) && !DEMO_MODE, retry: false },
   );
+  const teacherLiveQuery = trpc.liveClassroom.listForTeacher.useQuery(undefined, {
+    enabled: Boolean(meQuery.data) && !DEMO_MODE,
+    retry: false,
+  });
 
   const updateCloudTask = trpc.tasks.update.useMutation();
   const deleteCloudTask = trpc.tasks.delete.useMutation();
@@ -119,8 +123,22 @@ export function TeacherSmartDashboard({
         day: m.date === todayKey ? "اليوم" : m.date,
         duration: 30,
       }));
-    return [...tasks, ...examItems];
-  }, [dashboardQuery.data?.calendarMarkers, tasks, todayKey]);
+    const liveItems = (teacherLiveQuery.data ?? []).map((ls) => {
+      const dateKey = ls.scheduledStart.slice(0, 10);
+      return {
+        id: `tch-live-${ls.id}`,
+        subjectId: ls.subjectId,
+        title: `فصل مباشر: ${ls.title}`,
+        priority: "عالية" as const,
+        type: "درس" as const,
+        status: ls.status === "ended" ? ("completed" as const) : ("not_started" as const),
+        dueDate: dateKey,
+        day: dateKey === todayKey ? "اليوم" : dateKey,
+        duration: ls.durationMinutes,
+      };
+    });
+    return [...tasks, ...examItems, ...liveItems];
+  }, [dashboardQuery.data?.calendarMarkers, tasks, teacherLiveQuery.data, todayKey]);
 
   const filteredTasks = useMemo(() => {
     return tasks.filter((t) => {
@@ -214,6 +232,37 @@ export function TeacherSmartDashboard({
           setSelectedSlotId(null);
         }}
       />
+
+      <Pressable
+        onPress={() => router.push("/live" as Href)}
+        style={{
+          backgroundColor: "#0D2747",
+          borderWidth: 1,
+          borderColor: "#F5C451",
+          borderRadius: 14,
+          paddingHorizontal: 14,
+          paddingVertical: 11,
+          flexDirection: "row-reverse",
+          alignItems: "center",
+          justifyContent: "space-between",
+          gap: 10,
+        }}
+      >
+        <View style={{ flexDirection: "row-reverse", alignItems: "center", gap: 8, flex: 1 }}>
+          <MaterialIcons name="cast-for-education" size={20} color="#F5C451" />
+          <View style={{ flex: 1 }}>
+            <Text style={{ color: "#fff", fontSize: 13, fontWeight: "900", textAlign: "right" }}>
+              الفصول المباشرة والسبورة الذكية
+            </Text>
+            <Text style={{ color: "#C8DAF0", fontSize: 11, textAlign: "right", marginTop: 1 }}>
+              {(teacherLiveQuery.data ?? []).filter((s) => s.status === "live").length > 0
+                ? `لديك ${(teacherLiveQuery.data ?? []).filter((s) => s.status === "live").length} حصة مباشرة جارية الآن`
+                : "ابدأ حصة مباشرة جديدة أو افتح السبورة الذكية لطلابك"}
+            </Text>
+          </View>
+        </View>
+        <MaterialIcons name="arrow-back-ios" size={14} color="#F5C451" />
+      </Pressable>
 
       {/* اختيار المدرسة إذا كان المعلم في أكثر من مدرسة */}
       {(teacherSchools.data?.length ?? 0) > 1 ? (

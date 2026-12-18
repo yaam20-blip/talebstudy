@@ -74,6 +74,7 @@ export type SmartWhiteboardCanvasProps = {
   pageCount: number;
   backgroundType: BoardBackgroundType;
   backgroundUrl: string | null;
+  pdfPageNumber?: number;
   ops: WhiteboardOpRecord[];
   onEmitOp: (opId: string, opType: WhiteboardOpType, payload: WhiteboardOpPayload) => void;
   onSwitchPage: (pageIndex: number) => void;
@@ -104,6 +105,7 @@ export function SmartWhiteboardCanvas({
   pageCount,
   backgroundType,
   backgroundUrl,
+  pdfPageNumber = 1,
   ops,
   onEmitOp,
   onSwitchPage,
@@ -117,11 +119,13 @@ export function SmartWhiteboardCanvas({
   const [pan, setPan] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
   const [canvasSize, setCanvasSize] = useState<{ w: number; h: number }>({ w: 800, h: 480 });
 
-  // معاينة الرسم الحي قبل الإفلات
+  // معاينة الرسم الحي وبث الضربات المتدرج أثناء السحب (كل 120ms)
   const [draftPoints, setDraftPoints] = useState<BoardPoint[]>([]);
   const [draftShape, setDraftShape] = useState<{ x1: number; y1: number; x2: number; y2: number } | null>(null);
   const [selectedElId, setSelectedElId] = useState<string | null>(null);
   const dragStartRef = useRef<{ x: number; y: number; panX: number; panY: number } | null>(null);
+  const activeStrokeOpIdRef = useRef<string | null>(null);
+  const lastStreamEmitRef = useRef<number>(0);
 
   // نوافذ إدراج النص / المعادلة / الصورة
   const [modalMode, setModalMode] = useState<"text" | "equation" | "image" | null>(null);
@@ -191,6 +195,8 @@ export function SmartWhiteboardCanvas({
     }
 
     if (tool === "pen" || tool === "highlighter") {
+      activeStrokeOpIdRef.current = genOpId();
+      lastStreamEmitRef.current = Date.now();
       setDraftPoints([[bx, by]]);
       return;
     }
@@ -219,7 +225,18 @@ export function SmartWhiteboardCanvas({
         if (!prev.length) return [[bx, by]];
         const last = prev[prev.length - 1];
         if (Math.hypot(bx - last[0], by - last[1]) < 2.2) return prev;
-        return [...prev, [bx, by]];
+        const nextPoints: BoardPoint[] = [...prev, [bx, by]];
+        const now = Date.now();
+        if (activeStrokeOpIdRef.current && now - lastStreamEmitRef.current >= 120) {
+          lastStreamEmitRef.current = now;
+          onEmitOp(activeStrokeOpIdRef.current, tool === "highlighter" ? "highlighter" : "stroke", {
+            points: nextPoints,
+            color,
+            strokeWidth: tool === "highlighter" ? Math.max(14, strokeWidth * 2.5) : strokeWidth,
+            opacity: tool === "highlighter" ? 0.35 : 1,
+          });
+        }
+        return nextPoints;
       });
       return;
     }
@@ -248,7 +265,9 @@ export function SmartWhiteboardCanvas({
     }
 
     if ((tool === "pen" || tool === "highlighter") && draftPoints.length > 0) {
-      onEmitOp(genOpId(), tool === "highlighter" ? "highlighter" : "stroke", {
+      const finalOpId = activeStrokeOpIdRef.current ?? genOpId();
+      activeStrokeOpIdRef.current = null;
+      onEmitOp(finalOpId, tool === "highlighter" ? "highlighter" : "stroke", {
         points: draftPoints,
         color,
         strokeWidth: tool === "highlighter" ? Math.max(14, strokeWidth * 2.5) : strokeWidth,
@@ -636,6 +655,24 @@ export function SmartWhiteboardCanvas({
           </View>
         ) : null}
 
+        {/* طبقة عرض ملف PDF البصري أسفل السبورة المتجهة (AUD-02) متزامنة مع رقم الصفحة */}
+        {backgroundType === "pdf_page" && backgroundUrl && Platform.OS === "web" ? (
+          <iframe
+            key={`${backgroundUrl}#page=${pdfPageNumber}`}
+            src={`${backgroundUrl}#page=${pdfPageNumber}&toolbar=0&navpanes=0`}
+            title="عرض ملف PDF على السبورة"
+            style={{
+              position: "absolute",
+              inset: 0,
+              width: "100%",
+              height: "100%",
+              border: "none",
+              pointerEvents: "none",
+              backgroundColor: "#FFFFFF",
+            }}
+          />
+        ) : null}
+
         <Svg width="100%" height="100%" viewBox={`0 0 ${BOARD_WIDTH} ${BOARD_HEIGHT}`}>
           <Defs>
             <Pattern id="gridPattern" width="32" height="32" patternUnits="userSpaceOnUse">
@@ -653,15 +690,17 @@ export function SmartWhiteboardCanvas({
               width={BOARD_WIDTH}
               height={BOARD_HEIGHT}
               fill={
-                backgroundType === "grid"
-                  ? "url(#gridPattern)"
-                  : backgroundType === "lined"
-                    ? "url(#linedPattern)"
-                    : "#FFFFFF"
+                backgroundType === "pdf_page" && backgroundUrl && Platform.OS === "web"
+                  ? "transparent"
+                  : backgroundType === "grid"
+                    ? "url(#gridPattern)"
+                    : backgroundType === "lined"
+                      ? "url(#linedPattern)"
+                      : "#FFFFFF"
               }
             />
 
-            {backgroundUrl && (backgroundType === "image" || backgroundType === "pdf_page") ? (
+            {backgroundUrl && backgroundType === "image" ? (
               <SvgImage
                 x="20"
                 y="20"

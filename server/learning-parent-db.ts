@@ -119,13 +119,19 @@ export async function getParentDashboard(user: LearningUser, input?: { date?: st
     className: string | null;
     grade: string | null;
     section: string | null;
+    liveSessionsAttended: number;
+    liveEngagedMinutes: number;
+    liveInteractionCount: number;
   }>(
     `SELECT psl.student_id AS "studentId",
             COALESCE(u.name, u.open_id) AS "studentName",
             psl.relationship,
             COALESCE(u.daily_study_goal_minutes, 90) AS "dailyStudyGoalMinutes",
             cm.class_id AS "classId",
-            c.name AS "className", c.grade, c.section
+            c.name AS "className", c.grade, c.section,
+            (SELECT count(*)::int FROM live_session_attendance lsa WHERE lsa.user_id = psl.student_id AND lsa.role = 'student') AS "liveSessionsAttended",
+            (SELECT COALESCE(ROUND(SUM(lsa.engaged_seconds) / 60.0), 0)::int FROM live_session_attendance lsa WHERE lsa.user_id = psl.student_id AND lsa.role = 'student') AS "liveEngagedMinutes",
+            (SELECT COALESCE(SUM(lsa.interaction_count), 0)::int FROM live_session_attendance lsa WHERE lsa.user_id = psl.student_id AND lsa.role = 'student') AS "liveInteractionCount"
      FROM parent_student_links psl
      JOIN app_users u ON u.id = psl.student_id
      LEFT JOIN class_members cm ON cm.student_id = psl.student_id

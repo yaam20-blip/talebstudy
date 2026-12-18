@@ -85,6 +85,13 @@ export function AdminCommandCenter() {
   );
 
   const createActionMutation = trpc.adminCommand.createAction.useMutation();
+  const schoolLiveQuery = trpc.liveClassroom.listForTeacher.useQuery(undefined, {
+    enabled: Boolean(activeSchoolId),
+    retry: false,
+  });
+  const activeLiveSessionsCount = (schoolLiveQuery.data ?? []).filter(
+    (s) => s.schoolId === activeSchoolId && s.status === "live",
+  ).length;
 
   const calendarItems = useMemo(() => {
     const markers = overviewQuery.data?.calendarMarkers ?? [];
@@ -287,6 +294,12 @@ export function AdminCommandCenter() {
         </View>
 
         <View style={styles.quickLinksRow}>
+          <Pressable onPress={() => router.push("/live" as Href)} style={styles.quickLinkBtn}>
+            <MaterialIcons name="cast-for-education" size={14} color="#F5C451" />
+            <Text style={styles.quickLinkText}>
+              متابعة الفصول المباشرة ({activeLiveSessionsCount} جارية الآن)
+            </Text>
+          </Pressable>
           <Pressable onPress={() => router.push("/admin" as Href)} style={styles.quickLinkBtn}>
             <MaterialIcons name="settings" size={14} color="#CFE2FF" />
             <Text style={styles.quickLinkText}>إعداد الصفوف والجداول والتقارير CSV</Text>
