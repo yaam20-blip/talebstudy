@@ -41,6 +41,12 @@ export function WebSidebar({
     { href: "/planner" as Href, match: ["/planner", "/(tabs)/planner"], label: "الخطة الدراسية", icon: "event-note" },
     { href: "/subjects" as Href, match: ["/subjects", "/(tabs)/subjects"], label: "المواد الدراسية", icon: "menu-book" },
     { href: "/ai-tutor" as Href, match: ["/ai-tutor", "/(tabs)/ai-tutor"], label: "المعلم الذكي AI", icon: "auto-awesome" },
+    {
+      href: "/live" as Href,
+      match: ["/live", "/(tabs)/live"],
+      label: role === "teacher" || canAccessAdmin ? "الفصول المباشرة والسبورة" : "الفصول المباشرة",
+      icon: "cast-for-education",
+    },
     { href: "/exams" as Href, match: ["/exams", "/(tabs)/exams"], label: "الاختبارات الأسبوعية", icon: "quiz" },
     { href: "/progress" as Href, match: ["/progress", "/(tabs)/progress"], label: "التقدم والتحصيل", icon: "insights" },
     {

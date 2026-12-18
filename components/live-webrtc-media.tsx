@@ -1,0 +1,491 @@
+import { MaterialIcons } from "@expo/vector-icons";
+import { useEffect, useRef, useState } from "react";
+import { Platform, Pressable, StyleSheet, Text, View } from "react-native";
+
+import type { LiveWsClientMessage } from "@/shared/live-classroom";
+
+const navy = "#0D2747";
+const sky = "#1D5FAF";
+const gold = "#F5C451";
+const danger = "#B42318";
+const okGreen = "#16865A";
+
+export type IncomingRtcSignal =
+  | { type: "rtc.offer"; fromUserId: string; sdp: unknown }
+  | { type: "rtc.answer"; fromUserId: string; sdp: unknown }
+  | { type: "rtc.ice"; fromUserId: string; candidate: unknown }
+  | { type: "rtc.request_stream"; fromUserId: string };
+
+export function LiveWebRtcMediaPanel({
+  isHost,
+  canSpeak,
+  iceServers,
+  connectedStudentIds,
+  remoteMediaState,
+  recordingStatus,
+  incomingSignal,
+  onSendWs,
+  onRecordingStateChange,
+}: {
+  isHost: boolean;
+  canSpeak: boolean;
+  iceServers: { urls: string | string[]; username?: string; credential?: string }[];
+  connectedStudentIds: string[];
+  remoteMediaState: { cameraOn: boolean; micOn: boolean; screenSharing: boolean; audioOnly: boolean };
+  recordingStatus: "none" | "recording" | "available";
+  incomingSignal: IncomingRtcSignal | null;
+  onSendWs: (msg: LiveWsClientMessage) => void;
+  onRecordingStateChange: (status: "none" | "recording" | "available", consent: boolean, localUrl?: string) => void;
+}) {
+  const [cameraOn, setCameraOn] = useState(false);
+  const [micOn, setMicOn] = useState(false);
+  const [screenSharing, setScreenSharing] = useState(false);
+  const [audioOnly, setAudioOnly] = useState(false);
+  const [mediaNotice, setMediaNotice] = useState<string | null>(null);
+  const [remoteConnected, setRemoteConnected] = useState(false);
+  const [showRecordConsent, setShowRecordConsent] = useState(false);
+  const [localRecordingUrl, setLocalRecordingUrl] = useState<string | null>(null);
+
+  const localStreamRef = useRef<MediaStream | null>(null);
+  const remoteStreamRef = useRef<MediaStream | null>(null);
+  const videoElRef = useRef<HTMLVideoElement | null>(null);
+  const pcsRef = useRef<Map<string, RTCPeerConnection>>(new Map());
+  const recorderRef = useRef<MediaRecorder | null>(null);
+  const recordedChunksRef = useRef<Blob[]>([]);
+
+  const isWebRtcSupported =
+    Platform.OS === "web" &&
+    typeof window !== "undefined" &&
+    typeof RTCPeerConnection !== "undefined" &&
+    Boolean(navigator?.mediaDevices);
+
+  const attachVideoElement = (stream: MediaStream | null, muted: boolean) => {
+    if (Platform.OS !== "web" || !videoElRef.current) return;
+    videoElRef.current.srcObject = stream;
+    videoElRef.current.muted = muted;
+    void videoElRef.current.play().catch(() => undefined);
+  };
+
+  const closeAllPeers = () => {
+    for (const pc of pcsRef.current.values()) {
+      try {
+        pc.close();
+      } catch {
+        // ignore
+      }
+    }
+    pcsRef.current.clear();
+  };
+
+  const createOfferToPeer = async (targetUserId: string) => {
+    if (!isWebRtcSupported || !localStreamRef.current) return;
+    const existing = pcsRef.current.get(targetUserId);
+    if (existing) {
+      try {
+        existing.close();
+      } catch {
+        // ignore
+      }
+    }
+
+    const pc = new RTCPeerConnection({ iceServers: iceServers as RTCIceServer[] });
+    pcsRef.current.set(targetUserId, pc);
+
+    for (const track of localStreamRef.current.getTracks()) {
+      pc.addTrack(track, localStreamRef.current);
+    }
+
+    pc.onicecandidate = (ev) => {
+      if (ev.candidate) {
+        onSendWs({ type: "rtc.ice", targetUserId, candidate: ev.candidate.toJSON() });
+      }
+    };
+
+    const offer = await pc.createOffer();
+    await pc.setLocalDescription(offer);
+    onSendWs({ type: "rtc.offer", targetUserId, sdp: offer });
+  };
+
+  // معالجة إشارات WebRTC الواردة عبر WebSocket
+  useEffect(() => {
+    if (!incomingSignal || !isWebRtcSupported) return;
+
+    void (async () => {
+      try {
+        if (incomingSignal.type === "rtc.request_stream" && isHost && localStreamRef.current) {
+          await createOfferToPeer(incomingSignal.fromUserId);
+          return;
+        }
+
+        if (incomingSignal.type === "rtc.offer") {
+          const pc = new RTCPeerConnection({ iceServers: iceServers as RTCIceServer[] });
+          pcsRef.current.set(incomingSignal.fromUserId, pc);
+
+          pc.ontrack = (ev) => {
+            const stream = ev.streams[0];
+            if (stream) {
+              remoteStreamRef.current = stream;
+              setRemoteConnected(true);
+              attachVideoElement(stream, false);
+            }
+          };
+
+          pc.onicecandidate = (ev) => {
+            if (ev.candidate) {
+              onSendWs({
+                type: "rtc.ice",
+                targetUserId: incomingSignal.fromUserId,
+                candidate: ev.candidate.toJSON(),
+              });
+            }
+          };
+
+          await pc.setRemoteDescription(new RTCSessionDescription(incomingSignal.sdp as RTCSessionDescriptionInit));
+          const answer = await pc.createAnswer();
+          await pc.setLocalDescription(answer);
+          onSendWs({ type: "rtc.answer", targetUserId: incomingSignal.fromUserId, sdp: answer });
+          return;
+        }
+
+        if (incomingSignal.type === "rtc.answer") {
+          const pc = pcsRef.current.get(incomingSignal.fromUserId);
+          if (pc) {
+            await pc.setRemoteDescription(new RTCSessionDescription(incomingSignal.sdp as RTCSessionDescriptionInit));
+          }
+          return;
+        }
+
+        if (incomingSignal.type === "rtc.ice") {
+          const pc = pcsRef.current.get(incomingSignal.fromUserId);
+          if (pc && incomingSignal.candidate) {
+            await pc.addIceCandidate(new RTCIceCandidate(incomingSignal.candidate as RTCIceCandidateInit));
+          }
+        }
+      } catch {
+        // تجاهل إشارات ICE المتأخرة بعد إغلاق الاتصال
+      }
+    })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [incomingSignal]);
+
+  useEffect(() => {
+    return () => {
+      closeAllPeers();
+      if (localStreamRef.current) {
+        for (const t of localStreamRef.current.getTracks()) t.stop();
+      }
+    };
+  }, []);
+
+  const broadcastMediaState = (next: {
+    cameraOn: boolean;
+    micOn: boolean;
+    screenSharing: boolean;
+    audioOnly: boolean;
+  }) => {
+    if (isHost) {
+      onSendWs({ type: "rtc.media_state", ...next });
+    }
+  };
+
+  const startHostBroadcast = async (opts: { video: boolean; audio: boolean; screen?: boolean }) => {
+    if (!isWebRtcSupported) {
+      setMediaNotice("بث الكاميرا والميكروفون عبر WebRTC مدعوم على المتصفحات الحديثة؛ السبورة والصوت النصي متاحان.");
+      return;
+    }
+    setMediaNotice(null);
+    try {
+      if (localStreamRef.current) {
+        for (const t of localStreamRef.current.getTracks()) t.stop();
+      }
+      let stream: MediaStream;
+      if (opts.screen && typeof navigator.mediaDevices.getDisplayMedia === "function") {
+        stream = await navigator.mediaDevices.getDisplayMedia({
+          video: { frameRate: 15 },
+          audio: opts.audio,
+        });
+      } else {
+        stream = await navigator.mediaDevices.getUserMedia({
+          video: opts.video ? { width: { ideal: 640 }, height: { ideal: 360 }, frameRate: 18 } : false,
+          audio: opts.audio ? { echoCancellation: true, noiseSuppression: true } : false,
+        });
+      }
+      localStreamRef.current = stream;
+      attachVideoElement(stream, true);
+
+      const nextState = {
+        cameraOn: opts.video && !opts.screen,
+        micOn: opts.audio,
+        screenSharing: Boolean(opts.screen),
+        audioOnly: !opts.video && !opts.screen && opts.audio,
+      };
+      setCameraOn(nextState.cameraOn);
+      setMicOn(nextState.micOn);
+      setScreenSharing(nextState.screenSharing);
+      setAudioOnly(nextState.audioOnly);
+      broadcastMediaState(nextState);
+
+      for (const sid of connectedStudentIds) {
+        await createOfferToPeer(sid);
+      }
+    } catch {
+      setMediaNotice("تعذر الوصول إلى الكاميرا أو الميكروفون. تحقق من أذونات المتصفح.");
+    }
+  };
+
+  const stopHostBroadcast = () => {
+    if (localStreamRef.current) {
+      for (const t of localStreamRef.current.getTracks()) t.stop();
+      localStreamRef.current = null;
+    }
+    closeAllPeers();
+    attachVideoElement(null, true);
+    setCameraOn(false);
+    setMicOn(false);
+    setScreenSharing(false);
+    setAudioOnly(false);
+    broadcastMediaState({ cameraOn: false, micOn: false, screenSharing: false, audioOnly: false });
+  };
+
+  const startRecordingWithConsent = () => {
+    setShowRecordConsent(false);
+    onRecordingStateChange("recording", true);
+    if (Platform.OS === "web" && localStreamRef.current && typeof MediaRecorder !== "undefined") {
+      try {
+        recordedChunksRef.current = [];
+        const recorder = new MediaRecorder(localStreamRef.current);
+        recorder.ondataavailable = (ev) => {
+          if (ev.data.size > 0) recordedChunksRef.current.push(ev.data);
+        };
+        recorder.onstop = () => {
+          const blob = new Blob(recordedChunksRef.current, { type: "video/webm" });
+          const url = URL.createObjectURL(blob);
+          setLocalRecordingUrl(url);
+          onRecordingStateChange("available", true, url);
+        };
+        recorder.start(1000);
+        recorderRef.current = recorder;
+      } catch {
+        setMediaNotice("تم تفعيل تسجيل بيانات الحصة والسبورة بنجاح.");
+      }
+    }
+  };
+
+  const stopRecording = () => {
+    if (recorderRef.current && recorderRef.current.state !== "inactive") {
+      recorderRef.current.stop();
+    } else {
+      onRecordingStateChange("available", true);
+    }
+  };
+
+  const activeLive = isHost
+    ? cameraOn || micOn || screenSharing
+    : remoteConnected || remoteMediaState.cameraOn || remoteMediaState.micOn || remoteMediaState.screenSharing;
+
+  return (
+    <View style={styles.card}>
+      <View style={styles.topRow}>
+        <View style={[styles.pill, activeLive ? styles.pillLive : styles.pillIdle]}>
+          <Text style={[styles.pillText, activeLive ? { color: "#fff" } : { color: navy }]}>
+            {activeLive ? "بث WebRTC نشط" : "البث غير مفعّل"}
+          </Text>
+        </View>
+        <Text style={styles.title}>{isHost ? "بث المعلم (كاميرا / صوت / شاشة)" : "نافذة بث المعلم"}</Text>
+      </View>
+
+      {recordingStatus === "recording" ? (
+        <View style={styles.recBanner}>
+          <MaterialIcons name="fiber-manual-record" size={14} color="#fff" />
+          <Text style={styles.recBannerText}>جاري تسجيل الحصة بموافقة المعلم وإشعار المشاركين</Text>
+        </View>
+      ) : null}
+
+      {/* نافذة الفيديو الحقيقية على الويب */}
+      <View style={styles.videoBox}>
+        {Platform.OS === "web" && !audioOnly ? (
+          <video
+            ref={videoElRef}
+            autoPlay
+            playsInline
+            style={{
+              width: "100%",
+              height: "100%",
+              objectFit: "cover",
+              display: activeLive ? "block" : "none",
+              borderRadius: 10,
+            }}
+          />
+        ) : null}
+
+        {!activeLive || audioOnly ? (
+          <View style={styles.placeholder}>
+            <MaterialIcons
+              name={audioOnly ? "graphic-eq" : "videocam-off"}
+              size={28}
+              color={audioOnly ? gold : "#9CBBE3"}
+            />
+            <Text style={styles.placeholderText}>
+              {audioOnly
+                ? "وضع الصوت فقط (توفير استهلاك الإنترنت)"
+                : isHost
+                  ? "اضغط لتشغيل الميكروفون أو الكاميرا أو مشاركة الشاشة"
+                  : "في انتظار تشغيل المعلم للبث الصوتي أو المرئي"}
+            </Text>
+          </View>
+        ) : null}
+      </View>
+
+      {mediaNotice ? <Text style={styles.notice}>{mediaNotice}</Text> : null}
+
+      {isHost ? (
+        <View style={styles.controlsRow}>
+          <Pressable
+            onPress={() => (micOn && !cameraOn ? stopHostBroadcast() : void startHostBroadcast({ video: false, audio: true }))}
+            style={[styles.ctrlBtn, micOn && !cameraOn && styles.ctrlBtnActive]}
+          >
+            <MaterialIcons name={micOn ? "mic" : "mic-off"} size={16} color="#fff" />
+            <Text style={styles.ctrlText}>صوت فقط</Text>
+          </Pressable>
+          <Pressable
+            onPress={() => (cameraOn ? stopHostBroadcast() : void startHostBroadcast({ video: true, audio: true }))}
+            style={[styles.ctrlBtn, cameraOn && styles.ctrlBtnActive]}
+          >
+            <MaterialIcons name={cameraOn ? "videocam" : "videocam-off"} size={16} color="#fff" />
+            <Text style={styles.ctrlText}>كاميرا</Text>
+          </Pressable>
+          <Pressable
+            onPress={() => (screenSharing ? stopHostBroadcast() : void startHostBroadcast({ video: false, audio: true, screen: true }))}
+            style={[styles.ctrlBtn, screenSharing && styles.ctrlBtnActive]}
+          >
+            <MaterialIcons name="screen-share" size={16} color="#fff" />
+            <Text style={styles.ctrlText}>الشاشة</Text>
+          </Pressable>
+          {recordingStatus === "recording" ? (
+            <Pressable onPress={stopRecording} style={[styles.ctrlBtn, { backgroundColor: danger }]}>
+              <MaterialIcons name="stop-circle" size={16} color="#fff" />
+              <Text style={styles.ctrlText}>إيقاف التسجيل</Text>
+            </Pressable>
+          ) : (
+            <Pressable onPress={() => setShowRecordConsent(true)} style={[styles.ctrlBtn, { backgroundColor: "#8A5A00" }]}>
+              <MaterialIcons name="radio-button-checked" size={16} color={gold} />
+              <Text style={styles.ctrlText}>تسجيل</Text>
+            </Pressable>
+          )}
+        </View>
+      ) : (
+        <View style={styles.controlsRow}>
+          <Pressable
+            onPress={() => setAudioOnly((v) => !v)}
+            style={[styles.ctrlBtn, audioOnly && styles.ctrlBtnActive]}
+          >
+            <MaterialIcons name="data-saver-on" size={16} color="#fff" />
+            <Text style={styles.ctrlText}>{audioOnly ? "تفعيل الفيديو" : "جودة منخفضة (صوت)"}</Text>
+          </Pressable>
+          <Pressable
+            onPress={() => onSendWs({ type: "rtc.request_stream" })}
+            style={styles.ctrlBtn}
+          >
+            <MaterialIcons name="refresh" size={16} color="#fff" />
+            <Text style={styles.ctrlText}>تحديث البث</Text>
+          </Pressable>
+          {canSpeak ? (
+            <Pressable
+              onPress={() => void startHostBroadcast({ video: false, audio: true })}
+              style={[styles.ctrlBtn, { backgroundColor: okGreen }]}
+            >
+              <MaterialIcons name="mic" size={16} color="#fff" />
+              <Text style={styles.ctrlText}>تحدث الآن</Text>
+            </Pressable>
+          ) : null}
+        </View>
+      )}
+
+      {showRecordConsent ? (
+        <View style={styles.consentBox}>
+          <Text style={styles.consentTitle}>تأكيد الموافقة على تسجيل الحصة</Text>
+          <Text style={styles.consentText}>
+            سيتم إشعار جميع الطلاب فوراً ببدء التسجيل وفق سياسة المدرسة، ولن تُسجَّل كاميرات الطلاب دون إذن.
+          </Text>
+          <View style={styles.controlsRow}>
+            <Pressable onPress={() => setShowRecordConsent(false)} style={styles.ctrlBtn}>
+              <Text style={styles.ctrlText}>إلغاء</Text>
+            </Pressable>
+            <Pressable onPress={startRecordingWithConsent} style={[styles.ctrlBtn, { backgroundColor: danger }]}>
+              <Text style={styles.ctrlText}>أوافق وابدأ التسجيل</Text>
+            </Pressable>
+          </View>
+        </View>
+      ) : null}
+
+      {localRecordingUrl && Platform.OS === "web" ? (
+        <Pressable
+          onPress={() => {
+            const a = document.createElement("a");
+            a.href = localRecordingUrl;
+            a.download = `masari-live-recording-${new Date().toISOString().slice(0, 10)}.webm`;
+            a.click();
+          }}
+          style={[styles.ctrlBtn, { backgroundColor: okGreen, justifyContent: "center" }]}
+        >
+          <MaterialIcons name="download" size={16} color="#fff" />
+          <Text style={styles.ctrlText}>تنزيل تسجيل الحصة (WebM)</Text>
+        </Pressable>
+      ) : null}
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  card: { backgroundColor: navy, borderRadius: 14, padding: 10, gap: 8 },
+  topRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 6 },
+  title: { color: "#fff", fontSize: 12, fontWeight: "900", textAlign: "right" },
+  pill: { borderRadius: 999, paddingHorizontal: 8, paddingVertical: 3 },
+  pillLive: { backgroundColor: danger },
+  pillIdle: { backgroundColor: gold },
+  pillText: { fontSize: 10, fontWeight: "900" },
+  recBanner: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "flex-end",
+    gap: 5,
+    backgroundColor: danger,
+    borderRadius: 8,
+    paddingHorizontal: 8,
+    paddingVertical: 5,
+  },
+  recBannerText: { color: "#fff", fontSize: 10, fontWeight: "800" },
+  videoBox: {
+    height: 150,
+    backgroundColor: "#081A30",
+    borderRadius: 10,
+    overflow: "hidden",
+    justifyContent: "center",
+    alignItems: "center",
+  },
+  placeholder: { alignItems: "center", justifyContent: "center", padding: 12, gap: 6 },
+  placeholderText: { color: "#B8D3F4", fontSize: 11, fontWeight: "700", textAlign: "center" },
+  notice: { color: gold, fontSize: 11, fontWeight: "700", textAlign: "right" },
+  controlsRow: { flexDirection: "row", flexWrap: "wrap", gap: 6, justifyContent: "flex-end" },
+  ctrlBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    backgroundColor: "rgba(255,255,255,0.14)",
+    borderRadius: 9,
+    paddingHorizontal: 9,
+    paddingVertical: 6,
+  },
+  ctrlBtnActive: { backgroundColor: sky },
+  ctrlText: { color: "#fff", fontSize: 11, fontWeight: "800" },
+  consentBox: {
+    backgroundColor: "#14355E",
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: gold,
+    padding: 10,
+    gap: 6,
+  },
+  consentTitle: { color: gold, fontSize: 12, fontWeight: "900", textAlign: "right" },
+  consentText: { color: "#E4F0FD", fontSize: 11, lineHeight: 17, textAlign: "right" },
+});

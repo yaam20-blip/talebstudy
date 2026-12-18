@@ -19,6 +19,7 @@ import { captureServerException, serverLogger } from "./observability";
 import { sdk } from "./sdk";
 import { runNotificationWorker } from "../notification-worker";
 import { getNotificationPool } from "../notifications-db";
+import { attachLiveClassroomWebSocket } from "../live-classroom-ws";
 
 const BODY_LIMIT = "1mb";
 const SAFE_REQUEST_ID = /^[a-zA-Z0-9._-]{1,128}$/;
@@ -41,6 +42,7 @@ async function startServer() {
   validateServerEnv();
   const app = express();
   const server = createServer(app);
+  attachLiveClassroomWebSocket(server);
 
   app.set("trust proxy", process.env.TRUST_PROXY === "1" ? 1 : false);
 

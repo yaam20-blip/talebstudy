@@ -79,6 +79,14 @@ export default function TabLayout() {
         }}
       />
       <Tabs.Screen
+        name="live"
+        options={{
+          title: "الفصول المباشرة",
+          tabBarAccessibilityLabel: "الانتقال إلى الفصول المباشرة والسبورة الذكية",
+          tabBarIcon: ({ color }) => <MaterialIcons size={24} name="cast-for-education" color={color as string} />,
+        }}
+      />
+      <Tabs.Screen
         name="exams"
         options={{
           title: "الاختبارات",

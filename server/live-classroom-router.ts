@@ -1,0 +1,233 @@
+import { z } from "zod";
+import { protectedProcedure, router } from "./_core/trpc";
+import { ensureNotificationUser } from "./notifications-db";
+import {
+  appendWhiteboardOpByUserId,
+  closeLivePoll,
+  createLivePoll,
+  createLiveSession,
+  endLiveSession,
+  getLiveRoomState,
+  grantStudentMicByUserId,
+  listLiveSessionsForStudent,
+  listLiveSessionsForTeacher,
+  recordAttendanceHeartbeatByUserId,
+  sendLiveChatMessageByUserId,
+  setHandRaisedByUserId,
+  setStudentWhiteboardPermissionByUserId,
+  shareSessionFile,
+  startLiveSession,
+  switchOrAddWhiteboardPageByUserId,
+  syncSessionFilePageByUserId,
+  toggleLiveChatByUserId,
+  updateRecordingStateByUserId,
+  voteLivePoll,
+} from "./live-classroom-db";
+
+const uuid = z.string().uuid();
+
+const wbOpTypeEnum = z.enum([
+  "stroke",
+  "highlighter",
+  "line",
+  "rect",
+  "circle",
+  "triangle",
+  "arrow",
+  "text",
+  "equation",
+  "image",
+  "move_element",
+  "erase_partial",
+  "clear_page",
+  "undo",
+  "redo",
+]);
+
+export const liveClassroomRouter = router({
+  listForTeacher: protectedProcedure.query(({ ctx }) => listLiveSessionsForTeacher(ctx.user)),
+  listForStudent: protectedProcedure.query(({ ctx }) => listLiveSessionsForStudent(ctx.user)),
+
+  createSession: protectedProcedure
+    .input(
+      z.object({
+        schoolId: uuid,
+        classId: uuid,
+        subjectId: uuid,
+        lessonRecordId: uuid.nullable().optional(),
+        unitNumber: z.string().max(32).optional(),
+        lessonNumber: z.string().max(32).optional(),
+        lessonTitle: z.string().max(200).optional(),
+        title: z.string().trim().min(2).max(200),
+        description: z.string().max(1000).optional(),
+        scheduledStart: z.string().optional(),
+        durationMinutes: z.number().int().min(10).max(240).optional(),
+        startNow: z.boolean().optional(),
+        allowedStudentIds: z.array(uuid).nullable().optional(),
+      }),
+    )
+    .mutation(({ ctx, input }) => createLiveSession(ctx.user, input)),
+
+  startSession: protectedProcedure
+    .input(z.object({ sessionId: uuid }))
+    .mutation(({ ctx, input }) => startLiveSession(ctx.user, input)),
+
+  endSession: protectedProcedure
+    .input(
+      z.object({
+        sessionId: uuid,
+        recordingUrl: z.string().max(1000).nullable().optional(),
+        recordingDurationSec: z.number().int().min(0).max(36000).optional(),
+      }),
+    )
+    .mutation(({ ctx, input }) => endLiveSession(ctx.user, input)),
+
+  roomState: protectedProcedure
+    .input(z.object({ sessionId: uuid }))
+    .query(({ ctx, input }) => getLiveRoomState(ctx.user, input)),
+
+  appendWhiteboardOp: protectedProcedure
+    .input(
+      z.object({
+        sessionId: uuid,
+        pageIndex: z.number().int().min(0).max(100),
+        opId: z.string().min(2).max(64),
+        opType: wbOpTypeEnum,
+        payload: z.record(z.string(), z.unknown()).default({}),
+      }),
+    )
+    .mutation(async ({ ctx, input }) => {
+      const userId = await ensureNotificationUser(ctx.user);
+      return appendWhiteboardOpByUserId(userId, input);
+    }),
+
+  changePage: protectedProcedure
+    .input(
+      z.object({
+        sessionId: uuid,
+        action: z.enum(["switch", "add"]),
+        pageIndex: z.number().int().min(0).max(100).optional(),
+        title: z.string().max(120).optional(),
+        backgroundType: z.enum(["blank", "grid", "lined", "image", "pdf_page"]).optional(),
+        backgroundUrl: z.string().max(1000).optional(),
+      }),
+    )
+    .mutation(async ({ ctx, input }) => {
+      const userId = await ensureNotificationUser(ctx.user);
+      return switchOrAddWhiteboardPageByUserId(userId, input);
+    }),
+
+  setStudentDraw: protectedProcedure
+    .input(
+      z.object({
+        sessionId: uuid,
+        studentUserId: uuid.nullable(),
+        durationMinutes: z.number().int().min(1).max(120).optional(),
+      }),
+    )
+    .mutation(async ({ ctx, input }) => {
+      const userId = await ensureNotificationUser(ctx.user);
+      return setStudentWhiteboardPermissionByUserId(userId, input);
+    }),
+
+  grantStudentMic: protectedProcedure
+    .input(z.object({ sessionId: uuid, studentUserId: uuid.nullable() }))
+    .mutation(async ({ ctx, input }) => {
+      const userId = await ensureNotificationUser(ctx.user);
+      return grantStudentMicByUserId(userId, input);
+    }),
+
+  sendMessage: protectedProcedure
+    .input(
+      z.object({
+        sessionId: uuid,
+        kind: z.enum(["chat", "question"]).default("chat"),
+        body: z.string().trim().min(1).max(1500),
+      }),
+    )
+    .mutation(async ({ ctx, input }) => {
+      const userId = await ensureNotificationUser(ctx.user);
+      return sendLiveChatMessageByUserId(userId, input);
+    }),
+
+  toggleChat: protectedProcedure
+    .input(z.object({ sessionId: uuid, enabled: z.boolean() }))
+    .mutation(async ({ ctx, input }) => {
+      const userId = await ensureNotificationUser(ctx.user);
+      return toggleLiveChatByUserId(userId, input);
+    }),
+
+  raiseHand: protectedProcedure
+    .input(z.object({ sessionId: uuid, raised: z.boolean() }))
+    .mutation(async ({ ctx, input }) => {
+      const userId = await ensureNotificationUser(ctx.user);
+      return setHandRaisedByUserId(userId, input);
+    }),
+
+  heartbeat: protectedProcedure
+    .input(
+      z.object({
+        sessionId: uuid,
+        engaged: z.boolean(),
+        deltaSeconds: z.number().int().min(1).max(60).optional(),
+      }),
+    )
+    .mutation(async ({ ctx, input }) => {
+      const userId = await ensureNotificationUser(ctx.user);
+      return recordAttendanceHeartbeatByUserId(userId, input);
+    }),
+
+  createPoll: protectedProcedure
+    .input(
+      z.object({
+        sessionId: uuid,
+        question: z.string().trim().min(2).max(400),
+        options: z.array(z.string().trim().min(1).max(160)).min(2).max(6),
+        correctOptionIndex: z.number().int().min(0).max(5).nullable().optional(),
+      }),
+    )
+    .mutation(({ ctx, input }) => createLivePoll(ctx.user, input)),
+
+  votePoll: protectedProcedure
+    .input(z.object({ sessionId: uuid, pollId: uuid, optionIndex: z.number().int().min(0).max(5) }))
+    .mutation(({ ctx, input }) => voteLivePoll(ctx.user, input)),
+
+  closePoll: protectedProcedure
+    .input(z.object({ sessionId: uuid, pollId: uuid }))
+    .mutation(({ ctx, input }) => closeLivePoll(ctx.user, input)),
+
+  shareFile: protectedProcedure
+    .input(
+      z.object({
+        sessionId: uuid,
+        title: z.string().trim().min(1).max(200),
+        fileType: z.enum(["pdf", "image", "presentation"]),
+        fileUrl: z.string().trim().min(1).max(2000),
+        pageCount: z.number().int().min(1).max(500).optional(),
+        setAsBoardPage: z.boolean().optional(),
+      }),
+    )
+    .mutation(({ ctx, input }) => shareSessionFile(ctx.user, input)),
+
+  syncFilePage: protectedProcedure
+    .input(z.object({ sessionId: uuid, fileId: uuid, currentPage: z.number().int().min(1).max(500) }))
+    .mutation(async ({ ctx, input }) => {
+      const userId = await ensureNotificationUser(ctx.user);
+      return syncSessionFilePageByUserId(userId, input);
+    }),
+
+  updateRecording: protectedProcedure
+    .input(
+      z.object({
+        sessionId: uuid,
+        consent: z.boolean(),
+        status: z.enum(["none", "recording", "available"]),
+        recordingUrl: z.string().max(2000).nullable().optional(),
+        durationSec: z.number().int().min(0).max(36000).optional(),
+      }),
+    )
+    .mutation(async ({ ctx, input }) => {
+      const userId = await ensureNotificationUser(ctx.user);
+      return updateRecordingStateByUserId(userId, input);
+    }),
+});
