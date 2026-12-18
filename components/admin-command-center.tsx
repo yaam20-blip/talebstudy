@@ -7,6 +7,7 @@ import {
   AdminActionsAndAnnouncementsPanel,
   AdminSmartAiAssistantPanel,
 } from "@/components/admin-operations-panels";
+import { AdminUserManagementCenter } from "@/components/admin-user-management";
 import { SelectDropdown } from "@/components/select-dropdown";
 import { SmartCalendarBar } from "@/components/smart-calendar-bar";
 import { trpc } from "@/lib/trpc";
@@ -29,7 +30,7 @@ const green = "#16865A";
 const orange = "#B54708";
 const red = "#B42318";
 
-type CommandTab = "overview" | "teachers" | "students" | "tasks_exams" | "actions" | "ai";
+type CommandTab = "overview" | "users" | "teachers" | "students" | "tasks_exams" | "actions" | "ai";
 
 export function AdminCommandCenter() {
   const router = useRouter();
@@ -324,6 +325,7 @@ export function AdminCommandCenter() {
         {(
           [
             { id: "overview", label: "اليوم والتنبيهات", icon: "dashboard" },
+            { id: "users", label: "المستخدمون والصلاحيات", icon: "manage-accounts" },
             { id: "teachers", label: "المعلمون والمنهج", icon: "school" },
             { id: "students", label: "الطلاب وأولياء الأمور", icon: "groups" },
             { id: "tasks_exams", label: "المهام والاختبارات", icon: "assignment" },
@@ -480,6 +482,9 @@ export function AdminCommandCenter() {
           ) : null}
         </>
       ) : null}
+
+      {/* 1.5) مركز إدارة المستخدمين والهوية والصلاحيات */}
+      {activeTab === "users" ? <AdminUserManagementCenter schoolId={activeSchoolId} /> : null}
 
       {/* 2) متابعة المعلمين وتنفيذ المنهج */}
       {activeTab === "teachers" ? (

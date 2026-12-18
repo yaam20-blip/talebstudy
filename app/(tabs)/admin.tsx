@@ -2,6 +2,7 @@ import { MaterialIcons } from "@expo/vector-icons";
 import { useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 
+import { AdminUserManagementCenter } from "@/components/admin-user-management";
 import { ScreenContainer } from "@/components/screen-container";
 import { SchoolReportsPanel } from "@/components/school-reports-panel";
 import { SelectDropdown } from "@/components/select-dropdown";
@@ -22,10 +23,11 @@ const border = "#D7E1EC";
 const emptySchoolId = "00000000-0000-0000-0000-000000000000";
 const PAGE_SIZE = 20;
 
-type AdminTab = "members" | "structure" | "timetable" | "assignments" | "reports" | "audit";
+type AdminTab = "users" | "members" | "structure" | "timetable" | "assignments" | "reports" | "audit";
 
 const ADMIN_TABS: { id: AdminTab; label: string; icon: keyof typeof MaterialIcons.glyphMap }[] = [
-  { id: "members", label: "العضويات", icon: "group-add" },
+  { id: "users", label: "المستخدمون والصلاحيات", icon: "manage-accounts" },
+  { id: "members", label: "العضويات والدعوات", icon: "group-add" },
   { id: "structure", label: "الصفوف والمواد", icon: "class" },
   { id: "timetable", label: "الجداول والحصص", icon: "schedule" },
   { id: "assignments", label: "التكليفات", icon: "assignment-ind" },
@@ -34,7 +36,7 @@ const ADMIN_TABS: { id: AdminTab; label: string; icon: keyof typeof MaterialIcon
 ];
 
 export default function SchoolAdminScreen() {
-  const [activeTab, setActiveTab] = useState<AdminTab>("members");
+  const [activeTab, setActiveTab] = useState<AdminTab>("users");
   const [membersPage, setMembersPage] = useState(0);
   const [linksPage, setLinksPage] = useState(0);
   const [assignmentsPage, setAssignmentsPage] = useState(0);
@@ -439,6 +441,10 @@ export default function SchoolAdminScreen() {
             </Pressable>
           ))}
         </ScrollView>
+
+        {activeTab === "users" && activeSchoolId ? (
+          <AdminUserManagementCenter schoolId={activeSchoolId} />
+        ) : null}
 
         {activeTab === "members" ? (
           <>

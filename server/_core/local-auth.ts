@@ -15,6 +15,7 @@ import { getSessionCookieName, getSessionCookieOptions } from "./cookies";
 import { sendPasswordResetEmail } from "./mailer";
 import { captureServerException } from "./observability";
 import { DUMMY_PASSWORD_HASH, hashPassword, verifyPassword } from "./password";
+import { getNotificationPool } from "../notifications-db";
 import { sdk } from "./sdk";
 
 const registerSchema = z.object({
@@ -141,6 +142,23 @@ export function registerLocalAuthRoutes(app: Express) {
         res.status(401).json({
           error: "invalid_credentials",
           message: "البريد الإلكتروني أو كلمة المرور غير صحيحة.",
+        });
+        return;
+      }
+
+      // التحقق من عدم إيقاف الحساب على مستوى الخادم
+      const statusCheck = await getNotificationPool()
+        .query<{ accountStatus: string; mustChangePassword: boolean }>(
+          `SELECT COALESCE(account_status, 'active') AS "accountStatus",
+                  COALESCE(must_change_password, false) AS "mustChangePassword"
+           FROM app_users WHERE id = $1 LIMIT 1`,
+          [record.id],
+        )
+        .catch(() => null);
+      if (statusCheck?.rows[0]?.accountStatus === "suspended") {
+        res.status(403).json({
+          error: "account_suspended",
+          message: "تم إيقاف هذا الحساب من قِبل إدارة المدرسة. يرجى التواصل مع الإدارة لإعادة التفعيل.",
         });
         return;
       }
