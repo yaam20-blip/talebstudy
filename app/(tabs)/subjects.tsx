@@ -5,6 +5,7 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 
 import { ScreenContainer } from "@/components/screen-container";
 import { StudyDataStateCard } from "@/components/study-data-state";
+import { SubjectLibraryPanel } from "@/components/subject-library-panel";
 import { statusColor, statusLabel, useStudy } from "@/lib/study-store";
 
 const ink = "#12233B";
@@ -13,7 +14,7 @@ const skyText = "#1D5FAF";
 
 export default function SubjectsScreen() {
   const router = useRouter();
-  const { subjects, tasks, getSubject, dataState } = useStudy();
+  const { subjects, tasks, role, getSubject, dataState } = useStudy();
   const [expandedSubjectId, setExpandedSubjectId] = useState<string | null>(null);
   const canShowContent = dataState === "ready" || dataState === "demo";
 
@@ -169,6 +170,7 @@ export default function SubjectsScreen() {
                   );
                 })}
             </View>
+            <SubjectLibraryPanel role={role} filterSubjectId={expandedSubjectId} />
           </>
         )}
       </ScrollView>

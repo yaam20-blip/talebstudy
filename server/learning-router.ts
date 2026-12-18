@@ -24,6 +24,9 @@ const uuid = z.string().uuid();
 const hhmm = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "الوقت يجب أن يكون بصيغة HH:MM");
 const dateStr = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "التاريخ يجب أن يكون بصيغة YYYY-MM-DD");
 
+const SAFE_INTERNAL_UPLOAD_PATH =
+  /^\/api\/uploads\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 const safeAttachmentUrl = z
   .string()
   .trim()
@@ -31,6 +34,7 @@ const safeAttachmentUrl = z
   .refine(
     (value) => {
       if (!value) return true;
+      if (SAFE_INTERNAL_UPLOAD_PATH.test(value)) return true;
       try {
         const parsed = new URL(value);
         return parsed.protocol === "https:" || parsed.protocol === "http:";
@@ -38,7 +42,7 @@ const safeAttachmentUrl = z
         return false;
       }
     },
-    { message: "رابط المرفق يجب أن يبدأ بـ https:// أو http://." },
+    { message: "رابط المرفق يجب أن يبدأ بـ https:// أو http:// أو يكون مرفقًا مرفوعًا." },
   )
   .optional()
   .nullable();

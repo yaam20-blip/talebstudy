@@ -30,6 +30,7 @@ services:
       APP_ID: "${APP_ID:-talebstudy}"
       APP_TIMEZONE: "${APP_TIMEZONE:-Asia/Riyadh}"
       RUN_MIGRATIONS_ON_START: "true"
+      UPLOADS_DIR: "/app/uploads"
       PG_POOL_MAX: "${PG_POOL_MAX:-15}"
       POSTGRES_DATABASE_URL: "postgresql://${PROD_DB_USER:-talebstudy}:${PROD_DB_PASSWORD:?PROD_DB_PASSWORD is required}@db:5432/${PROD_DB_NAME:-talebstudy_prod}"
       JWT_SECRET: "${JWT_SECRET:?JWT_SECRET (min 32 chars) is required}"
@@ -41,6 +42,8 @@ services:
       RESEND_API_KEY: "${RESEND_API_KEY:-}"
       MAIL_FROM: "${MAIL_FROM:-مذاكرتي اليومية <no-reply@talebstudy.app>}"
       SENTRY_DSN: "${SENTRY_DSN:-}"
+    volumes:
+      - talebstudy_prod_uploads:/app/uploads
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:3000/api/ready || exit 1"]
       interval: 15s
@@ -90,5 +93,6 @@ services:
 
 volumes:
   talebstudy_prod_pgdata:
+  talebstudy_prod_uploads:
   talebstudy_caddy_data:
   talebstudy_caddy_config:

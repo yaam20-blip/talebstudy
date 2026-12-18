@@ -32,6 +32,7 @@ services:
       APP_ID: "${APP_ID:-talebstudy}"
       APP_TIMEZONE: "${APP_TIMEZONE:-Asia/Riyadh}"
       RUN_MIGRATIONS_ON_START: "true"
+      UPLOADS_DIR: "/app/uploads"
       PG_POOL_MAX: "10"
       POSTGRES_DATABASE_URL: "postgresql://talebstudy:${STAGING_DB_PASSWORD:-talebstudy_staging_pass}@db:5432/talebstudy_staging"
       JWT_SECRET: "${STAGING_JWT_SECRET:-staging-jwt-secret-replace-before-public-prod-2026}"
@@ -40,6 +41,8 @@ services:
       RESEND_API_KEY: "${RESEND_API_KEY:-}"
       MAIL_FROM: "${MAIL_FROM:-}"
       SENTRY_DSN: "${SENTRY_DSN:-}"
+    volumes:
+      - talebstudy_staging_uploads:/app/uploads
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:3000/api/ready || exit 1"]
       interval: 10s
@@ -61,3 +64,4 @@ services:
 
 volumes:
   talebstudy_staging_pgdata:
+  talebstudy_staging_uploads:

@@ -70,11 +70,17 @@ export async function requireAdminInSchool(user: LearningUser, schoolId: string)
   return appUserId;
 }
 
+const SAFE_INTERNAL_UPLOAD_PATH =
+  /^\/api\/uploads\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 export function normalizeSafeAttachmentUrl(raw: string | null | undefined): string | null {
   const trimmed = raw?.trim();
   if (!trimmed) return null;
   if (trimmed.length > 1000) {
     throw new TRPCError({ code: "BAD_REQUEST", message: "رابط المرفق طويل جدًا." });
+  }
+  if (SAFE_INTERNAL_UPLOAD_PATH.test(trimmed)) {
+    return trimmed;
   }
   try {
     const parsed = new URL(trimmed);

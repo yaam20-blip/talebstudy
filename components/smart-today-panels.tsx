@@ -1,6 +1,6 @@
 import { MaterialIcons } from "@expo/vector-icons";
 import { useState } from "react";
-import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { Linking, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 
 import {
   ARABIC_WEEKDAYS,
@@ -12,6 +12,7 @@ import {
   type LessonStatus,
   type ReviewActivityType,
 } from "@/shared/learning";
+import { pickAndUploadWebFile, resolveAttachmentHref } from "@/lib/uploads";
 import { trpc } from "@/lib/trpc";
 import type { StudyTask } from "@/lib/study-store";
 
@@ -413,11 +414,31 @@ export function TaskDetailAndReviewCard({
 }) {
   const [revealedIds, setRevealedIds] = useState<Record<string, boolean>>({});
   const [attachmentInput, setAttachmentInput] = useState(task.attachmentUrl ?? "");
+  const [uploading, setUploading] = useState(false);
+  const [uploadMsg, setUploadMsg] = useState<string | null>(null);
 
   const activitiesQuery = trpc.learning.reviewActivities.useQuery(
     { lessonRecordId: task.lessonRecordId! },
     { enabled: Boolean(task.lessonRecordId), retry: false },
   );
+
+  const handleUploadHomeworkFile = async () => {
+    setUploadMsg(null);
+    setUploading(true);
+    try {
+      const uploaded = await pickAndUploadWebFile({ scope: "homework", taskId: task.id });
+      if (!uploaded) return;
+      setAttachmentInput(uploaded.url);
+      onSaveAttachment?.(task.id, uploaded.url);
+      setUploadMsg(`تم رفع «${uploaded.fileName}» وربطه بالواجب بنجاح.`);
+    } catch (err) {
+      setUploadMsg(err instanceof Error ? err.message : "تعذر رفع الملف.");
+    } finally {
+      setUploading(false);
+    }
+  };
+
+  const activeAttachmentHref = resolveAttachmentHref(attachmentInput || task.attachmentUrl);
 
   return (
     <View style={styles.detailBox}>
@@ -440,25 +461,48 @@ export function TaskDetailAndReviewCard({
       ) : null}
 
       {onSaveAttachment ? (
-        <View style={styles.attachRow}>
-          <TextInput
-            value={attachmentInput}
-            onChangeText={setAttachmentInput}
-            placeholder="رابط صورة أو ملف الإجابة (اختياري)"
-            placeholderTextColor={muted}
-            style={[styles.input, { flex: 1, marginBottom: 0 }]}
-            textAlign="right"
-            autoCapitalize="none"
-          />
-          <Pressable
-            onPress={() => {
-              if (attachmentInput.trim()) onSaveAttachment(task.id, attachmentInput.trim());
-            }}
-            style={styles.secondaryBtn}
-          >
-            <Text style={styles.secondaryBtnText}>إرفاق</Text>
-          </Pressable>
-        </View>
+        <>
+          <View style={styles.attachRow}>
+            <TextInput
+              value={attachmentInput}
+              onChangeText={setAttachmentInput}
+              placeholder="رابط صورة أو ملف الإجابة (أو ارفع ملفًا)"
+              placeholderTextColor={muted}
+              style={[styles.input, { flex: 1, marginBottom: 0 }]}
+              textAlign="right"
+              autoCapitalize="none"
+            />
+            {Platform.OS === "web" ? (
+              <Pressable
+                onPress={() => void handleUploadHomeworkFile()}
+                disabled={uploading}
+                style={styles.secondaryBtn}
+                accessibilityRole="button"
+              >
+                <Text style={styles.secondaryBtnText}>{uploading ? "رفع..." : "رفع ملف"}</Text>
+              </Pressable>
+            ) : null}
+            <Pressable
+              onPress={() => {
+                if (attachmentInput.trim()) onSaveAttachment(task.id, attachmentInput.trim());
+              }}
+              style={styles.secondaryBtn}
+              accessibilityRole="button"
+            >
+              <Text style={styles.secondaryBtnText}>إرفاق</Text>
+            </Pressable>
+          </View>
+          {uploadMsg ? <Text style={styles.infoNote}>{uploadMsg}</Text> : null}
+          {activeAttachmentHref ? (
+            <Pressable
+              onPress={() => void Linking.openURL(activeAttachmentHref)}
+              style={styles.revealBtn}
+              accessibilityRole="link"
+            >
+              <Text style={styles.revealBtnText}>فتح المرفق المرفوع</Text>
+            </Pressable>
+          ) : null}
+        </>
       ) : null}
 
       {activitiesQuery.data?.length ? (
