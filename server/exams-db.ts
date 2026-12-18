@@ -8,6 +8,9 @@ export type ExamUser = { openId: string; name?: string | null; email?: string | 
 export const EXAM_QUESTION_TYPES = ["mcq", "true_false", "fill_blank", "short_answer", "essay"] as const;
 export type ExamQuestionType = (typeof EXAM_QUESTION_TYPES)[number];
 
+export const EXAM_KINDS = ["weekly", "diagnostic"] as const;
+export type ExamKind = (typeof EXAM_KINDS)[number];
+
 const OBJECTIVE_TYPES = new Set<ExamQuestionType>(["mcq", "true_false", "fill_blank"]);
 
 function normalizeAnswer(value: string | undefined | null): string {
@@ -78,9 +81,11 @@ export async function createWeeklyExam(
     classId: string;
     subjectId: string;
     title: string;
+    examKind?: ExamKind;
     weekStart?: string;
     weekEnd?: string;
-    lessonRecordIds: string[];
+    lessonRecordIds?: string[];
+    bankQuestionIds?: string[];
     durationMinutes?: number;
     scheduledAt?: Date | null;
     passPercent?: number;
@@ -98,6 +103,7 @@ export async function createWeeklyExam(
   const actorId = await ensureNotificationUser(user);
   const memberships = await getRoleMemberships(user);
   const isAdmin = memberships.some((m) => m.schoolId === input.schoolId && m.role === "school_admin");
+  const examKind: ExamKind = input.examKind ?? "weekly";
   const pool = getNotificationPool();
   const client = await pool.connect();
 
@@ -116,42 +122,55 @@ export async function createWeeklyExam(
       }
     }
 
-    const uniqueLessonIds = Array.from(new Set(input.lessonRecordIds));
-    const lessonsRes = await client.query<{
-      id: string;
-      lessonTitle: string;
-      lessonTopic: string;
-      subjectName: string;
-    }>(
-      `SELECT lr.id, COALESCE(lr.lesson_title, 'درس') AS "lessonTitle",
-              COALESCE(lr.lesson_topic, '') AS "lessonTopic",
-              s.name AS "subjectName"
-       FROM lesson_records lr
-       JOIN subjects s ON s.id = lr.subject_id
-       WHERE lr.id = ANY($1::uuid[])
-         AND lr.school_id = $2 AND lr.class_id = $3 AND lr.subject_id = $4
-         AND lr.approved_at IS NOT NULL`,
-      [uniqueLessonIds, input.schoolId, input.classId, input.subjectId],
-    );
-
-    if (lessonsRes.rows.length !== uniqueLessonIds.length) {
+    const uniqueLessonIds = Array.from(new Set(input.lessonRecordIds ?? []));
+    if (examKind === "weekly" && uniqueLessonIds.length === 0) {
       throw new TRPCError({
         code: "BAD_REQUEST",
-        message: "يجب أن تكون جميع الدروس المختارة للاختبار الأسبوعي دروساً معتمدة لنفس الصف والمادة.",
+        message: "يجب اختيار درس معتمد واحد على الأقل للاختبار الأسبوعي.",
       });
     }
 
-    const lessonMap = new Map(lessonsRes.rows.map((l) => [l.id, l]));
+    let lessonMap = new Map<
+      string,
+      { id: string; lessonTitle: string; lessonTopic: string; subjectName: string }
+    >();
+    if (uniqueLessonIds.length > 0) {
+      const lessonsRes = await client.query<{
+        id: string;
+        lessonTitle: string;
+        lessonTopic: string;
+        subjectName: string;
+      }>(
+        `SELECT lr.id, COALESCE(lr.lesson_title, 'درس') AS "lessonTitle",
+                COALESCE(lr.lesson_topic, '') AS "lessonTopic",
+                s.name AS "subjectName"
+         FROM lesson_records lr
+         JOIN subjects s ON s.id = lr.subject_id
+         WHERE lr.id = ANY($1::uuid[])
+           AND lr.school_id = $2 AND lr.class_id = $3 AND lr.subject_id = $4
+           AND lr.approved_at IS NOT NULL`,
+        [uniqueLessonIds, input.schoolId, input.classId, input.subjectId],
+      );
+
+      if (lessonsRes.rows.length !== uniqueLessonIds.length) {
+        throw new TRPCError({
+          code: "BAD_REQUEST",
+          message: "يجب أن تكون جميع الدروس المختارة للاختبار الأسبوعي دروساً معتمدة لنفس الصف والمادة.",
+        });
+      }
+      lessonMap = new Map(lessonsRes.rows.map((l) => [l.id, l]));
+    }
+
     const todayStr = new Date().toISOString().slice(0, 10);
     const weekStart = input.weekStart ?? todayStr;
     const weekEnd = input.weekEnd ?? todayStr;
 
     const examRes = await client.query<{ id: string }>(
       `INSERT INTO weekly_exams (
-         school_id, class_id, subject_id, created_by, title,
+         school_id, class_id, subject_id, created_by, title, exam_kind,
          week_start, week_end, lesson_record_ids, duration_minutes, scheduled_at, pass_percent, published
        )
-       VALUES ($1, $2, $3, $4, $5, $6::date, $7::date, $8::jsonb, $9, $10, $11, true)
+       VALUES ($1, $2, $3, $4, $5, $6, $7::date, $8::date, $9::jsonb, $10, $11, $12, true)
        RETURNING id`,
       [
         input.schoolId,
@@ -159,6 +178,7 @@ export async function createWeeklyExam(
         input.subjectId,
         actorId,
         input.title.trim(),
+        examKind,
         weekStart,
         weekEnd,
         JSON.stringify(uniqueLessonIds),
@@ -214,7 +234,54 @@ export async function createWeeklyExam(
       }
     }
 
-    // 2) إضافة أي أسئلة مخصصة أدخلها المعلم (اختيار متعدد، صح/خطأ، مسائل، مقالي).
+    // 2) سحب الأسئلة المختارة من بنك الأسئلة الدائم لنفس المدرسة والمادة.
+    const uniqueBankIds = Array.from(new Set(input.bankQuestionIds ?? []));
+    if (uniqueBankIds.length > 0) {
+      const qbRes = await client.query<{
+        id: string;
+        topicLabel: string;
+        questionType: ExamQuestionType;
+        prompt: string;
+        options: string[] | null;
+        correctAnswer: string | null;
+        points: number;
+      }>(
+        `SELECT id, topic_label AS "topicLabel", question_type AS "questionType",
+                prompt, options, correct_answer AS "correctAnswer", points
+         FROM question_bank
+         WHERE id = ANY($1::uuid[])
+           AND school_id = $2
+           AND subject_id = $3`,
+        [uniqueBankIds, input.schoolId, input.subjectId],
+      );
+      if (qbRes.rows.length !== uniqueBankIds.length) {
+        throw new TRPCError({
+          code: "BAD_REQUEST",
+          message: "بعض الأسئلة المختارة من البنك لا تتبع نفس المدرسة والمادة.",
+        });
+      }
+      const qbById = new Map(qbRes.rows.map((r) => [r.id, r]));
+      for (const qbId of uniqueBankIds) {
+        const row = qbById.get(qbId);
+        if (!row) continue;
+        await client.query(
+          `INSERT INTO exam_questions (exam_id, lesson_record_id, topic_label, question_type, prompt, options, correct_answer, points, sort_order)
+           VALUES ($1, NULL, $2, $3, $4, $5::jsonb, $6, $7, $8)`,
+          [
+            examId,
+            row.topicLabel,
+            row.questionType,
+            row.prompt,
+            row.options ? JSON.stringify(row.options) : null,
+            row.correctAnswer,
+            row.points,
+            sortOrder++,
+          ],
+        );
+      }
+    }
+
+    // 3) إضافة أي أسئلة مخصصة أدخلها المعلم (اختيار متعدد، صح/خطأ، مسائل، مقالي).
     for (const q of input.customQuestions ?? []) {
       const lesson = q.lessonRecordId ? lessonMap.get(q.lessonRecordId) : undefined;
       await client.query(
@@ -250,6 +317,7 @@ export async function createWeeklyExam(
       [input.classId, input.schoolId],
     );
     const studentIds = studentsRes.rows.map((r) => r.id);
+    const kindLabel = examKind === "diagnostic" ? "تشخيصي" : "أسبوعي";
     if (studentIds.length > 0) {
       await client.query(
         `INSERT INTO notification_events (recipient_id, type, title, body, data, scheduled_for, dedupe_key, status)
@@ -258,9 +326,9 @@ export async function createWeeklyExam(
          ON CONFLICT (dedupe_key) DO NOTHING`,
         [
           studentIds,
-          `اختبار أسبوعي جديد: ${input.title.trim()}`,
-          `تم نشر اختبار أسبوعي على دروس هذا الأسبوع (${sortOrder} أسئلة · ${input.durationMinutes ?? 30} دقيقة).`,
-          JSON.stringify({ examId }),
+          `اختبار ${kindLabel} جديد: ${input.title.trim()}`,
+          `تم نشر اختبار ${kindLabel} (${sortOrder} أسئلة · ${input.durationMinutes ?? 30} دقيقة).`,
+          JSON.stringify({ examId, examKind }),
           examId,
         ],
       );
@@ -274,13 +342,13 @@ export async function createWeeklyExam(
         action: "exam.create",
         targetType: "weekly_exam",
         targetId: examId,
-        after: { title: input.title, questionCount: sortOrder, lessonsCount: uniqueLessonIds.length },
+        after: { title: input.title, examKind, questionCount: sortOrder, lessonsCount: uniqueLessonIds.length },
       },
       client,
     );
 
     await client.query("COMMIT");
-    return { examId, questionCount: sortOrder, notifiedStudents: studentIds.length };
+    return { examId, examKind, questionCount: sortOrder, notifiedStudents: studentIds.length };
   } catch (error) {
     await client.query("ROLLBACK");
     throw error;
@@ -312,7 +380,7 @@ export async function listMyExams(user: ExamUser, input?: { asRole?: SchoolRole;
 
   if (effectiveRole === "student") {
     const res = await pool.query(
-      `SELECT we.id, we.title, we.duration_minutes AS "durationMinutes", we.pass_percent AS "passPercent",
+      `SELECT we.id, we.title, we.exam_kind AS "examKind", we.duration_minutes AS "durationMinutes", we.pass_percent AS "passPercent",
               we.week_start::text AS "weekStart", we.week_end::text AS "weekEnd",
               s.name AS "subjectName", s.color AS "subjectColor",
               c.name AS "className", COALESCE(t.name, t.open_id) AS "teacherName",
@@ -339,7 +407,7 @@ export async function listMyExams(user: ExamUser, input?: { asRole?: SchoolRole;
 
   if (effectiveRole === "parent") {
     const res = await pool.query(
-      `SELECT we.id, we.title, we.duration_minutes AS "durationMinutes", we.pass_percent AS "passPercent",
+      `SELECT we.id, we.title, we.exam_kind AS "examKind", we.duration_minutes AS "durationMinutes", we.pass_percent AS "passPercent",
               we.week_start::text AS "weekStart", we.week_end::text AS "weekEnd",
               s.name AS "subjectName", s.color AS "subjectColor",
               c.name AS "className", COALESCE(stu.name, stu.open_id) AS "studentName",
@@ -367,7 +435,7 @@ export async function listMyExams(user: ExamUser, input?: { asRole?: SchoolRole;
   }
 
   const res = await pool.query(
-    `SELECT we.id, we.title, we.duration_minutes AS "durationMinutes", we.pass_percent AS "passPercent",
+    `SELECT we.id, we.title, we.exam_kind AS "examKind", we.duration_minutes AS "durationMinutes", we.pass_percent AS "passPercent",
             we.week_start::text AS "weekStart", we.week_end::text AS "weekEnd",
             s.name AS "subjectName", s.color AS "subjectColor",
             c.name AS "className",
@@ -398,13 +466,14 @@ export async function getExamDetails(user: ExamUser, examId: string) {
     subjectId: string;
     createdBy: string;
     title: string;
+    examKind: ExamKind;
     durationMinutes: number;
     passPercent: number;
     subjectName: string;
     className: string;
   }>(
     `SELECT we.id, we.school_id AS "schoolId", we.class_id AS "classId", we.subject_id AS "subjectId",
-            we.created_by AS "createdBy", we.title, we.duration_minutes AS "durationMinutes",
+            we.created_by AS "createdBy", we.title, we.exam_kind AS "examKind", we.duration_minutes AS "durationMinutes",
             we.pass_percent AS "passPercent", s.name AS "subjectName", c.name AS "className"
      FROM weekly_exams we
      JOIN subjects s ON s.id = we.subject_id

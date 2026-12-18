@@ -91,6 +91,19 @@ services:
       - -c
       - "while true; do /bin/sh /usr/local/bin/pg-backup.sh || true; sleep 86400; done"
 
+  cron:
+    image: alpine:3.20
+    restart: unless-stopped
+    depends_on:
+      api:
+        condition: service_healthy
+    environment:
+      CRON_SECRET: "${CRON_SECRET:?CRON_SECRET (min 24 chars) is required}"
+    entrypoint:
+      - /bin/sh
+      - -c
+      - "while true; do sleep 300; wget -qO- --header=\"Authorization: Bearer $${CRON_SECRET}\" --post-data=\"\" http://api:3000/api/scheduled/notifications >/dev/null 2>&1 || true; done"
+
 volumes:
   talebstudy_prod_pgdata:
   talebstudy_prod_uploads:

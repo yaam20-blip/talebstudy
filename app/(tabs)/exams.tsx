@@ -2,6 +2,7 @@ import { MaterialIcons } from "@expo/vector-icons";
 import { useEffect, useRef, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 
+import { QuestionBankPanel } from "@/components/question-bank-panel";
 import { ScreenContainer } from "@/components/screen-container";
 import { StudyDataStateCard } from "@/components/study-data-state";
 import { DEMO_MODE } from "@/constants/app-mode";
@@ -79,7 +80,14 @@ export default function WeeklyExamsScreen() {
                 <View key={`${exam.id}-${exam.studentId ?? "self"}`} style={styles.card}>
                   <View style={styles.rowBetween}>
                     <View style={{ flex: 1 }}>
-                      <Text style={styles.cardTitle}>{exam.title}</Text>
+                      <View style={styles.titleBadgeRow}>
+                        <Text style={styles.cardTitle}>{exam.title}</Text>
+                        {exam.examKind === "diagnostic" ? (
+                          <View style={styles.diagnosticBadge}>
+                            <Text style={styles.diagnosticBadgeText}>تشخيصي</Text>
+                          </View>
+                        ) : null}
+                      </View>
                       <Text style={styles.meta}>
                         {exam.subjectName} · {exam.className} · {exam.questionCount} أسئلة · {exam.durationMinutes} دقيقة
                         {exam.studentName ? ` · الطالب: ${exam.studentName}` : ""}
@@ -176,7 +184,9 @@ function TeacherExamBuilder({ onCreated }: { onCreated: () => void }) {
   const [schoolId, setSchoolId] = useState<string | null>(null);
   const [classId, setClassId] = useState<string | null>(null);
   const [subjectId, setSubjectId] = useState<string | null>(null);
+  const [examKind, setExamKind] = useState<"weekly" | "diagnostic">("weekly");
   const [selectedLessons, setSelectedLessons] = useState<string[]>([]);
+  const [selectedBankIds, setSelectedBankIds] = useState<string[]>([]);
   const [title, setTitle] = useState("");
   const [duration, setDuration] = useState("30");
   const [customEssay, setCustomEssay] = useState("");
@@ -203,9 +213,26 @@ function TeacherExamBuilder({ onCreated }: { onCreated: () => void }) {
     setSelectedLessons((cur) => (cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id]));
   };
 
+  const toggleBankQuestion = (id: string) => {
+    setSelectedBankIds((cur) => (cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id]));
+  };
+
   const handleCreate = async () => {
-    if (!activeSchoolId || !activeClassId || !activeSubjectId || !selectedLessons.length || title.trim().length < 2) {
-      setStatusMsg("أدخل عنوان الاختبار واختر درساً معتمداً واحداً على الأقل من دروس الأسبوع.");
+    if (!activeSchoolId || !activeClassId || !activeSubjectId || title.trim().length < 2) {
+      setStatusMsg("أدخل عنوان الاختبار واختر المدرسة والصف والمادة.");
+      return;
+    }
+    if (examKind === "weekly" && !selectedLessons.length) {
+      setStatusMsg("اختر درساً معتمداً واحداً على الأقل من دروس الأسبوع للاختبار الأسبوعي.");
+      return;
+    }
+    if (
+      examKind === "diagnostic" &&
+      !selectedBankIds.length &&
+      !customEssay.trim() &&
+      !selectedLessons.length
+    ) {
+      setStatusMsg("اختر سؤالاً من بنك الأسئلة أو أضف سؤالاً مخصصاً للاختبار التشخيصي.");
       return;
     }
     try {
@@ -214,12 +241,14 @@ function TeacherExamBuilder({ onCreated }: { onCreated: () => void }) {
         classId: activeClassId,
         subjectId: activeSubjectId,
         title: title.trim(),
+        examKind,
         lessonRecordIds: selectedLessons,
+        bankQuestionIds: selectedBankIds.length ? selectedBankIds : undefined,
         durationMinutes: Math.max(5, Math.min(180, Number(duration) || 30)),
         customQuestions: customEssay.trim()
           ? [
               {
-                lessonRecordId: selectedLessons[0],
+                lessonRecordId: selectedLessons[0] ?? null,
                 questionType: "essay",
                 prompt: customEssay.trim(),
                 points: 4,
@@ -230,17 +259,39 @@ function TeacherExamBuilder({ onCreated }: { onCreated: () => void }) {
       setTitle("");
       setCustomEssay("");
       setSelectedLessons([]);
-      setStatusMsg(`تم نشر الاختبار الأسبوعي بنجاح (${res.questionCount} أسئلة · تم إشعار ${res.notifiedStudents} طالب).`);
+      setSelectedBankIds([]);
+      setStatusMsg(
+        `تم نشر الاختبار ${examKind === "diagnostic" ? "التشخيصي" : "الأسبوعي"} بنجاح (${res.questionCount} أسئلة · تم إشعار ${res.notifiedStudents} طالب).`,
+      );
       onCreated();
     } catch (error) {
-      setStatusMsg(error instanceof Error ? error.message : "تعذر إنشاء الاختبار الأسبوعي.");
+      setStatusMsg(error instanceof Error ? error.message : "تعذر إنشاء الاختبار.");
     }
   };
 
   return (
     <View style={styles.card}>
-      <Text style={styles.cardTitle}>إنشاء اختبار أسبوعي من الدروس المعتمدة</Text>
-      <Text style={styles.meta}>يجمع النظام أسئلة الدروس التي اعتمدتها خلال الأسبوع تلقائياً ويربط كل سؤال بموضوع درسه.</Text>
+      <Text style={styles.cardTitle}>إنشاء اختبار أسبوعي أو تشخيصي</Text>
+      <Text style={styles.meta}>يجمع النظام أسئلة الدروس المعتمدة أو بنك الأسئلة الدائم ويربط كل سؤال بموضوعه.</Text>
+
+      <View style={styles.chipsRow}>
+        <Pressable
+          onPress={() => setExamKind("weekly")}
+          style={[styles.chip, examKind === "weekly" && styles.chipActive]}
+        >
+          <Text style={[styles.chipText, examKind === "weekly" && styles.chipTextActive]}>
+            اختبار أسبوعي
+          </Text>
+        </Pressable>
+        <Pressable
+          onPress={() => setExamKind("diagnostic")}
+          style={[styles.chip, examKind === "diagnostic" && styles.chipActive]}
+        >
+          <Text style={[styles.chipText, examKind === "diagnostic" && styles.chipTextActive]}>
+            اختبار تشخيصي (قبل الوحدة)
+          </Text>
+        </Pressable>
+      </View>
 
       {(schoolsQuery.data?.length ?? 0) > 1 ? (
         <View style={styles.chipsRow}>
@@ -252,6 +303,7 @@ function TeacherExamBuilder({ onCreated }: { onCreated: () => void }) {
                 setClassId(null);
                 setSubjectId(null);
                 setSelectedLessons([]);
+                setSelectedBankIds([]);
               }}
               style={[styles.chip, activeSchoolId === sch.id && styles.chipActive]}
             >
@@ -270,7 +322,7 @@ function TeacherExamBuilder({ onCreated }: { onCreated: () => void }) {
       </View>
       <View style={styles.chipsRow}>
         {subjectsQuery.data?.map((s) => (
-          <Pressable key={s.id} onPress={() => { setSubjectId(s.id); setSelectedLessons([]); }} style={[styles.chip, activeSubjectId === s.id && styles.chipActive]}>
+          <Pressable key={s.id} onPress={() => { setSubjectId(s.id); setSelectedLessons([]); setSelectedBankIds([]); }} style={[styles.chip, activeSubjectId === s.id && styles.chipActive]}>
             <Text style={[styles.chipText, activeSubjectId === s.id && styles.chipTextActive]}>{s.name}</Text>
           </Pressable>
         ))}
@@ -296,6 +348,13 @@ function TeacherExamBuilder({ onCreated }: { onCreated: () => void }) {
       ) : (
         <Text style={styles.muted}>لا توجد دروس معتمدة مؤخراً لهذا الصف والمادة. اعتمد درساً من شاشة «اليوم» أولاً.</Text>
       )}
+
+      <QuestionBankPanel
+        schoolId={activeSchoolId}
+        subjectId={activeSubjectId}
+        selectedIds={selectedBankIds}
+        onToggleSelect={toggleBankQuestion}
+      />
 
       <TextInput
         value={customEssay}
@@ -534,6 +593,9 @@ const styles = StyleSheet.create({
   sectionTitle: { color: ink, fontSize: 16, fontWeight: "900", textAlign: "right", marginTop: 14, marginBottom: 10 },
   card: { backgroundColor: "#fff", borderRadius: 18, borderWidth: 1, borderColor: "#D7E1EC", padding: 14, marginBottom: 12 },
   cardTitle: { color: navy, fontSize: 15, fontWeight: "900", textAlign: "right" },
+  titleBadgeRow: { flexDirection: "row", alignItems: "center", gap: 8, flexWrap: "wrap" },
+  diagnosticBadge: { backgroundColor: "#FEF3C7", borderRadius: 8, paddingHorizontal: 8, paddingVertical: 2 },
+  diagnosticBadgeText: { color: "#92400E", fontSize: 10, fontWeight: "900" },
   meta: { color: muted, fontSize: 11, textAlign: "right", marginTop: 3 },
   muted: { color: muted, fontSize: 12, textAlign: "center", marginTop: 6 },
   label: { color: ink, fontSize: 12, fontWeight: "800", textAlign: "right", marginVertical: 6 },
