@@ -239,6 +239,22 @@ export default function SubjectsScreen() {
                                               </View>
                                             </View>
                                           ))}
+                                          <Pressable
+                                            onPress={() => {
+                                              const qs = new URLSearchParams({
+                                                subjectName: subject.name,
+                                                unitLabel: unit.unitLabel,
+                                                lessonTitle: lesson.lessonTitle,
+                                                service: "explain",
+                                              }).toString();
+                                              router.push(`/ai-tutor?${qs}` as Href);
+                                            }}
+                                            style={styles.aiHelpBtn}
+                                            accessibilityRole="button"
+                                          >
+                                            <MaterialIcons name="auto-awesome" size={15} color="#fff" />
+                                            <Text style={styles.aiHelpBtnText}>ساعدني في فهم هذا الدرس (المعلم الذكي)</Text>
+                                          </Pressable>
                                         </View>
                                       ) : null}
                                     </View>
@@ -378,6 +394,8 @@ const styles = StyleSheet.create({
   drawerActionsRow: { flexDirection: "row", gap: 8 },
   openTodayBtn: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 4, paddingVertical: 9, paddingHorizontal: 12, borderRadius: 12, backgroundColor: "#EAF3FF" },
   openTodayText: { color: skyText, fontSize: 12, fontWeight: "800" },
+  aiHelpBtn: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6, backgroundColor: navy, borderRadius: 10, paddingVertical: 8, paddingHorizontal: 10, marginTop: 2 },
+  aiHelpBtnText: { color: "#fff", fontSize: 11, fontWeight: "800" },
   upcoming: { marginTop: 24, backgroundColor: "#fff", borderRadius: 18, padding: 16, borderWidth: 1, borderColor: "#D7E1EC" },
   upcomingHeader: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginBottom: 12 },
   upcomingTitle: { color: ink, fontSize: 16, fontWeight: "900" },

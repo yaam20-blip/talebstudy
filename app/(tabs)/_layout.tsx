@@ -69,6 +69,14 @@ export default function TabLayout() {
         }}
       />
       <Tabs.Screen
+        name="ai-tutor"
+        options={{
+          title: "المعلم الذكي",
+          tabBarAccessibilityLabel: "الانتقال إلى المعلم الذكي AI",
+          tabBarIcon: ({ color }) => <MaterialIcons size={24} name="auto-awesome" color={color as string} />,
+        }}
+      />
+      <Tabs.Screen
         name="exams"
         options={{
           title: "الاختبارات",

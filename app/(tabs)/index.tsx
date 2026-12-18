@@ -275,6 +275,7 @@ function fallbackSessionStart(elapsedSeconds: number) {
 }
 
 function StudentPanel({ allTasks, subjects, getSubject, toggleTask, logTaskMinutes }: TaskViewProps) {
+  const router = useRouter();
   const utils = trpc.useUtils();
   const todayKey = useMemo(() => toLocalDateKey(new Date()), []);
   const [selectedDate, setSelectedDate] = useState<string>(todayKey);
@@ -585,6 +586,36 @@ function StudentPanel({ allTasks, subjects, getSubject, toggleTask, logTaskMinut
       onStartTaskTimer={(id) => startTaskInTimer(id)}
       onJumpToDate={(dateKey) => setSelectedDate(dateKey)}
     />
+
+    <View style={styles.aiShortcutCard}>
+      <View style={styles.aiShortcutHeader}>
+        <View style={styles.aiShortcutCopy}>
+          <Text style={styles.aiShortcutTitle}>المعلم الذكي AI — معلمك الخصوصي</Text>
+          <Text style={styles.aiShortcutSub}>
+            اشرح دروسك، راجع بالبطاقات، أو اختبر نفسك حتى تتقن الدرس.
+          </Text>
+        </View>
+        <View style={styles.aiShortcutIcon} accessible={false}>
+          <MaterialIcons name="auto-awesome" size={22} color="#fff" />
+        </View>
+      </View>
+      <View style={styles.aiShortcutBtns}>
+        <Pressable
+          onPress={() => router.push("/ai-tutor?service=explain" as Href)}
+          style={[styles.timerPrimaryBtn, { flex: 1 }]}
+          accessibilityRole="button"
+        >
+          <Text style={styles.timerPrimaryText}>اشرح لي الدرس</Text>
+        </Pressable>
+        <Pressable
+          onPress={() => router.push("/ai-tutor?service=mastery_loop" as Href)}
+          style={[styles.timerCompleteBtn, { flex: 1 }]}
+          accessibilityRole="button"
+        >
+          <Text style={styles.timerCompleteText}>اختبرني حتى أتقن</Text>
+        </Pressable>
+      </View>
+    </View>
 
     {!DEMO_MODE ? (
       <TodayTimetableCard
@@ -1499,6 +1530,27 @@ const styles = StyleSheet.create({
   },
   emptyTasksTitle: { color: ink, fontSize: 14, fontWeight: "900", textAlign: "center" },
   emptyTasksSub: { color: muted, fontSize: 12, textAlign: "center", marginBottom: 4 },
+  aiShortcutCard: {
+    backgroundColor: "#fff",
+    borderRadius: 18,
+    padding: 14,
+    marginTop: 12,
+    borderWidth: 1,
+    borderColor: "#CFE1F8",
+  },
+  aiShortcutHeader: { flexDirection: "row", alignItems: "center", gap: 10 },
+  aiShortcutCopy: { flex: 1 },
+  aiShortcutTitle: { color: navy, fontSize: 14, fontWeight: "900", textAlign: "right" },
+  aiShortcutSub: { color: muted, fontSize: 11, textAlign: "right", marginTop: 2 },
+  aiShortcutIcon: {
+    width: 40,
+    height: 40,
+    borderRadius: 13,
+    backgroundColor: "#0F766E",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  aiShortcutBtns: { flexDirection: "row", gap: 8, marginTop: 11 },
   subjectStrip: { width: 5 },
   taskBody: { flex: 1, paddingHorizontal: 15, paddingVertical: 12 },
   taskTopLine: { flexDirection: "row", alignItems: "flex-start", justifyContent: "space-between" },
