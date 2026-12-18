@@ -30,7 +30,24 @@ export type StudyTask = {
   reviewCycleDay?: number | null;
   teacherName?: string | null;
   attachmentUrl?: string | null;
+  taskAttachmentUrl?: string | null;
   teacherFeedback?: string | null;
+  score?: number | null;
+  returnedForRevision?: boolean;
+  publishStatus?: "draft" | "published" | "unpublished";
+  taskKind?: string | null;
+  assignedDate?: string | null;
+  executionDate?: string | null;
+  startTime?: string | null;
+  endTime?: string | null;
+  maxScore?: number | null;
+  submissionMethod?: string | null;
+  className?: string | null;
+  classSection?: string | null;
+  assignedCount?: number;
+  completedCount?: number;
+  inProgressCount?: number;
+  needsReviewCount?: number;
   createdAt?: string | null;
   isOverdue?: boolean;
   day: string;
@@ -116,7 +133,24 @@ type CloudTask = {
   reviewCycleDay?: number | null;
   teacherName?: string | null;
   attachmentUrl?: string | null;
+  taskAttachmentUrl?: string | null;
   teacherFeedback?: string | null;
+  score?: number | null;
+  returnedForRevision?: boolean | null;
+  publishStatus?: "draft" | "published" | "unpublished" | null;
+  taskKind?: string | null;
+  assignedDate?: string | null;
+  executionDate?: string | null;
+  startTime?: string | null;
+  endTime?: string | null;
+  maxScore?: number | null;
+  submissionMethod?: string | null;
+  className?: string | null;
+  classSection?: string | null;
+  assignedCount?: number | null;
+  completedCount?: number | null;
+  inProgressCount?: number | null;
+  needsReviewCount?: number | null;
   createdAt?: Date | string | null;
   dueAt?: Date | string | null;
   estimatedMinutes?: number | null;
@@ -168,12 +202,33 @@ function cloudTaskToStudyTask(task: CloudTask): StudyTask {
     reviewCycleDay: task.reviewCycleDay ?? null,
     teacherName: task.teacherName ?? null,
     attachmentUrl: task.attachmentUrl ?? null,
+    taskAttachmentUrl: task.taskAttachmentUrl ?? null,
     teacherFeedback: task.teacherFeedback ?? null,
+    score: task.score ?? null,
+    returnedForRevision: Boolean(task.returnedForRevision),
+    publishStatus: task.publishStatus ?? "published",
+    taskKind: task.taskKind ?? null,
+    assignedDate: task.assignedDate ?? null,
+    executionDate: task.executionDate ?? null,
+    startTime: task.startTime ?? null,
+    endTime: task.endTime ?? null,
+    maxScore: task.maxScore ?? null,
+    submissionMethod: task.submissionMethod ?? null,
+    className: task.className ?? null,
+    classSection: task.classSection ?? null,
+    assignedCount: task.assignedCount ?? undefined,
+    completedCount: task.completedCount ?? undefined,
+    inProgressCount: task.inProgressCount ?? undefined,
+    needsReviewCount: task.needsReviewCount ?? undefined,
     createdAt: task.createdAt ? new Date(task.createdAt).toISOString() : null,
     isOverdue: Boolean(due && due.getTime() < nowMs && status !== "completed"),
     day,
-    dueDate: due ? toDateKey(due) : null,
-    time: due ? formatClockTime(due) : "بدون موعد",
+    dueDate: task.executionDate ?? (due ? toDateKey(due) : null),
+    time: task.startTime
+      ? `${task.startTime}${task.endTime ? `–${task.endTime}` : ""}`
+      : due
+        ? formatClockTime(due)
+        : "بدون موعد",
     duration: Math.max(5, task.estimatedMinutes ?? task.minutesSpent ?? 30),
     minutesSpent: task.minutesSpent ?? 0,
     priority,

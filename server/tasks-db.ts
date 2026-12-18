@@ -57,11 +57,19 @@ export async function listTasksForUser(
               st.unit_number AS "unitNumber", st.unit_name AS "unitName",
               st.lesson_number AS "lessonNumber", st.lesson_title AS "lessonTitle",
               st.pages_ref AS "pagesRef", st.review_cycle_day AS "reviewCycleDay",
+              COALESCE(st.publish_status, 'published') AS "publishStatus",
+              COALESCE(st.task_kind, 'homework') AS "taskKind",
+              st.assigned_date::text AS "assignedDate", st.execution_date::text AS "executionDate",
+              st.start_time AS "startTime", st.end_time AS "endTime",
+              st.attachment_url AS "taskAttachmentUrl", st.max_score::float AS "maxScore",
+              COALESCE(st.submission_method, 'app') AS "submissionMethod",
               st.due_at AS "dueAt", st.created_at AS "createdAt", COALESCE(st.estimated_minutes, 30) AS "estimatedMinutes",
               s.name AS "subjectName", s.color AS "subjectColor", COALESCE(creator.name, creator.open_id) AS "teacherName",
               st.priority, COALESCE(tp.status, 'not_started') AS status,
               COALESCE(tp.minutes_spent, 0) AS "minutesSpent", tp.completed_at AS "completedAt",
               tp.attachment_url AS "attachmentUrl", tp.teacher_feedback AS "teacherFeedback",
+              tp.score::float AS "score", tp.graded_at AS "gradedAt",
+              COALESCE(tp.returned_for_revision, false) AS "returnedForRevision",
               sts.planned_date::text AS "plannedDate",
               sts.planned_start_time AS "plannedStartTime",
               sts.planned_end_time AS "plannedEndTime",
@@ -72,6 +80,7 @@ export async function listTasksForUser(
        LEFT JOIN task_progress tp ON tp.task_id = st.id AND tp.student_id = ta.student_id
        LEFT JOIN student_task_schedules sts ON sts.task_id = st.id AND sts.student_id = ta.student_id
        WHERE ta.student_id = $1 AND st.school_id = ANY($2::uuid[])
+         AND COALESCE(st.publish_status, 'published') = 'published'
        ORDER BY st.due_at NULLS LAST, st.created_at DESC
        LIMIT $3 OFFSET $4`,
       [id, schoolIds, limit, offset],
@@ -102,6 +111,7 @@ export async function listTasksForUser(
        LEFT JOIN task_progress tp ON tp.task_id = ta.task_id AND tp.student_id = ta.student_id
        LEFT JOIN student_task_schedules sts ON sts.task_id = ta.task_id AND sts.student_id = ta.student_id
        WHERE psl.parent_id = $1 AND st.school_id = ANY($2::uuid[])
+         AND COALESCE(st.publish_status, 'published') = 'published'
        ORDER BY st.due_at NULLS LAST, st.created_at DESC
        LIMIT $3 OFFSET $4`,
       [id, schoolIds, limit, offset],
@@ -133,14 +143,42 @@ export async function listTasksForUser(
               st.unit_number AS "unitNumber", st.unit_name AS "unitName",
               st.lesson_number AS "lessonNumber", st.lesson_title AS "lessonTitle",
               st.pages_ref AS "pagesRef", st.review_cycle_day AS "reviewCycleDay",
+              COALESCE(st.publish_status, 'published') AS "publishStatus",
+              COALESCE(st.task_kind, 'homework') AS "taskKind",
+              st.assigned_date::text AS "assignedDate",
+              st.execution_date::text AS "executionDate",
+              st.start_time AS "startTime",
+              st.end_time AS "endTime",
+              st.attachment_url AS "taskAttachmentUrl",
+              st.max_score::float AS "maxScore",
+              COALESCE(st.submission_method, 'app') AS "submissionMethod",
+              c.name AS "className", c.section AS "classSection",
               st.due_at AS "dueAt", COALESCE(st.estimated_minutes, 30) AS "estimatedMinutes",
               s.name AS "subjectName", s.color AS "subjectColor", COALESCE(creator.name, creator.open_id) AS "teacherName",
-              st.priority, st.created_at AS "createdAt"
+              st.priority, st.created_at AS "createdAt",
+              COALESCE(stats.assigned_count, 0)::int AS "assignedCount",
+              COALESCE(stats.completed_count, 0)::int AS "completedCount",
+              COALESCE(stats.in_progress_count, 0)::int AS "inProgressCount",
+              COALESCE(stats.needs_review_count, 0)::int AS "needsReviewCount"
        FROM study_tasks st
        LEFT JOIN subjects s ON s.id = st.subject_id
+       LEFT JOIN classes c ON c.id = st.class_id
        LEFT JOIN app_users creator ON creator.id = st.created_by
+       LEFT JOIN LATERAL (
+         SELECT count(*)::int AS assigned_count,
+                count(*) FILTER (WHERE COALESCE(tp.status, 'not_started') = 'completed')::int AS completed_count,
+                count(*) FILTER (WHERE COALESCE(tp.status, 'not_started') = 'in_progress')::int AS in_progress_count,
+                count(*) FILTER (
+                  WHERE (COALESCE(tp.status, 'not_started') = 'completed' OR tp.attachment_url IS NOT NULL)
+                    AND tp.graded_at IS NULL
+                    AND tp.teacher_feedback IS NULL
+                )::int AS needs_review_count
+         FROM task_assignments ta
+         LEFT JOIN task_progress tp ON tp.task_id = ta.task_id AND tp.student_id = ta.student_id
+         WHERE ta.task_id = st.id
+       ) stats ON true
        WHERE st.created_by = $1 AND st.school_id = ANY($2::uuid[])
-       ORDER BY st.due_at NULLS LAST, st.created_at DESC
+       ORDER BY COALESCE(st.execution_date, st.due_at::date, st.created_at::date) DESC, st.created_at DESC
        LIMIT $3 OFFSET $4`,
       [id, schoolIds, limit, offset],
     );
@@ -148,20 +186,75 @@ export async function listTasksForUser(
   return result.rows;
 }
 
-export async function createTask(user: TaskUser, input: { schoolId: string; classId?: string; subjectId?: string; title: string; type: "درس" | "واجب" | "امتحان"; description?: string; unitNumber?: string | null; unitName?: string | null; lessonNumber?: string | null; lessonTitle?: string | null; dueAt?: Date; estimatedMinutes?: number; priority?: string; studentIds: string[]; idempotencyKey?: string }) {
+export async function createTask(
+  user: TaskUser,
+  input: {
+    schoolId: string;
+    classId?: string;
+    subjectId?: string;
+    title: string;
+    type: "درس" | "واجب" | "امتحان";
+    taskKind?: string;
+    category?: string;
+    publishStatus?: "draft" | "published";
+    description?: string;
+    lessonRecordId?: string | null;
+    unitNumber?: string | null;
+    unitName?: string | null;
+    lessonNumber?: string | null;
+    lessonTitle?: string | null;
+    assignedDate?: string | null;
+    executionDate?: string | null;
+    startTime?: string | null;
+    endTime?: string | null;
+    attachmentUrl?: string | null;
+    maxScore?: number | null;
+    submissionMethod?: string | null;
+    dueAt?: Date;
+    estimatedMinutes?: number;
+    priority?: string;
+    studentIds: string[];
+    idempotencyKey?: string;
+  },
+) {
   const membership = await requireSchoolRole(user, input.schoolId, ["teacher", "school_admin"]);
   const creatorId = await userId(user);
+  const publishStatus = input.publishStatus ?? "published";
+  if (publishStatus === "published" && input.studentIds.length === 0) {
+    throw new TRPCError({ code: "BAD_REQUEST", message: "يجب تحديد طالب واحد على الأقل قبل نشر المهمة." });
+  }
+  const resolvedDueAt =
+    input.dueAt ??
+    (input.executionDate
+      ? new Date(`${input.executionDate}T${input.endTime || input.startTime || "23:59"}:00+03:00`)
+      : null);
   const db = getNotificationPool();
   const client = await db.connect();
   const taskSelect = `st.id, st.school_id AS "schoolId", st.class_id AS "classId", st.subject_id AS "subjectId", st.title, st.type,
-              st.description, st.unit_number AS "unitNumber", st.unit_name AS "unitName",
+              COALESCE(st.category, 'واجب مدرسي') AS category,
+              COALESCE(st.task_kind, 'homework') AS "taskKind",
+              COALESCE(st.publish_status, 'published') AS "publishStatus",
+              st.description, st.lesson_record_id AS "lessonRecordId",
+              st.unit_number AS "unitNumber", st.unit_name AS "unitName",
               st.lesson_number AS "lessonNumber", st.lesson_title AS "lessonTitle",
+              st.assigned_date::text AS "assignedDate", st.execution_date::text AS "executionDate",
+              st.start_time AS "startTime", st.end_time AS "endTime",
+              st.attachment_url AS "attachmentUrl", st.max_score::float AS "maxScore",
+              COALESCE(st.submission_method, 'app') AS "submissionMethod",
               st.due_at AS "dueAt", COALESCE(st.estimated_minutes, 30) AS "estimatedMinutes",
               st.priority, st.idempotency_key AS "idempotencyKey"`;
   // RETURNING لا يرى اسم الجدول st لأنه لا يوجد FROM في جملة INSERT.
   const taskReturning = `id, school_id AS "schoolId", class_id AS "classId", subject_id AS "subjectId", title, type,
-              description, unit_number AS "unitNumber", unit_name AS "unitName",
+              COALESCE(category, 'واجب مدرسي') AS category,
+              COALESCE(task_kind, 'homework') AS "taskKind",
+              COALESCE(publish_status, 'published') AS "publishStatus",
+              description, lesson_record_id AS "lessonRecordId",
+              unit_number AS "unitNumber", unit_name AS "unitName",
               lesson_number AS "lessonNumber", lesson_title AS "lessonTitle",
+              assigned_date::text AS "assignedDate", execution_date::text AS "executionDate",
+              start_time AS "startTime", end_time AS "endTime",
+              attachment_url AS "attachmentUrl", max_score::float AS "maxScore",
+              COALESCE(submission_method, 'app') AS "submissionMethod",
               due_at AS "dueAt", COALESCE(estimated_minutes, 30) AS "estimatedMinutes",
               priority, idempotency_key AS "idempotencyKey"`;
   try {
@@ -197,8 +290,18 @@ export async function createTask(user: TaskUser, input: { schoolId: string; clas
       if (!validSubject.rows[0]) throw new TRPCError({ code: "BAD_REQUEST", message: "المادة غير نشطة أو لا تتبع المدرسة." });
     }
     const task = await client.query(
-      `INSERT INTO study_tasks (school_id, class_id, subject_id, created_by, title, type, description, unit_number, unit_name, lesson_number, lesson_title, due_at, estimated_minutes, priority, idempotency_key)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
+      `INSERT INTO study_tasks (
+         school_id, class_id, subject_id, created_by, title, type, category, task_kind, publish_status,
+         description, lesson_record_id, unit_number, unit_name, lesson_number, lesson_title,
+         assigned_date, execution_date, start_time, end_time, attachment_url, max_score, submission_method,
+         due_at, estimated_minutes, priority, idempotency_key
+       )
+       VALUES (
+         $1, $2, $3, $4, $5, $6, $7, $8, $9,
+         $10, $11, $12, $13, $14, $15,
+         $16::date, $17::date, $18, $19, $20, $21, $22,
+         $23, $24, $25, $26
+       )
        ON CONFLICT (school_id, created_by, idempotency_key) DO NOTHING
        RETURNING ${taskReturning}`,
       [
@@ -208,12 +311,23 @@ export async function createTask(user: TaskUser, input: { schoolId: string; clas
         creatorId,
         input.title.trim(),
         input.type,
+        input.category ?? (input.type === "واجب" ? "واجب مدرسي" : input.type === "امتحان" ? "استعداد لاختبار" : "مراجعة درس"),
+        input.taskKind ?? (input.type === "واجب" ? "homework" : input.type === "امتحان" ? "exam" : "lesson_log"),
+        publishStatus,
         input.description?.trim() || null,
+        input.lessonRecordId ?? null,
         input.unitNumber?.trim() || null,
         input.unitName?.trim() || null,
         input.lessonNumber?.trim() || null,
         input.lessonTitle?.trim() || null,
-        input.dueAt ?? null,
+        input.assignedDate ?? null,
+        input.executionDate ?? null,
+        input.startTime ?? null,
+        input.endTime ?? null,
+        input.attachmentUrl?.trim() || null,
+        input.maxScore ?? null,
+        input.submissionMethod ?? "app",
+        resolvedDueAt,
         input.estimatedMinutes ?? 30,
         input.priority ?? "متوسطة",
         input.idempotencyKey ?? null,
@@ -233,24 +347,44 @@ export async function createTask(user: TaskUser, input: { schoolId: string; clas
 
     // تحقق جماعي واحد من كل الطلاب ثم إدراج جماعي واحد بدل استعلامين لكل طالب.
     const openIds = Array.from(new Set(input.studentIds));
-    const students = await client.query<{ id: string }>(
-      `SELECT au.id FROM app_users au
-       JOIN school_memberships sm ON sm.user_id = au.id
-       WHERE au.open_id = ANY($1::text[]) AND sm.school_id = $2 AND sm.role = 'student' AND sm.active = true
-         AND ($3::uuid IS NULL OR EXISTS (
-           SELECT 1 FROM class_members cm WHERE cm.student_id = au.id AND cm.class_id = $3
-         ))`,
-      [openIds, input.schoolId, input.classId ?? null],
-    );
-    const studentDbIds = Array.from(new Set(students.rows.map((row) => row.id)));
-    if (studentDbIds.length !== openIds.length) {
-      throw new TRPCError({ code: "BAD_REQUEST", message: "أحد الطلاب غير مرتبط بالمدرسة." });
+    let studentDbIds: string[] = [];
+    if (openIds.length > 0) {
+      const students = await client.query<{ id: string }>(
+        `SELECT au.id FROM app_users au
+         JOIN school_memberships sm ON sm.user_id = au.id
+         WHERE au.open_id = ANY($1::text[]) AND sm.school_id = $2 AND sm.role = 'student' AND sm.active = true
+           AND ($3::uuid IS NULL OR EXISTS (
+             SELECT 1 FROM class_members cm WHERE cm.student_id = au.id AND cm.class_id = $3
+           ))`,
+        [openIds, input.schoolId, input.classId ?? null],
+      );
+      studentDbIds = Array.from(new Set(students.rows.map((row) => row.id)));
+      if (studentDbIds.length !== openIds.length) {
+        throw new TRPCError({ code: "BAD_REQUEST", message: "أحد الطلاب غير مرتبط بالمدرسة." });
+      }
+      await client.query(
+        `INSERT INTO task_assignments (task_id, student_id)
+         SELECT $1::uuid, UNNEST($2::uuid[]) ON CONFLICT DO NOTHING`,
+        [task.rows[0].id, studentDbIds],
+      );
     }
-    await client.query(
-      `INSERT INTO task_assignments (task_id, student_id)
-       SELECT $1::uuid, UNNEST($2::uuid[]) ON CONFLICT DO NOTHING`,
-      [task.rows[0].id, studentDbIds],
-    );
+    if (publishStatus === "published" && studentDbIds.length > 0) {
+      await client.query(
+        `INSERT INTO notification_events (recipient_id, type, title, body, data, scheduled_for, dedupe_key, status)
+         SELECT uid, 'teacher-task-published', $2, $3, $4::jsonb, now(), ('task-pub:' || $5 || ':' || uid::text), 'queued'
+         FROM UNNEST($1::uuid[]) AS uid
+         ON CONFLICT (dedupe_key) DO NOTHING`,
+        [
+          studentDbIds,
+          `مهمة جديدة: ${input.title.trim()}`,
+          input.executionDate
+            ? `أضاف المعلم مهمة جديدة مجدولة لتاريخ ${input.executionDate}${input.startTime ? ` (${input.startTime})` : ""}.`
+            : `أضاف المعلم مهمة جديدة في خطتك الدراسية.`,
+          JSON.stringify({ taskId: task.rows[0].id, executionDate: input.executionDate ?? null }),
+          task.rows[0].id,
+        ],
+      );
+    }
     await writeAuditLog(
       {
         schoolId: input.schoolId,
@@ -327,11 +461,20 @@ export async function updateTask(
     taskId: string;
     title?: string;
     type?: "درس" | "واجب" | "امتحان";
+    taskKind?: string;
+    category?: string;
+    publishStatus?: "draft" | "published" | "unpublished";
     description?: string | null;
     unitNumber?: string | null;
     unitName?: string | null;
     lessonNumber?: string | null;
     lessonTitle?: string | null;
+    executionDate?: string | null;
+    startTime?: string | null;
+    endTime?: string | null;
+    attachmentUrl?: string | null;
+    maxScore?: number | null;
+    submissionMethod?: string | null;
     dueAt?: Date | null;
     estimatedMinutes?: number;
     priority?: "عالية" | "متوسطة" | "منخفضة";
@@ -350,11 +493,26 @@ export async function updateTask(
          unit_name = CASE WHEN $12::boolean THEN $13 ELSE unit_name END,
          lesson_number = CASE WHEN $14::boolean THEN $15 ELSE lesson_number END,
          lesson_title = CASE WHEN $16::boolean THEN $17 ELSE lesson_title END,
+         publish_status = COALESCE($18, publish_status),
+         task_kind = COALESCE($19, task_kind),
+         category = COALESCE($20, category),
+         execution_date = CASE WHEN $21::boolean THEN $22::date ELSE execution_date END,
+         start_time = CASE WHEN $23::boolean THEN $24 ELSE start_time END,
+         end_time = CASE WHEN $25::boolean THEN $26 ELSE end_time END,
+         attachment_url = CASE WHEN $27::boolean THEN $28 ELSE attachment_url END,
+         max_score = CASE WHEN $29::boolean THEN $30 ELSE max_score END,
+         submission_method = COALESCE($31, submission_method),
          updated_at = now()
      WHERE id = $1
      RETURNING id, school_id AS "schoolId", class_id AS "classId", subject_id AS "subjectId",
-               title, type, description, unit_number AS "unitNumber", unit_name AS "unitName",
+               title, type, COALESCE(category, 'واجب مدرسي') AS category,
+               COALESCE(task_kind, 'homework') AS "taskKind",
+               COALESCE(publish_status, 'published') AS "publishStatus",
+               description, unit_number AS "unitNumber", unit_name AS "unitName",
                lesson_number AS "lessonNumber", lesson_title AS "lessonTitle",
+               execution_date::text AS "executionDate", start_time AS "startTime", end_time AS "endTime",
+               attachment_url AS "attachmentUrl", max_score::float AS "maxScore",
+               COALESCE(submission_method, 'app') AS "submissionMethod",
                due_at AS "dueAt",
                COALESCE(estimated_minutes, 30) AS "estimatedMinutes", priority`,
     [
@@ -375,8 +533,38 @@ export async function updateTask(
       input.lessonNumber === undefined ? null : input.lessonNumber?.trim() || null,
       input.lessonTitle !== undefined,
       input.lessonTitle === undefined ? null : input.lessonTitle?.trim() || null,
+      input.publishStatus ?? null,
+      input.taskKind ?? null,
+      input.category ?? null,
+      input.executionDate !== undefined,
+      input.executionDate ?? null,
+      input.startTime !== undefined,
+      input.startTime ?? null,
+      input.endTime !== undefined,
+      input.endTime ?? null,
+      input.attachmentUrl !== undefined,
+      input.attachmentUrl === undefined ? null : input.attachmentUrl?.trim() || null,
+      input.maxScore !== undefined,
+      input.maxScore ?? null,
+      input.submissionMethod ?? null,
     ],
   );
+  if (result.rows[0]?.publishStatus === "published" && (input.dueAt !== undefined || input.executionDate !== undefined || input.title !== undefined)) {
+    await getNotificationPool().query(
+      `INSERT INTO notification_events (recipient_id, type, title, body, data, scheduled_for, status)
+       SELECT ta.student_id, 'task-updated', $2, $3, $4::jsonb, now(), 'queued'
+       FROM task_assignments ta
+       WHERE ta.task_id = $1`,
+      [
+        input.taskId,
+        `تحديث على مهمة «${result.rows[0].title}»`,
+        input.executionDate
+          ? `قام المعلم بتحديث موعد/تفاصيل المهمة لتاريخ ${input.executionDate}.`
+          : `قام المعلم بتحديث تفاصيل أو موعد هذه المهمة.`,
+        JSON.stringify({ taskId: input.taskId }),
+      ],
+    );
+  }
   await writeAuditLog({
     schoolId: task.schoolId,
     actorOpenId: user.openId,

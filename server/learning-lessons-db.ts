@@ -38,6 +38,9 @@ export async function recordAndApproveLesson(
     homeworkPriority?: "عالية" | "متوسطة" | "منخفضة";
     homeworkEstimatedMinutes?: number;
     homeworkDueAt?: Date | null;
+    executionState?: "not_taught" | "partially_taught" | "fully_taught" | "needs_continuation";
+    teacherNotes?: string | null;
+    attachmentUrl?: string | null;
     approve: boolean;
     autoApproveActivities?: boolean;
     enableCumulativeReview?: boolean;
@@ -52,7 +55,11 @@ export async function recordAndApproveLesson(
   const homeworkPriority = input.homeworkPriority ?? "متوسطة";
   const homeworkEstimatedMinutes = input.homeworkEstimatedMinutes ?? 30;
   const keyPoints = (input.keyPoints ?? []).map((p) => p.trim()).filter(Boolean).slice(0, 12);
-  const nextStatus: LessonStatus = input.approve ? "completed" : input.status ?? "in_progress";
+  const executionState =
+    input.executionState ?? (input.approve ? "fully_taught" : "partially_taught");
+  const nextStatus: LessonStatus =
+    input.status ?? (executionState === "fully_taught" || input.approve ? "completed" : "in_progress");
+  const safeLessonAttachment = normalizeSafeAttachmentUrl(input.attachmentUrl);
 
   try {
     await client.query("BEGIN");
@@ -103,18 +110,23 @@ export async function recordAndApproveLesson(
     }>(
       `INSERT INTO lesson_records (
          school_id, slot_id, class_id, subject_id, teacher_id, lesson_date,
-         status, unit_number, unit_name, lesson_number, lesson_title, lesson_topic, pages_ref, key_points,
+         status, execution_state, teacher_notes, attachment_url,
+         unit_number, unit_name, lesson_number, lesson_title, lesson_topic, pages_ref, key_points,
          homework_instructions, homework_category, homework_priority,
          homework_estimated_minutes, homework_due_at, approved_at, updated_at
        )
        VALUES (
          $1, $2, $3, $4, $5, $6::date,
-         $7, $8, $9, $10, $11, $12, $13, $14::jsonb,
+         $7, $21, $22, $23,
+         $8, $9, $10, $11, $12, $13, $14::jsonb,
          $15, $16, $17,
          $18, $19, CASE WHEN $20::boolean THEN now() ELSE NULL END, now()
        )
        ON CONFLICT (slot_id, lesson_date) DO UPDATE SET
          status = EXCLUDED.status,
+         execution_state = EXCLUDED.execution_state,
+         teacher_notes = EXCLUDED.teacher_notes,
+         attachment_url = EXCLUDED.attachment_url,
          unit_number = EXCLUDED.unit_number,
          unit_name = EXCLUDED.unit_name,
          lesson_number = EXCLUDED.lesson_number,
@@ -154,6 +166,9 @@ export async function recordAndApproveLesson(
         homeworkEstimatedMinutes,
         defaultDueAt,
         input.approve,
+        executionState,
+        input.teacherNotes?.trim() || null,
+        safeLessonAttachment,
       ],
     );
 
@@ -193,6 +208,10 @@ export async function recordAndApproveLesson(
                due_at = $12,
                estimated_minutes = $13,
                priority = $14,
+               assigned_date = COALESCE(assigned_date, $15::date),
+               execution_date = COALESCE(execution_date, $15::date),
+               attachment_url = COALESCE($16, attachment_url),
+               publish_status = 'published',
                updated_at = now()
            WHERE id = $1`,
           [
@@ -210,16 +229,19 @@ export async function recordAndApproveLesson(
             defaultDueAt,
             homeworkEstimatedMinutes,
             homeworkPriority,
+            lessonDate,
+            safeLessonAttachment,
           ],
         );
       } else {
         const insertedTask = await client.query<{ id: string }>(
           `INSERT INTO study_tasks (
-             school_id, class_id, subject_id, created_by, title, type, category,
+             school_id, class_id, subject_id, created_by, title, type, category, task_kind, publish_status,
              description, lesson_record_id, lesson_topic, unit_number, unit_name, lesson_number, lesson_title, pages_ref,
+             assigned_date, execution_date, attachment_url,
              review_cycle_day, due_at, estimated_minutes, priority
            )
-           VALUES ($1, $2, $3, $4, $5, $6::task_type, $7, $8, $9, $10, $11, $12, $13, $14, $15, NULL, $16, $17, $18)
+           VALUES ($1, $2, $3, $4, $5, $6::task_type, $7, 'homework', 'published', $8, $9, $10, $11, $12, $13, $14, $15, $19::date, $19::date, $20, NULL, $16, $17, $18)
            RETURNING id`,
           [
             slot.schoolId,
@@ -240,6 +262,8 @@ export async function recordAndApproveLesson(
             defaultDueAt,
             homeworkEstimatedMinutes,
             homeworkPriority,
+            lessonDate,
+            safeLessonAttachment,
           ],
         );
         primaryTaskId = insertedTask.rows[0].id;
@@ -758,13 +782,20 @@ export async function getTeacherTaskTracking(user: LearningUser, input: { taskId
     lessonTopic: string | null;
     dueAt: Date | null;
     estimatedMinutes: number;
+    maxScore: number | null;
+    executionDate: string | null;
+    publishStatus: string;
     subjectName: string | null;
     className: string | null;
+    classSection: string | null;
   }>(
     `SELECT st.id, st.school_id AS "schoolId", st.created_by AS "createdBy",
             st.title, st.category, st.lesson_topic AS "lessonTopic",
             st.due_at AS "dueAt", st.estimated_minutes AS "estimatedMinutes",
-            s.name AS "subjectName", c.name AS "className"
+            st.max_score::float AS "maxScore",
+            st.execution_date::text AS "executionDate",
+            COALESCE(st.publish_status, 'published') AS "publishStatus",
+            s.name AS "subjectName", c.name AS "className", c.section AS "classSection"
      FROM study_tasks st
      LEFT JOIN subjects s ON s.id = st.subject_id
      LEFT JOIN classes c ON c.id = st.class_id
@@ -789,6 +820,9 @@ export async function getTeacherTaskTracking(user: LearningUser, input: { taskId
     completedAt: Date | null;
     attachmentUrl: string | null;
     teacherFeedback: string | null;
+    score: number | null;
+    gradedAt: Date | null;
+    returnedForRevision: boolean;
   }>(
     `SELECT ta.student_id AS "studentId", au.open_id AS "studentOpenId",
             COALESCE(au.name, au.open_id) AS "studentName",
@@ -796,7 +830,10 @@ export async function getTeacherTaskTracking(user: LearningUser, input: { taskId
             COALESCE(tp.minutes_spent, 0)::int AS "minutesSpent",
             tp.completed_at AS "completedAt",
             tp.attachment_url AS "attachmentUrl",
-            tp.teacher_feedback AS "teacherFeedback"
+            tp.teacher_feedback AS "teacherFeedback",
+            tp.score::float AS "score",
+            tp.graded_at AS "gradedAt",
+            COALESCE(tp.returned_for_revision, false) AS "returnedForRevision"
      FROM task_assignments ta
      JOIN app_users au ON au.id = ta.student_id
      LEFT JOIN task_progress tp ON tp.task_id = ta.task_id AND tp.student_id = ta.student_id
@@ -805,14 +842,19 @@ export async function getTeacherTaskTracking(user: LearningUser, input: { taskId
     [input.taskId],
   );
 
+  const nowMs = Date.now();
+  const dueMs = task.dueAt ? new Date(task.dueAt).getTime() : null;
   const students = studentsRes.rows.map((s) => ({
     ...s,
     completedAt: s.completedAt ? s.completedAt.toISOString() : null,
+    gradedAt: s.gradedAt ? s.gradedAt.toISOString() : null,
+    isOverdue: Boolean(dueMs && dueMs < nowMs && s.status !== "completed"),
   }));
 
   const completedCount = students.filter((s) => s.status === "completed").length;
   const inProgressCount = students.filter((s) => s.status === "in_progress").length;
   const notStartedCount = students.filter((s) => s.status === "not_started").length;
+  const overdueCount = students.filter((s) => s.isOverdue).length;
   const totalStudyMinutes = students.reduce((acc, s) => acc + s.minutesSpent, 0);
 
   return {
@@ -825,6 +867,7 @@ export async function getTeacherTaskTracking(user: LearningUser, input: { taskId
       completedCount,
       inProgressCount,
       notStartedCount,
+      overdueCount,
       completionRate: students.length ? Math.round((completedCount / students.length) * 100) : 0,
       totalStudyMinutes,
     },
@@ -834,7 +877,13 @@ export async function getTeacherTaskTracking(user: LearningUser, input: { taskId
 
 export async function addTeacherFeedback(
   user: LearningUser,
-  input: { taskId: string; studentId: string; feedback: string },
+  input: {
+    taskId: string;
+    studentId: string;
+    feedback: string;
+    score?: number | null;
+    returnForRevision?: boolean;
+  },
 ) {
   const actorId = await ensureNotificationUser(user);
   const pool = getNotificationPool();
@@ -862,25 +911,44 @@ export async function addTeacherFeedback(
   }
 
   const trimmed = input.feedback.trim();
+  const returnForRevision = Boolean(input.returnForRevision);
+  const hasScore = input.score !== undefined && input.score !== null;
   const updated = await pool.query(
-    `INSERT INTO task_progress (task_id, student_id, status, teacher_feedback, feedback_at, updated_at)
-     VALUES ($1, $2, 'not_started', $3, now(), now())
+    `INSERT INTO task_progress (
+       task_id, student_id, status, teacher_feedback, feedback_at, score, graded_at, returned_for_revision, updated_at
+     )
+     VALUES (
+       $1, $2, CASE WHEN $6::boolean THEN 'in_progress'::task_status ELSE 'not_started'::task_status END,
+       $3, now(), $4, CASE WHEN $5::boolean THEN now() ELSE NULL END, $6, now()
+     )
      ON CONFLICT (task_id, student_id) DO UPDATE SET
        teacher_feedback = EXCLUDED.teacher_feedback,
        feedback_at = now(),
+       score = CASE WHEN $5::boolean THEN $4 ELSE task_progress.score END,
+       graded_at = CASE WHEN $5::boolean THEN now() ELSE task_progress.graded_at END,
+       returned_for_revision = $6,
+       status = CASE WHEN $6::boolean THEN 'in_progress'::task_status ELSE task_progress.status END,
        updated_at = now()
-     RETURNING task_id AS "taskId", student_id AS "studentId", teacher_feedback AS "teacherFeedback", feedback_at AS "feedbackAt"`,
-    [input.taskId, input.studentId, trimmed],
+     RETURNING task_id AS "taskId", student_id AS "studentId",
+               teacher_feedback AS "teacherFeedback", feedback_at AS "feedbackAt",
+               score::float AS "score", graded_at AS "gradedAt",
+               returned_for_revision AS "returnedForRevision"`,
+    [input.taskId, input.studentId, trimmed, hasScore ? input.score : null, hasScore, returnForRevision],
   );
 
   await pool.query(
     `INSERT INTO notification_events (recipient_id, type, title, body, data, scheduled_for, status)
-     VALUES ($1, 'teacher-feedback', $2, $3, $4::jsonb, now(), 'queued')`,
+     VALUES ($1, $2, $3, $4, $5::jsonb, now(), 'queued')`,
     [
       input.studentId,
-      `ملاحظة جديدة من المعلم على «${task.title}»`,
+      returnForRevision ? "homework-returned" : "teacher-feedback",
+      returnForRevision
+        ? `تم إرجاع واجب «${task.title}» للمراجعة`
+        : hasScore
+          ? `تم تقييم واجب «${task.title}» (${input.score})`
+          : `ملاحظة جديدة من المعلم على «${task.title}»`,
       trimmed,
-      JSON.stringify({ taskId: input.taskId }),
+      JSON.stringify({ taskId: input.taskId, score: hasScore ? input.score : null, returnForRevision }),
     ],
   );
 

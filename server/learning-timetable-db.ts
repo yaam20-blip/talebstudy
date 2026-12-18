@@ -279,6 +279,9 @@ export type TimetableDaySlot = {
   lessonDate: string;
   lessonRecordId: string | null;
   status: LessonStatus;
+  executionState: "not_taught" | "partially_taught" | "fully_taught" | "needs_continuation";
+  teacherNotes: string | null;
+  attachmentUrl: string | null;
   isCurrentPeriod: boolean;
   isNextPeriod: boolean;
   unitNumber: string | null;
@@ -368,6 +371,9 @@ export async function getTodayTimetable(
            ts.day_of_week AS "dayOfWeek", ts.period_number AS "periodNumber",
            ts.start_time AS "startTime", ts.end_time AS "endTime", ts.room,
            lr.id AS "lessonRecordId", lr.status AS "explicitStatus",
+           COALESCE(lr.execution_state, CASE WHEN lr.approved_at IS NOT NULL THEN 'fully_taught' ELSE 'not_taught' END) AS "executionState",
+           lr.teacher_notes AS "teacherNotes",
+           lr.attachment_url AS "attachmentUrl",
            lr.unit_number AS "unitNumber", lr.unit_name AS "unitName",
            lr.lesson_number AS "lessonNumber", lr.lesson_title AS "lessonTitle",
            lr.lesson_topic AS "lessonTopic", lr.pages_ref AS "pagesRef",
@@ -491,6 +497,9 @@ export async function getTodayTimetable(
       lessonDate,
       lessonRecordId: row.lessonRecordId ?? null,
       status: runtime.status,
+      executionState: (row.executionState as TimetableDaySlot["executionState"]) ?? "not_taught",
+      teacherNotes: row.teacherNotes ?? null,
+      attachmentUrl: row.attachmentUrl ?? null,
       isCurrentPeriod: runtime.isCurrent,
       isNextPeriod,
       unitNumber: row.unitNumber ?? null,

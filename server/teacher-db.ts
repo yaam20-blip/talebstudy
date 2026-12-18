@@ -44,7 +44,7 @@ export async function listTeacherSchools(user: TeacherUser) {
 export async function listTeacherClasses(user: TeacherUser, schoolId: string) {
   const id = await assertTeacherInSchool(user, schoolId);
   const result = await getNotificationPool().query(
-    `SELECT c.id, c.name, c.grade, c.academic_year AS "academicYear",
+    `SELECT c.id, c.name, c.grade, c.section, c.academic_year AS "academicYear",
             count(DISTINCT cm.student_id)::int AS "studentCount"
      FROM teaching_assignments ta
      JOIN classes c ON c.id = ta.class_id AND c.school_id = $2

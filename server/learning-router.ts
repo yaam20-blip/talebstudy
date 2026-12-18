@@ -116,6 +116,9 @@ export const learningRouter = router({
         homeworkPriority: z.enum(["عالية", "متوسطة", "منخفضة"]).optional(),
         homeworkEstimatedMinutes: z.number().int().min(5).max(600).optional(),
         homeworkDueAt: z.coerce.date().optional().nullable(),
+        executionState: z.enum(["not_taught", "partially_taught", "fully_taught", "needs_continuation"]).optional(),
+        teacherNotes: z.string().trim().max(2000).optional().nullable(),
+        attachmentUrl: safeAttachmentUrl,
         approve: z.boolean(),
         autoApproveActivities: z.boolean().optional(),
         enableCumulativeReview: z.boolean().optional(),
@@ -170,6 +173,8 @@ export const learningRouter = router({
         taskId: uuid,
         studentId: uuid,
         feedback: z.string().trim().min(2).max(1000),
+        score: z.number().min(0).max(1000).optional().nullable(),
+        returnForRevision: z.boolean().optional(),
       }),
     )
     .mutation(({ ctx, input }) => addTeacherFeedback(ctx.user, input)),

@@ -9,6 +9,7 @@ import { SelectDropdown } from "@/components/select-dropdown";
 import { SmartCalendarBar } from "@/components/smart-calendar-bar";
 import { SmartDailyPlanCard } from "@/components/smart-daily-plan-card";
 import { RescheduleTaskModal, SmartStudentAssistantCard } from "@/components/smart-student-assistant";
+import { TeacherSmartDashboard } from "@/components/teacher-smart-dashboard";
 import {
   LessonApprovalPanel,
   ParentSmartDashboard,
@@ -214,30 +215,33 @@ export default function HomeScreen() {
         )}
         {(dataState === "demo" || dataState === "ready") && availableRoles.includes(role) && <>
         {role === "student" && <StudentPanel allTasks={tasks} subjects={subjects} getSubject={getSubject} toggleTask={toggleTask} logTaskMinutes={logTaskMinutes} />}
-        {role === "teacher" && (
-          <TeacherPanel
-            tasks={tasks}
-            subjects={subjects}
-            getSubject={getSubject}
-            newTitle={newTitle}
-            setNewTitle={setNewTitle}
-            newType={newType}
-            setNewType={setNewType}
-            demoSubjectId={demoSubjectId}
-            setDemoSubjectId={setDemoSubjectId}
-            demoGrade={demoGrade}
-            setDemoGrade={setDemoGrade}
-            demoSection={demoSection}
-            setDemoSection={setDemoSection}
-            unitNumber={unitNumber}
-            setUnitNumber={setUnitNumber}
-            lessonNumber={lessonNumber}
-            setLessonNumber={setLessonNumber}
-            lessonTitle={lessonTitle}
-            setLessonTitle={setLessonTitle}
-            submitTask={submitTask}
-          />
-        )}
+        {role === "teacher" &&
+          (!DEMO_MODE ? (
+            <TeacherSmartDashboard tasks={tasks} subjects={subjects} getSubject={getSubject} />
+          ) : (
+            <TeacherPanel
+              tasks={tasks}
+              subjects={subjects}
+              getSubject={getSubject}
+              newTitle={newTitle}
+              setNewTitle={setNewTitle}
+              newType={newType}
+              setNewType={setNewType}
+              demoSubjectId={demoSubjectId}
+              setDemoSubjectId={setDemoSubjectId}
+              demoGrade={demoGrade}
+              setDemoGrade={setDemoGrade}
+              demoSection={demoSection}
+              setDemoSection={setDemoSection}
+              unitNumber={unitNumber}
+              setUnitNumber={setUnitNumber}
+              lessonNumber={lessonNumber}
+              setLessonNumber={setLessonNumber}
+              lessonTitle={lessonTitle}
+              setLessonTitle={setLessonTitle}
+              submitTask={submitTask}
+            />
+          ))}
         {role === "parent" && <ParentPanel tasks={tasks} todayTasks={todayTasks} progress={progress} />}
         {role === "admin" && <AdminPanel tasks={tasks} todayTasks={todayTasks} />}
         </>}

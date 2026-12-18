@@ -13,6 +13,10 @@ import {
   type LessonStatus,
   type ReviewActivityType,
 } from "@/shared/learning";
+import {
+  LESSON_EXECUTION_STATES,
+  type LessonExecutionState,
+} from "@/shared/teacher-dashboard";
 import { pickAndUploadWebFile, resolveAttachmentHref } from "@/lib/uploads";
 import { trpc } from "@/lib/trpc";
 import type { StudyTask } from "@/lib/study-store";
@@ -46,6 +50,9 @@ export type TimetableSlotView = {
   lessonDate: string;
   lessonRecordId: string | null;
   status: LessonStatus;
+  executionState?: LessonExecutionState;
+  teacherNotes?: string | null;
+  attachmentUrl?: string | null;
   isCurrentPeriod: boolean;
   isNextPeriod: boolean;
   unitNumber?: string | null;
@@ -234,6 +241,12 @@ export function LessonApprovalPanel({
       : "متوسطة",
   );
   const [estimatedMinutes, setEstimatedMinutes] = useState(String(slot.homeworkEstimatedMinutes ?? 30));
+  const [executionState, setExecutionState] = useState<LessonExecutionState>(
+    slot.executionState ?? (slot.approvedAt ? "fully_taught" : "fully_taught"),
+  );
+  const [teacherNotes, setTeacherNotes] = useState(slot.teacherNotes ?? "");
+  const [attachmentUrl, setAttachmentUrl] = useState(slot.attachmentUrl ?? "");
+  const [uploading, setUploading] = useState(false);
   const [cumulativeReview, setCumulativeReview] = useState(true);
   const [feedbackMsg, setFeedbackMsg] = useState<string | null>(null);
   const [activeLessonRecordId, setActiveLessonRecordId] = useState<string | null>(slot.lessonRecordId);
@@ -270,6 +283,9 @@ export function LessonApprovalPanel({
         homeworkCategory: category,
         homeworkPriority: priority,
         homeworkEstimatedMinutes: Math.max(5, Math.min(300, Number(estimatedMinutes) || 30)),
+        executionState,
+        teacherNotes: teacherNotes.trim() || null,
+        attachmentUrl: attachmentUrl.trim() || null,
         approve,
         autoApproveActivities: true,
         enableCumulativeReview: cumulativeReview,
@@ -322,6 +338,63 @@ export function LessonApprovalPanel({
         style={[styles.input, { minHeight: 62, textAlignVertical: "top" }]}
         textAlign="right"
       />
+
+      <Text style={styles.fieldLabel}>حالة تنفيذ الدرس الفعلية</Text>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipsRow}>
+        {LESSON_EXECUTION_STATES.map((st) => (
+          <Pressable
+            key={st.id}
+            onPress={() => setExecutionState(st.id)}
+            style={[
+              styles.chip,
+              executionState === st.id && { backgroundColor: st.color, borderColor: st.color },
+            ]}
+          >
+            <Text style={[styles.chipText, executionState === st.id && styles.chipTextActive]}>
+              {st.label}
+            </Text>
+          </Pressable>
+        ))}
+      </ScrollView>
+
+      <TextInput
+        value={teacherNotes}
+        onChangeText={setTeacherNotes}
+        placeholder="ملاحظات المعلم حول تنفيذ الحصة أو نقاط تحتاج متابعة (اختياري)"
+        placeholderTextColor={muted}
+        multiline
+        style={[styles.input, { minHeight: 52, textAlignVertical: "top" }]}
+        textAlign="right"
+      />
+
+      <View style={styles.attachRow}>
+        <TextInput
+          value={attachmentUrl}
+          onChangeText={setAttachmentUrl}
+          placeholder="رابط ملف/مرفق تعليمي للدرس (أو ارفع ملفاً)"
+          placeholderTextColor={muted}
+          style={[styles.input, { flex: 1, marginBottom: 0 }]}
+          textAlign="right"
+          autoCapitalize="none"
+        />
+        {Platform.OS === "web" ? (
+          <Pressable
+            onPress={async () => {
+              setUploading(true);
+              try {
+                const up = await pickAndUploadWebFile({ scope: "library" });
+                if (up) setAttachmentUrl(up.url);
+              } finally {
+                setUploading(false);
+              }
+            }}
+            disabled={uploading}
+            style={styles.secondaryBtn}
+          >
+            <Text style={styles.secondaryBtnText}>{uploading ? "رفع..." : "رفع ملف"}</Text>
+          </Pressable>
+        ) : null}
+      </View>
 
       <Text style={styles.fieldLabel}>تصنيف المهمة المنزلية</Text>
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipsRow}>
@@ -582,6 +655,7 @@ export function TeacherTaskTrackingCard({ taskId }: { taskId: string }) {
   const trackingQuery = trpc.learning.teacherTaskTracking.useQuery({ taskId }, { retry: false });
   const feedbackMutation = trpc.learning.addTeacherFeedback.useMutation();
   const [drafts, setDrafts] = useState<Record<string, string>>({});
+  const [scores, setScores] = useState<Record<string, string>>({});
   const [note, setNote] = useState<string | null>(null);
 
   if (trackingQuery.isLoading) {
@@ -590,9 +664,15 @@ export function TeacherTaskTrackingCard({ taskId }: { taskId: string }) {
   const data = trackingQuery.data;
   if (!data) return null;
 
+  const maxScoreLabel = data.task.maxScore != null ? ` / ${data.task.maxScore}` : "";
+
   return (
     <View style={styles.trackingBox}>
       <View style={styles.kpiRow}>
+        <View style={styles.kpiPill}>
+          <Text style={[styles.kpiVal, { color: navy }]}>{data.summary.completionRate}%</Text>
+          <Text style={styles.kpiLbl}>نسبة الإنجاز</Text>
+        </View>
         <View style={styles.kpiPill}>
           <Text style={[styles.kpiVal, { color: green }]}>{data.summary.completedCount}</Text>
           <Text style={styles.kpiLbl}>أنجزوا</Text>
@@ -603,58 +683,117 @@ export function TeacherTaskTrackingCard({ taskId }: { taskId: string }) {
         </View>
         <View style={styles.kpiPill}>
           <Text style={[styles.kpiVal, { color: red }]}>{data.summary.notStartedCount}</Text>
-          <Text style={styles.kpiLbl}>لم ينجزوا</Text>
+          <Text style={styles.kpiLbl}>لم يبدأوا</Text>
         </View>
         <View style={styles.kpiPill}>
-          <Text style={[styles.kpiVal, { color: skyText }]}>{data.summary.totalStudyMinutes} د</Text>
-          <Text style={styles.kpiLbl}>مذاكرة</Text>
+          <Text style={[styles.kpiVal, { color: data.summary.overdueCount > 0 ? red : muted }]}>
+            {data.summary.overdueCount}
+          </Text>
+          <Text style={styles.kpiLbl}>متأخرون</Text>
         </View>
       </View>
 
-      {data.students.map((stu) => (
-        <View key={stu.studentId} style={styles.studentTrackRow}>
-          <View style={styles.slotTitleRow}>
-            <Text style={styles.slotSubject}>{stu.studentName}</Text>
-            <Text
-              style={[
-                styles.miniTagText,
-                {
-                  color:
-                    stu.status === "completed" ? green : stu.status === "in_progress" ? orange : red,
-                },
-              ]}
-            >
-              {stu.status === "completed" ? "مكتملة" : stu.status === "in_progress" ? "قيد التنفيذ" : "لم يبدأ"} · {stu.minutesSpent} د
-            </Text>
+      {data.students.map((stu) => {
+        const attachmentHref = resolveAttachmentHref(stu.attachmentUrl);
+        return (
+          <View key={stu.studentId} style={styles.studentTrackRow}>
+            <View style={styles.slotTitleRow}>
+              <Text style={styles.slotSubject}>{stu.studentName}</Text>
+              <Text
+                style={[
+                  styles.miniTagText,
+                  {
+                    color:
+                      stu.status === "completed" ? green : stu.status === "in_progress" ? orange : red,
+                  },
+                ]}
+              >
+                {stu.status === "completed" ? "أنجز" : stu.status === "in_progress" ? "قيد التنفيذ" : "لم يبدأ"}
+                {stu.isOverdue ? " · متأخر" : ""}
+                {stu.returnedForRevision ? " · مُرجَع للمراجعة" : ""}
+                {" · "}
+                {stu.minutesSpent} د
+              </Text>
+            </View>
+            {stu.completedAt ? (
+              <Text style={styles.slotMeta}>
+                وقت التسليم: {new Date(stu.completedAt).toLocaleString("ar-SA")}
+                {stu.score != null ? ` · الدرجة: ${stu.score}${maxScoreLabel}` : ""}
+              </Text>
+            ) : stu.score != null ? (
+              <Text style={styles.slotMeta}>الدرجة المرصودة: {stu.score}{maxScoreLabel}</Text>
+            ) : null}
+            {attachmentHref ? (
+              <Pressable onPress={() => void Linking.openURL(attachmentHref)} style={styles.revealBtn}>
+                <Text style={styles.revealBtnText}>فتح تسليم / مرفق الطالب</Text>
+              </Pressable>
+            ) : null}
+            {stu.teacherFeedback ? (
+              <Text style={styles.slotLesson}>آخر ملاحظة: {stu.teacherFeedback}</Text>
+            ) : null}
+            <View style={styles.attachRow}>
+              <TextInput
+                value={scores[stu.studentId] ?? (stu.score != null ? String(stu.score) : "")}
+                onChangeText={(txt) => setScores((cur) => ({ ...cur, [stu.studentId]: txt }))}
+                placeholder={`الدرجة${maxScoreLabel}`}
+                placeholderTextColor={muted}
+                keyboardType="numeric"
+                style={[styles.input, { width: 78, marginBottom: 0, textAlign: "center" }]}
+              />
+              <TextInput
+                value={drafts[stu.studentId] ?? ""}
+                onChangeText={(txt) => setDrafts((cur) => ({ ...cur, [stu.studentId]: txt }))}
+                placeholder="ملاحظة أو تغذية راجعة للطالب..."
+                placeholderTextColor={muted}
+                style={[styles.input, { flex: 1, marginBottom: 0 }]}
+                textAlign="right"
+              />
+            </View>
+            <View style={styles.btnRow}>
+              <Pressable
+                onPress={async () => {
+                  const text = (drafts[stu.studentId] ?? "").trim() || "أحسنت، تم مراجعة تسليمك.";
+                  const parsedScore = scores[stu.studentId]?.trim()
+                    ? Number(scores[stu.studentId])
+                    : null;
+                  await feedbackMutation.mutateAsync({
+                    taskId,
+                    studentId: stu.studentId,
+                    feedback: text,
+                    score: parsedScore != null && Number.isFinite(parsedScore) ? parsedScore : null,
+                    returnForRevision: false,
+                  });
+                  setDrafts((cur) => ({ ...cur, [stu.studentId]: "" }));
+                  setNote(`تم حفظ التقييم والملاحظة لـ ${stu.studentName}.`);
+                  await trackingQuery.refetch();
+                }}
+                style={[styles.secondaryBtn, { flex: 1 }]}
+              >
+                <Text style={styles.secondaryBtnText}>اعتماد وتقييم</Text>
+              </Pressable>
+              <Pressable
+                onPress={async () => {
+                  const text =
+                    (drafts[stu.studentId] ?? "").trim() ||
+                    "يرجى مراجعة الحل واستكمال النقاط الناقصة ثم إعادة التسليم.";
+                  await feedbackMutation.mutateAsync({
+                    taskId,
+                    studentId: stu.studentId,
+                    feedback: text,
+                    returnForRevision: true,
+                  });
+                  setDrafts((cur) => ({ ...cur, [stu.studentId]: "" }));
+                  setNote(`تم إرجاع الواجب إلى ${stu.studentName} للمراجعة مع إشعاره.`);
+                  await trackingQuery.refetch();
+                }}
+                style={[styles.secondaryBtn, { borderColor: "#FECACA", backgroundColor: "#FFF1F2" }]}
+              >
+                <Text style={[styles.secondaryBtnText, { color: red }]}>إرجاع للمراجعة</Text>
+              </Pressable>
+            </View>
           </View>
-          {stu.teacherFeedback ? (
-            <Text style={styles.slotLesson}>آخر ملاحظة: {stu.teacherFeedback}</Text>
-          ) : null}
-          <View style={styles.attachRow}>
-            <TextInput
-              value={drafts[stu.studentId] ?? ""}
-              onChangeText={(txt) => setDrafts((cur) => ({ ...cur, [stu.studentId]: txt }))}
-              placeholder="أضف ملاحظة أو تغذية راجعة للطالب..."
-              placeholderTextColor={muted}
-              style={[styles.input, { flex: 1, marginBottom: 0 }]}
-              textAlign="right"
-            />
-            <Pressable
-              onPress={async () => {
-                const text = (drafts[stu.studentId] ?? "").trim();
-                if (text.length < 2) return;
-                await feedbackMutation.mutateAsync({ taskId, studentId: stu.studentId, feedback: text });
-                setDrafts((cur) => ({ ...cur, [stu.studentId]: "" }));
-                setNote(`تم إرسال التغذية الراجعة إلى ${stu.studentName}.`);
-                await trackingQuery.refetch();
-              }}
-              style={styles.secondaryBtn}
-            >
-              <Text style={styles.secondaryBtnText}>إرسال</Text>
-            </Pressable>
-          </View>
-        </View>
-      ))}
+        );
+      })}
       {note ? <Text style={styles.infoNote}>{note}</Text> : null}
     </View>
   );
