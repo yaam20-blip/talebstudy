@@ -1,28 +1,37 @@
-import { ScrollViewStyleReset } from "expo-router/html";
+import { ScrollViewStyleReset, useServerDocumentContext } from "expo-router/html";
 import type { PropsWithChildren } from "react";
 
 /**
- * وثيقة HTML الرئيسية لمنصة الويب: تضمن lang="ar" وdir="rtl" منذ أول لحظة SSR
- * وتضيف إعدادات PWA وخطوط عربية واضحة بدون وميض اتجاه (FOUC).
+ * وثيقة HTML الرئيسية لمنصة الويب وتطبيق سطح المكتب:
+ * - تحقن headNodes و bodyNodes الخاصة بـ Expo SDK 58 لضمان تحميل كامل ملفات CSS و JS و React Native Web Styles.
+ * - تضمن lang="ar" و dir="rtl" وخط Cairo العربي مع مظهر احترافي فائق الوضوح.
  */
 export default function RootHtml({ children }: PropsWithChildren) {
+  const { bodyAttributes, bodyNodes, htmlAttributes, headNodes } = useServerDocumentContext();
+
   return (
-    <html lang="ar" dir="rtl">
+    <html {...htmlAttributes} lang="ar" dir="rtl">
       <head>
         <meta charSet="utf-8" />
         <meta httpEquiv="X-UA-Compatible" content="IE=edge" />
         <meta name="viewport" content="width=device-width, initial-scale=1, shrink-to-fit=no" />
-        <title>مذاكرتي اليومية — منصة المتابعة التعليمية الذكية</title>
+        <title>مذاكرتي اليومية — مساري التعليمي | منصة المتابعة التعليمية الذكية</title>
         <meta
           name="description"
-          content="منصة تعليمية ذكية تربط الجدول المدرسي اليومي والدروس المشروحة بالمهام المنزلية والمراجعة المتباعدة ومتابعة المعلم وولي الأمر والإدارة."
+          content="منصة تعليمية ذكية تربط الجدول المدرسي اليومي والدروس المشروحة بالمهام المنزلية والمراجعة المتباعدة والفصول المباشرة والمعلم الذكي AI."
         />
-        <meta name="theme-color" content="#0D2747" />
+        <meta name="theme-color" content="#0A1E38" />
         <meta name="apple-mobile-web-app-capable" content="yes" />
         <meta name="apple-mobile-web-app-status-bar-style" content="default" />
         <link rel="icon" type="image/png" href="/icons/icon-192.png" />
         <link rel="apple-touch-icon" href="/icons/icon-192.png" />
         <link rel="manifest" href="/manifest.json" />
+        <link rel="preconnect" href="https://fonts.googleapis.com" />
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
+        <link
+          rel="stylesheet"
+          href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800;900&display=swap"
+        />
         <ScrollViewStyleReset />
         <style
           dangerouslySetInnerHTML={{
@@ -31,17 +40,44 @@ export default function RootHtml({ children }: PropsWithChildren) {
                 height: 100%;
                 margin: 0;
                 padding: 0;
-                background-color: #F4F8FD;
+                background-color: #F2F6FC;
+                color: #12233B;
                 direction: rtl;
-                font-family: "Segoe UI", Tahoma, "Noto Sans Arabic", Arial, sans-serif;
+                font-family: "Cairo", "Segoe UI", Tahoma, "Noto Sans Arabic", Arial, sans-serif;
                 -webkit-font-smoothing: antialiased;
+                -moz-osx-font-smoothing: grayscale;
               }
-              * { box-sizing: border-box; }
+              * {
+                box-sizing: border-box;
+                font-family: "Cairo", "Segoe UI", Tahoma, "Noto Sans Arabic", Arial, sans-serif;
+              }
+              a {
+                text-decoration: none;
+                color: inherit;
+              }
+              ::-webkit-scrollbar {
+                width: 8px;
+                height: 8px;
+              }
+              ::-webkit-scrollbar-track {
+                background: #EAF1FA;
+              }
+              ::-webkit-scrollbar-thumb {
+                background: #B8CBE3;
+                border-radius: 999px;
+              }
+              ::-webkit-scrollbar-thumb:hover {
+                background: #87A8D1;
+              }
             `,
           }}
         />
+        {headNodes}
       </head>
-      <body>{children}</body>
+      <body {...bodyAttributes}>
+        {children}
+        {bodyNodes}
+      </body>
     </html>
   );
 }

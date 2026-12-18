@@ -47,7 +47,7 @@ export function ScreenContainer({
           className={cn("flex-1", className)}
           style={
             isDesktopWeb
-              ? { maxWidth: 1080, width: "100%", alignSelf: "center" }
+              ? { maxWidth: 1240, width: "100%", alignSelf: "center", paddingHorizontal: 14 }
               : undefined
           }
         >

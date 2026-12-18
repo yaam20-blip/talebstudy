@@ -3,6 +3,7 @@ import { Platform, View, useWindowDimensions } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import MaterialIcons from "@expo/vector-icons/MaterialIcons";
 
+import { DesktopTopbar } from "@/components/desktop-topbar";
 import { HapticTab } from "@/components/haptic-tab";
 import { WebSidebar } from "@/components/web-sidebar";
 import { DEMO_MODE } from "@/constants/app-mode";
@@ -136,9 +137,12 @@ export default function TabLayout() {
   }
 
   return (
-    <View style={{ flex: 1, flexDirection: "row", backgroundColor: "#F4F8FD" }}>
+    <View style={{ flex: 1, flexDirection: "row", backgroundColor: "#F2F6FC" }}>
       <WebSidebar canAccessAdmin={canAccessAdmin} platformRole={platformRole} />
-      <View style={{ flex: 1 }}>{tabs}</View>
+      <View style={{ flex: 1, backgroundColor: "#F2F6FC" }}>
+        <DesktopTopbar />
+        <View style={{ flex: 1 }}>{tabs}</View>
+      </View>
     </View>
   );
 }
