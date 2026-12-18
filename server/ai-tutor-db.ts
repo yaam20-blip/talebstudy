@@ -13,6 +13,7 @@ import {
 } from "../shared/ai-tutor";
 import {
   generateAiTutorReply,
+  type AiImageAttachment,
   type CurriculumGroundingContext,
 } from "./ai-tutor-provider";
 import { ensureNotificationUser, getNotificationPool } from "./notifications-db";
@@ -20,25 +21,46 @@ import { getRoleMemberships } from "./roles-db";
 
 type TutorUser = { openId: string; name?: string | null; email?: string | null };
 
-// ذاكرة مؤقتة آمنة لاختبارات المعلم الذكي النشطة (تخفي الإجابات الصحيحة عن الواجهة قبل التسليم).
-type StoredActiveQuiz = {
-  studentId: string;
-  subjectId: string | null;
-  lessonRecordId: string | null;
-  subjectName: string;
-  lessonTitle: string;
-  mode: "quiz" | "mastery_loop";
-  difficulty: AiQuizDifficulty;
-  questions: AiQuizQuestionFull[];
-  expiresAtMs: number;
-};
+function getAiTutorLimits() {
+  const limitPerHour = Math.max(5, Number(process.env.AI_TUTOR_RATE_LIMIT_PER_HOUR ?? 40) || 40);
+  const limitPerDay = Math.max(limitPerHour, Number(process.env.AI_TUTOR_DAILY_LIMIT ?? 120) || 120);
+  return { limitPerHour, limitPerDay };
+}
 
-const activeQuizStore = new Map<string, StoredActiveQuiz>();
+async function getStudentAiUsageCounts(studentId: string) {
+  const pool = getNotificationPool();
+  const res = await pool.query<{ usedLastHour: number; usedToday: number }>(
+    `SELECT
+       count(*) FILTER (WHERE created_at >= now() - interval '1 hour')::int AS "usedLastHour",
+       count(*) FILTER (WHERE created_at >= date_trunc('day', now()))::int AS "usedToday"
+     FROM ai_tutor_usage_logs
+     WHERE student_id = $1 AND created_at >= date_trunc('day', now()) - interval '1 hour'`,
+    [studentId],
+  );
+  const { limitPerHour, limitPerDay } = getAiTutorLimits();
+  return {
+    usedLastHour: res.rows[0]?.usedLastHour ?? 0,
+    limitPerHour,
+    usedToday: res.rows[0]?.usedToday ?? 0,
+    limitPerDay,
+  };
+}
 
-function cleanupExpiredQuizzes(nowMs = Date.now()) {
-  for (const [token, quiz] of activeQuizStore.entries()) {
-    if (quiz.expiresAtMs <= nowMs) activeQuizStore.delete(token);
+async function assertDbAiTutorQuota(studentId: string) {
+  const usage = await getStudentAiUsageCounts(studentId);
+  if (usage.usedLastHour >= usage.limitPerHour) {
+    throw new TRPCError({
+      code: "TOO_MANY_REQUESTS",
+      message: `وصلت للحد الساعي لاستخدام المعلم الذكي (${usage.limitPerHour} طلباً/ساعة). خذ استراحة قصيرة ثم عاود المحاولة.`,
+    });
   }
+  if (usage.usedToday >= usage.limitPerDay) {
+    throw new TRPCError({
+      code: "TOO_MANY_REQUESTS",
+      message: `وصلت للحصة اليومية لاستخدام المعلم الذكي (${usage.limitPerDay} طلباً/يوم). تتجدد الحصة تلقائياً غداً.`,
+    });
+  }
+  return usage;
 }
 
 async function loadStudentSchoolScope(user: TutorUser) {
@@ -240,7 +262,7 @@ export async function getAiTutorContext(user: TutorUser) {
   const { studentId, schoolIds } = await loadStudentSchoolScope(user);
   const pool = getNotificationPool();
 
-  const [classRes, subjectsRes, lessonsRes, sessionsRes, flashcardsRes, masteryRes] = await Promise.all([
+  const [classRes, subjectsRes, lessonsRes, sessionsRes, flashcardsRes, masteryRes, quota] = await Promise.all([
     pool.query<{ classId: string; className: string; grade: string | null; section: string | null }>(
       `SELECT c.id AS "classId", c.name AS "className", c.grade, c.section
        FROM class_members cm
@@ -328,10 +350,17 @@ export async function getAiTutorContext(user: TutorUser) {
        LIMIT 10`,
       [studentId],
     ),
+    getStudentAiUsageCounts(studentId),
   ]);
 
+  const externalAiConfigured = Boolean(process.env.GEMINI_API_KEY?.trim() || process.env.OPENAI_API_KEY?.trim());
   return {
-    externalAiConfigured: Boolean(process.env.GEMINI_API_KEY?.trim() || process.env.OPENAI_API_KEY?.trim()),
+    externalAiConfigured,
+    quotaSummary: {
+      ...quota,
+      externalAiConfigured,
+      visionSupported: Boolean(process.env.GEMINI_API_KEY?.trim() || process.env.OPENAI_API_KEY?.trim()),
+    },
     classInfo: classRes.rows[0] ?? null,
     subjects: subjectsRes.rows,
     lessons: lessonsRes.rows,
@@ -359,11 +388,24 @@ export async function askAiTutor(
     unitLabel?: string | null;
     lessonTitle?: string | null;
     message: string;
+    imageBase64?: string | null;
+    imageMimeType?: "image/jpeg" | "image/png" | "image/webp" | null;
   },
 ) {
   const { studentId, schoolIds, primarySchoolId } = await loadStudentSchoolScope(user);
   const pool = getNotificationPool();
   const level: ExplainLevel = input.level ?? "medium";
+
+  // التحقق من حصة الاستخدام العادل في PostgreSQL (مستمر حتى بعد إعادة التشغيل)
+  await assertDbAiTutorQuota(studentId);
+
+  const imageAttachment: AiImageAttachment | null =
+    input.imageBase64 && input.imageMimeType
+      ? {
+          mimeType: input.imageMimeType,
+          base64Data: input.imageBase64.replace(/^data:image\/[a-z+]+;base64,/i, "").trim(),
+        }
+      : null;
 
   let sessionId = input.sessionId ?? null;
   let history: { role: "user" | "assistant"; content: string }[] = [];
@@ -421,7 +463,9 @@ export async function askAiTutor(
     await pool.query(`UPDATE ai_tutor_sessions SET updated_at = now() WHERE id = $1`, [sessionId]);
   }
 
-  const userContent = input.message.trim() || `استخدام خدمة ${input.service}`;
+  const userContent =
+    (input.message.trim() || (imageAttachment ? "تحليل صورة سؤال مرفقة" : `استخدام خدمة ${input.service}`)) +
+    (imageAttachment ? " [📷 صورة مرفقة]" : "");
   const userMsgRes = await pool.query<{ id: string; createdAt: Date }>(
     `INSERT INTO ai_tutor_messages (session_id, role, content, source_basis, citations)
      VALUES ($1, 'user', $2, 'curriculum', '[]'::jsonb)
@@ -433,10 +477,34 @@ export async function askAiTutor(
     studentId,
     service: input.service,
     level,
-    userPrompt: userContent,
+    userPrompt: input.message.trim() || (imageAttachment ? "حلّل صورة السؤال المرفقة واشرح الحل خطوة بخطوة." : userContent),
     history,
     ctx,
+    imageAttachment,
+    skipMemoryRateLimit: true,
   });
+
+  const estimatedTokens = Math.max(
+    20,
+    Math.ceil((userContent.length + aiReply.content.length) / 3.5) + (imageAttachment ? 258 : 0),
+  );
+  await pool.query(
+    `INSERT INTO ai_tutor_usage_logs (
+       student_id, school_id, service_type, provider, has_image,
+       prompt_chars, reply_chars, estimated_tokens
+     )
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+    [
+      studentId,
+      primarySchoolId,
+      input.service,
+      aiReply.provider,
+      Boolean(imageAttachment),
+      userContent.length,
+      aiReply.content.length,
+      estimatedTokens,
+    ],
+  );
 
   const assistantMsgRes = await pool.query<{ id: string; createdAt: Date }>(
     `INSERT INTO ai_tutor_messages (session_id, role, content, source_basis, citations)
@@ -691,11 +759,15 @@ export async function generateAiQuiz(
     focusTopics?: string[];
   },
 ) {
-  cleanupExpiredQuizzes();
   const { studentId, schoolIds } = await loadStudentSchoolScope(user);
   const pool = getNotificationPool();
   const difficulty: AiQuizDifficulty = input.difficulty ?? "medium";
   const desiredCount = Math.max(2, Math.min(10, input.questionCount ?? 4));
+  // تنظيف دوري للاختبارات المنتهية الصلاحية فقط لهذا الطالب
+  await pool.query(
+    `DELETE FROM ai_active_quizzes WHERE student_id = $1 AND expires_at <= now()`,
+    [studentId],
+  );
 
   const { ctx, resolvedSubjectId, resolvedLessonRecordId } = await loadCurriculumContext(
     studentId,
@@ -824,18 +896,27 @@ export async function generateAiQuiz(
 
   const selected = sorted.slice(0, desiredCount);
   const quizToken = crypto.randomUUID();
+  const expiresAt = new Date(Date.now() + 45 * 60_000);
 
-  activeQuizStore.set(quizToken, {
-    studentId,
-    subjectId: resolvedSubjectId,
-    lessonRecordId: resolvedLessonRecordId,
-    subjectName: ctx.subjectName,
-    lessonTitle: lessonLabel,
-    mode: input.mode,
-    difficulty,
-    questions: selected,
-    expiresAtMs: Date.now() + 45 * 60_000,
-  });
+  await pool.query(
+    `INSERT INTO ai_active_quizzes (
+       token, student_id, subject_id, lesson_record_id, subject_name, lesson_title,
+       mode, difficulty, questions, expires_at
+     )
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, $10)`,
+    [
+      quizToken,
+      studentId,
+      resolvedSubjectId,
+      resolvedLessonRecordId,
+      ctx.subjectName,
+      lessonLabel,
+      input.mode,
+      difficulty,
+      JSON.stringify(selected),
+      expiresAt,
+    ],
+  );
 
   // إرجاع الأسئلة للواجهة بدون الإجابات الصحيحة إطلاقاً!
   const clientQuestions: AiQuizQuestionClient[] = selected.map((q) => ({
@@ -864,23 +945,54 @@ export async function submitAiQuiz(
     answers: Record<string, string>;
   },
 ) {
-  cleanupExpiredQuizzes();
   const studentId = await ensureNotificationUser(user);
-  const stored = activeQuizStore.get(input.quizToken);
+  const pool = getNotificationPool();
+
+  // استهلاك ذري (Atomic) يمنع التسليم المكرر ويضمن البقاء بعد إعادة تشغيل الخادم
+  const quizRowRes = await pool.query<{
+    studentId: string;
+    subjectId: string | null;
+    lessonRecordId: string | null;
+    subjectName: string;
+    lessonTitle: string;
+    mode: "quiz" | "mastery_loop";
+    difficulty: AiQuizDifficulty;
+    questions: AiQuizQuestionFull[];
+    consumedAt: Date | null;
+    expiresAt: Date;
+  }>(
+    `UPDATE ai_active_quizzes
+     SET consumed_at = now()
+     WHERE token = $1 AND student_id = $2 AND consumed_at IS NULL AND expires_at > now()
+     RETURNING student_id AS "studentId",
+               subject_id AS "subjectId",
+               lesson_record_id AS "lessonRecordId",
+               subject_name AS "subjectName",
+               lesson_title AS "lessonTitle",
+               mode,
+               difficulty,
+               questions,
+               consumed_at AS "consumedAt",
+               expires_at AS "expiresAt"`,
+    [input.quizToken, studentId],
+  );
+
+  const stored = quizRowRes.rows[0];
   if (!stored) {
+    const existsRes = await pool.query<{ studentId: string }>(
+      `SELECT student_id AS "studentId" FROM ai_active_quizzes WHERE token = $1 LIMIT 1`,
+      [input.quizToken],
+    );
+    if (existsRes.rows[0] && existsRes.rows[0].studentId !== studentId) {
+      throw new TRPCError({ code: "FORBIDDEN", message: "لا تملك صلاحية تسليم هذا الاختبار." });
+    }
     throw new TRPCError({
       code: "NOT_FOUND",
       message: "انتهت صلاحية جلسة الاختبار أو تم تسليمه مسبقاً. أنشئ اختباراً جديداً.",
     });
   }
-  if (stored.studentId !== studentId) {
-    throw new TRPCError({ code: "FORBIDDEN", message: "لا تملك صلاحية تسليم هذا الاختبار." });
-  }
 
-  activeQuizStore.delete(input.quizToken);
   const graded = gradeAiQuizSubmission(stored.questions, input.answers, 85);
-
-  const pool = getNotificationPool();
   const prevAttemptsRes = await pool.query<{
     attemptNumber: number;
     percent: number;

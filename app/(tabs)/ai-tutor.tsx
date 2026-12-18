@@ -1,7 +1,7 @@
 import { MaterialIcons } from "@expo/vector-icons";
 import { useLocalSearchParams } from "expo-router";
-import { useMemo, useState } from "react";
-import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { useMemo, useRef, useState } from "react";
+import { Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 
 import { ScreenContainer } from "@/components/screen-container";
 import { SelectDropdown } from "@/components/select-dropdown";
@@ -95,11 +95,46 @@ export default function AiTutorScreen() {
     params.lessonTitle ? String(params.lessonTitle) : "",
   );
 
-  // محادثة
+  // محادثة + إرفاق صورة سؤال (Gemini Vision)
   const [sessionId, setSessionId] = useState<string | null>(null);
   const [messages, setMessages] = useState<LocalChatMessage[]>([]);
   const [promptInput, setPromptInput] = useState("");
   const [chatError, setChatError] = useState<string | null>(null);
+  const [attachedImage, setAttachedImage] = useState<{
+    name: string;
+    mimeType: "image/jpeg" | "image/png" | "image/webp";
+    base64: string;
+  } | null>(null);
+  const imageInputRef = useRef<HTMLInputElement | null>(null);
+
+  const handlePickQuestionImage = (file: File | null | undefined) => {
+    if (!file) return;
+    const allowed: Record<string, "image/jpeg" | "image/png" | "image/webp"> = {
+      "image/jpeg": "image/jpeg",
+      "image/jpg": "image/jpeg",
+      "image/png": "image/png",
+      "image/webp": "image/webp",
+    };
+    const mimeType = allowed[file.type];
+    if (!mimeType) {
+      setChatError("يُسمح بإرفاق صور PNG أو JPG أو WebP فقط.");
+      return;
+    }
+    if (file.size > 3 * 1024 * 1024) {
+      setChatError("حجم الصورة يتجاوز الحد الأقصى (3MB). اختر صورة أصغر.");
+      return;
+    }
+    setChatError(null);
+    const reader = new FileReader();
+    reader.onload = () => {
+      const dataUrl = typeof reader.result === "string" ? reader.result : "";
+      const base64 = dataUrl.includes(",") ? dataUrl.split(",")[1] : dataUrl;
+      if (base64) {
+        setAttachedImage({ name: file.name, mimeType, base64 });
+      }
+    };
+    reader.readAsDataURL(file);
+  };
 
   // اختبار & اختبرني حتى أتقن الدرس
   const [quizMode, setQuizMode] = useState<"quiz" | "mastery_loop">(() =>
@@ -229,15 +264,17 @@ export default function AiTutorScreen() {
               ? "أعدّ لي خطة مذاكرة متوازنة بناءً على جدولي ودروسي"
               : `ساعدني في ${activeLessonLabel || activeSubjectLabel}`);
 
+    const currentAttachment = attachedImage;
     setChatError(null);
     if (!overridePrompt) setPromptInput("");
+    setAttachedImage(null);
 
     if (DEMO_MODE) {
       const userId = `u-${Date.now()}`;
       const botId = `a-${Date.now() + 1}`;
       setMessages((prev) => [
         ...prev,
-        { id: userId, role: "user", content: effectivePrompt },
+        { id: userId, role: "user", content: effectivePrompt + (currentAttachment ? " [📷 صورة مرفقة]" : "") },
         {
           id: botId,
           role: "assistant",
@@ -260,6 +297,8 @@ export default function AiTutorScreen() {
         unitLabel: activeLessonObj?.unitName || customUnitLabel.trim() || null,
         lessonTitle: activeLessonLabel || null,
         message: effectivePrompt,
+        imageBase64: currentAttachment?.base64 ?? null,
+        imageMimeType: currentAttachment?.mimeType ?? null,
       });
       setSessionId(res.sessionId);
       setMessages((prev) => [
@@ -439,10 +478,18 @@ export default function AiTutorScreen() {
                 <MaterialIcons name="auto-awesome" size={13} color="#9CC7FF" />
                 <Text style={styles.aiPillText}>
                   {contextQuery.data?.externalAiConfigured
-                    ? "متصل بالمنهج + محرك AI"
+                    ? "متصل بالمنهج + Gemini AI Vision"
                     : "مرتبط بمنهجك ودروسك الفعلية"}
                 </Text>
               </View>
+              {contextQuery.data?.quotaSummary ? (
+                <View style={styles.aiPill}>
+                  <MaterialIcons name="speed" size={13} color="#F5C451" />
+                  <Text style={styles.aiPillText}>
+                    اليوم: {contextQuery.data.quotaSummary.usedToday}/{contextQuery.data.quotaSummary.limitPerDay}
+                  </Text>
+                </View>
+              ) : null}
             </View>
             <Text style={styles.heroTitle}>المعلم الذكي AI</Text>
             <Text style={styles.heroSub}>
@@ -667,6 +714,17 @@ export default function AiTutorScreen() {
 
                 {chatError ? <Text style={styles.errorText}>{chatError}</Text> : null}
 
+                {attachedImage ? (
+                  <View style={styles.imageAttachBar}>
+                    <Pressable onPress={() => setAttachedImage(null)} style={styles.removeAttachBtn}>
+                      <MaterialIcons name="close" size={14} color={red} />
+                    </Pressable>
+                    <Text style={styles.imageAttachText} numberOfLines={1}>
+                      📷 صورة مرفقة: {attachedImage.name}
+                    </Text>
+                  </View>
+                ) : null}
+
                 <View style={styles.chatInputRow}>
                   <Pressable
                     onPress={() => void sendMessage()}
@@ -676,10 +734,32 @@ export default function AiTutorScreen() {
                   >
                     <MaterialIcons name="send" size={18} color="#fff" />
                   </Pressable>
+                  {Platform.OS === "web" ? (
+                    <>
+                      <input
+                        ref={imageInputRef}
+                        type="file"
+                        accept="image/jpeg,image/png,image/webp"
+                        style={{ display: "none" }}
+                        onChange={(ev) => {
+                          handlePickQuestionImage(ev.target.files?.[0]);
+                          ev.target.value = "";
+                        }}
+                      />
+                      <Pressable
+                        onPress={() => imageInputRef.current?.click()}
+                        style={styles.attachImgBtn}
+                        accessibilityRole="button"
+                        accessibilityLabel="إرفاق صورة سؤال"
+                      >
+                        <MaterialIcons name="add-a-photo" size={18} color={navy} />
+                      </Pressable>
+                    </>
+                  ) : null}
                   <TextInput
                     value={promptInput}
                     onChangeText={setPromptInput}
-                    placeholder="اكتب سؤالك أو إجابتك أو النقطة التي تريد توضيحها..."
+                    placeholder="اكتب سؤالك أو أرفق صورة مسألة من الكتاب..."
                     placeholderTextColor={muted}
                     multiline
                     style={styles.chatInput}
@@ -1321,5 +1401,37 @@ const styles = StyleSheet.create({
   weakCount: { color: red, fontSize: 11, fontWeight: "900", marginLeft: 8 },
   infoNote: { color: sky, fontSize: 11, fontWeight: "700", textAlign: "right", marginBottom: 8 },
   errorText: { color: red, fontSize: 12, fontWeight: "800", textAlign: "right", marginVertical: 6 },
+  imageAttachBar: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    backgroundColor: "#EEF5FF",
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: "#C5DCF7",
+    paddingHorizontal: 10,
+    paddingVertical: 7,
+    marginBottom: 8,
+    gap: 8,
+  },
+  imageAttachText: { color: navy, fontSize: 11, fontWeight: "800", flex: 1, textAlign: "right" },
+  removeAttachBtn: {
+    width: 24,
+    height: 24,
+    borderRadius: 12,
+    backgroundColor: "#FEE4E2",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  attachImgBtn: {
+    width: 42,
+    height: 42,
+    borderRadius: 12,
+    backgroundColor: "#EAF2FF",
+    borderWidth: 1,
+    borderColor: "#C5DCF7",
+    alignItems: "center",
+    justifyContent: "center",
+  },
   pressed: { opacity: 0.85 },
 });

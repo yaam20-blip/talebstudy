@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { getLiveKitConfig, mintLiveKitAccessToken } from "./_core/livekit-token";
 import { protectedProcedure, router } from "./_core/trpc";
 import { issueLiveWsTicket } from "./live-classroom-broker";
 import { ensureNotificationUser } from "./notifications-db";
@@ -9,6 +10,7 @@ import {
   createLiveSession,
   endLiveSession,
   getLiveRoomState,
+  getWebRtcIceServers,
   grantStudentMicByUserId,
   listLiveSessionsForStudent,
   listLiveSessionsForTeacher,
@@ -94,6 +96,46 @@ export const liveClassroomRouter = router({
     .mutation(async ({ ctx, input }) => {
       const access = await verifySessionAccess(ctx.user, input.sessionId);
       return issueLiveWsTicket(access.userId, access.session.id);
+    }),
+
+  // إصدار تذكرة LiveKit SFU موقّعة بصلاحيات الغرفة والدور (AUD-03) مع رجوع تلقائي لـ WebRTC P2P
+  issueLiveKitToken: protectedProcedure
+    .input(z.object({ sessionId: uuid }))
+    .mutation(async ({ ctx, input }) => {
+      const access = await verifySessionAccess(ctx.user, input.sessionId);
+      const canPublish =
+        access.role !== "student" || access.session.studentMicUserId === access.userId;
+      const roomName = `masari-session-${access.session.id}`;
+      const lk = getLiveKitConfig();
+      if (!lk) {
+        return {
+          transport: "webrtc_p2p" as const,
+          livekitUrl: null,
+          roomName,
+          token: null,
+          canPublish,
+          iceServers: getWebRtcIceServers(),
+        };
+      }
+      const token = mintLiveKitAccessToken({
+        identity: access.userId,
+        name: access.userName,
+        roomName,
+        canPublish,
+        canSubscribe: true,
+        canPublishData: true,
+        metadata: { role: access.role, sessionId: access.session.id },
+        apiKey: lk.apiKey,
+        apiSecret: lk.apiSecret,
+      });
+      return {
+        transport: "livekit_sfu" as const,
+        livekitUrl: lk.publicUrl,
+        roomName,
+        token,
+        canPublish,
+        iceServers: getWebRtcIceServers(),
+      };
     }),
 
   appendWhiteboardOp: protectedProcedure

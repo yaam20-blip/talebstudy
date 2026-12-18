@@ -83,6 +83,7 @@ export function LiveClassroomRoom({
   const syncFileMut = trpc.liveClassroom.syncFilePage.useMutation();
   const updateRecMut = trpc.liveClassroom.updateRecording.useMutation();
   const issueTicketMut = trpc.liveClassroom.issueWsTicket.useMutation();
+  const issueLiveKitMut = trpc.liveClassroom.issueLiveKitToken.useMutation();
 
   const [wsState, setWsState] = useState<"connecting" | "connected" | "reconnecting">("connecting");
   const [liveOps, setLiveOps] = useState<WhiteboardOpRecord[]>([]);
@@ -541,12 +542,15 @@ export function LiveClassroomRoom({
         sessionId={sessionId}
         isHost={isHost}
         canSpeak={canSpeak}
+        mediaTransport={data.mediaTransport}
+        livekitUrl={data.livekitUrl}
         iceServers={data.iceServers}
         connectedStudentIds={connectedStudentIds}
         remoteMediaState={mediaState}
         recordingStatus={recordingStatus}
         savedRecordingUrl={data.session.recordingUrl}
         incomingSignal={incomingSignal}
+        onRequestLiveKitToken={() => issueLiveKitMut.mutateAsync({ sessionId })}
         onSendWs={(m) => {
           sendWs(m);
         }}

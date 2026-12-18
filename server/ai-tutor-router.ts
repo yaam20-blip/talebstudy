@@ -37,6 +37,8 @@ export const aiTutorRouter = router({
         unitLabel: z.string().trim().max(180).optional().nullable(),
         lessonTitle: z.string().trim().max(200).optional().nullable(),
         message: z.string().trim().max(2000).default(""),
+        imageBase64: z.string().max(4_500_000).optional().nullable(),
+        imageMimeType: z.enum(["image/jpeg", "image/png", "image/webp"]).optional().nullable(),
       }),
     )
     .mutation(({ ctx, input }) =>

@@ -9,6 +9,7 @@ import {
   type WhiteboardOpRecord,
   type WhiteboardOpType,
 } from "../shared/live-classroom";
+import { getLiveKitPublicUrl, isLiveKitConfigured } from "./_core/livekit-token";
 import { writeAuditLog } from "./audit-db";
 import type { LearningUser } from "./learning-shared";
 import { broadcastToLiveRoom, getConnectedUserIds, getLiveRoom, syncLiveRoomMemoryState } from "./live-classroom-broker";
@@ -50,20 +51,30 @@ export type SessionAccessResult = {
   };
 };
 
-function getWebRtcIceServers(): { urls: string | string[]; username?: string; credential?: string }[] {
+export function getWebRtcIceServers(): { urls: string | string[]; username?: string; credential?: string }[] {
   const raw = process.env.WEBRTC_ICE_SERVERS_JSON?.trim();
   if (raw) {
     try {
       const parsed = JSON.parse(raw);
       if (Array.isArray(parsed) && parsed.length > 0) return parsed;
     } catch {
-      // fallback to default STUN
+      // fallback to TURN/STUN env or default STUN
     }
   }
-  return [
+  const servers: { urls: string | string[]; username?: string; credential?: string }[] = [
     { urls: "stun:stun.l.google.com:19302" },
     { urls: "stun:stun1.l.google.com:19302" },
   ];
+  const turnUrl = process.env.WEBRTC_TURN_URL?.trim();
+  if (turnUrl) {
+    const turnEntry: { urls: string | string[]; username?: string; credential?: string } = {
+      urls: turnUrl.includes(",") ? turnUrl.split(",").map((u) => u.trim()).filter(Boolean) : turnUrl,
+    };
+    if (process.env.WEBRTC_TURN_USERNAME?.trim()) turnEntry.username = process.env.WEBRTC_TURN_USERNAME.trim();
+    if (process.env.WEBRTC_TURN_CREDENTIAL?.trim()) turnEntry.credential = process.env.WEBRTC_TURN_CREDENTIAL.trim();
+    servers.push(turnEntry);
+  }
+  return servers;
 }
 
 function generateRoomCode(): string {
@@ -830,6 +841,8 @@ export async function getLiveRoomState(user: LearningUser, input: { sessionId: s
     selfRole: access.role,
     canDraw: canUserDrawOnWhiteboard(access),
     canSpeak: access.role !== "student" || s.studentMicUserId === access.userId,
+    mediaTransport: (isLiveKitConfigured() ? "livekit_sfu" : "webrtc_p2p") as "livekit_sfu" | "webrtc_p2p",
+    livekitUrl: getLiveKitPublicUrl(),
     iceServers: getWebRtcIceServers(),
     session: {
       id: s.id,

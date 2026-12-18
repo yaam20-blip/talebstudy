@@ -20,24 +20,35 @@ export function LiveWebRtcMediaPanel({
   sessionId,
   isHost,
   canSpeak,
+  mediaTransport = "webrtc_p2p",
+  livekitUrl,
   iceServers,
   connectedStudentIds,
   remoteMediaState,
   recordingStatus,
   savedRecordingUrl,
   incomingSignal,
+  onRequestLiveKitToken,
   onSendWs,
   onRecordingStateChange,
 }: {
   sessionId: string;
   isHost: boolean;
   canSpeak: boolean;
+  mediaTransport?: "livekit_sfu" | "webrtc_p2p";
+  livekitUrl?: string | null;
   iceServers: { urls: string | string[]; username?: string; credential?: string }[];
   connectedStudentIds: string[];
   remoteMediaState: { cameraOn: boolean; micOn: boolean; screenSharing: boolean; audioOnly: boolean };
   recordingStatus: "none" | "recording" | "available";
   savedRecordingUrl?: string | null;
   incomingSignal: IncomingRtcSignal | null;
+  onRequestLiveKitToken?: () => Promise<{
+    transport: "livekit_sfu" | "webrtc_p2p";
+    livekitUrl: string | null;
+    token: string | null;
+    canPublish: boolean;
+  }>;
   onSendWs: (msg: LiveWsClientMessage) => void;
   onRecordingStateChange: (status: "none" | "recording" | "available", consent: boolean, serverUrl?: string) => void;
 }) {
@@ -47,6 +58,7 @@ export function LiveWebRtcMediaPanel({
   const [audioOnly, setAudioOnly] = useState(false);
   const [mediaNotice, setMediaNotice] = useState<string | null>(null);
   const [remoteConnected, setRemoteConnected] = useState(false);
+  const [sfuConnected, setSfuConnected] = useState(false);
   const [showRecordConsent, setShowRecordConsent] = useState(false);
   const [uploadingRecording, setUploadingRecording] = useState(false);
   const [uploadedRecordingUrl, setUploadedRecordingUrl] = useState<string | null>(null);
@@ -55,6 +67,8 @@ export function LiveWebRtcMediaPanel({
   const localStreamRef = useRef<MediaStream | null>(null);
   const remoteStreamRef = useRef<MediaStream | null>(null);
   const videoElRef = useRef<HTMLVideoElement | null>(null);
+  const audioElRef = useRef<HTMLAudioElement | null>(null);
+  const sfuRoomRef = useRef<import("livekit-client").Room | null>(null);
   const pcsRef = useRef<Map<string, RTCPeerConnection>>(new Map());
   const recorderRef = useRef<MediaRecorder | null>(null);
   const recordedChunksRef = useRef<Blob[]>([]);
@@ -174,9 +188,78 @@ export function LiveWebRtcMediaPanel({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [incomingSignal]);
 
+  // اتصال تلقائي بخادم LiveKit SFU عند تفعيله على الخادم (AUD-03) مع رجوع سلس لـ WebRTC P2P
+  useEffect(() => {
+    if (
+      Platform.OS !== "web" ||
+      mediaTransport !== "livekit_sfu" ||
+      !livekitUrl ||
+      !onRequestLiveKitToken
+    ) {
+      return;
+    }
+
+    let cancelled = false;
+    void (async () => {
+      try {
+        const res = await onRequestLiveKitToken();
+        if (cancelled || res.transport !== "livekit_sfu" || !res.token || !res.livekitUrl) return;
+        const lk = await import("livekit-client");
+        if (cancelled) return;
+
+        const room = new lk.Room({
+          adaptiveStream: true,
+          dynacast: true,
+        });
+
+        room.on(lk.RoomEvent.TrackSubscribed, (track) => {
+          if (track.kind === lk.Track.Kind.Video && videoElRef.current) {
+            track.attach(videoElRef.current);
+            setRemoteConnected(true);
+          } else if (track.kind === lk.Track.Kind.Audio && audioElRef.current) {
+            track.attach(audioElRef.current);
+            setRemoteConnected(true);
+          }
+        });
+
+        room.on(lk.RoomEvent.TrackUnsubscribed, (track) => {
+          track.detach();
+        });
+
+        room.on(lk.RoomEvent.Disconnected, () => {
+          setSfuConnected(false);
+        });
+
+        await room.connect(res.livekitUrl, res.token);
+        if (cancelled) {
+          await room.disconnect();
+          return;
+        }
+        sfuRoomRef.current = room;
+        setSfuConnected(true);
+      } catch {
+        setSfuConnected(false);
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+      if (sfuRoomRef.current) {
+        void sfuRoomRef.current.disconnect();
+        sfuRoomRef.current = null;
+      }
+      setSfuConnected(false);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sessionId, mediaTransport, livekitUrl]);
+
   useEffect(() => {
     return () => {
       closeAllPeers();
+      if (sfuRoomRef.current) {
+        void sfuRoomRef.current.disconnect();
+        sfuRoomRef.current = null;
+      }
       if (localStreamRef.current) {
         for (const t of localStreamRef.current.getTracks()) t.stop();
       }
@@ -219,6 +302,19 @@ export function LiveWebRtcMediaPanel({
       localStreamRef.current = stream;
       attachVideoElement(stream, true);
 
+      // نشر المسارات عبر خادم LiveKit SFU إذا كان متصلاً لدعم 40+ طالباً بكفاءة
+      if (sfuRoomRef.current && sfuConnected) {
+        try {
+          await sfuRoomRef.current.localParticipant.setMicrophoneEnabled(opts.audio);
+          await sfuRoomRef.current.localParticipant.setCameraEnabled(opts.video && !opts.screen);
+          if (opts.screen) {
+            await sfuRoomRef.current.localParticipant.setScreenShareEnabled(true);
+          }
+        } catch {
+          // يستمر عبر P2P تلقائياً عند تعذر نشر SFU
+        }
+      }
+
       const nextState = {
         cameraOn: opts.video && !opts.screen,
         micOn: opts.audio,
@@ -231,8 +327,10 @@ export function LiveWebRtcMediaPanel({
       setAudioOnly(nextState.audioOnly);
       broadcastMediaState(nextState);
 
-      for (const sid of connectedStudentIds) {
-        await createOfferToPeer(sid);
+      if (!sfuConnected) {
+        for (const sid of connectedStudentIds) {
+          await createOfferToPeer(sid);
+        }
       }
     } catch {
       setMediaNotice("تعذر الوصول إلى الكاميرا أو الميكروفون. تحقق من أذونات المتصفح.");
@@ -240,6 +338,11 @@ export function LiveWebRtcMediaPanel({
   };
 
   const stopHostBroadcast = () => {
+    if (sfuRoomRef.current) {
+      void sfuRoomRef.current.localParticipant.setCameraEnabled(false).catch(() => undefined);
+      void sfuRoomRef.current.localParticipant.setMicrophoneEnabled(false).catch(() => undefined);
+      void sfuRoomRef.current.localParticipant.setScreenShareEnabled(false).catch(() => undefined);
+    }
     if (localStreamRef.current) {
       for (const t of localStreamRef.current.getTracks()) t.stop();
       localStreamRef.current = null;
@@ -320,7 +423,13 @@ export function LiveWebRtcMediaPanel({
       <View style={styles.topRow}>
         <View style={[styles.pill, activeLive ? styles.pillLive : styles.pillIdle]}>
           <Text style={[styles.pillText, activeLive ? { color: "#fff" } : { color: navy }]}>
-            {activeLive ? "بث WebRTC نشط" : "البث غير مفعّل"}
+            {activeLive
+              ? sfuConnected
+                ? "بث LiveKit SFU نشط"
+                : "بث WebRTC نشط"
+              : sfuConnected
+                ? "LiveKit SFU متصل"
+                : "البث غير مفعّل"}
           </Text>
         </View>
         <Text style={styles.title}>{isHost ? "بث المعلم (كاميرا / صوت / شاشة)" : "نافذة بث المعلم"}</Text>
@@ -335,6 +444,9 @@ export function LiveWebRtcMediaPanel({
 
       {/* نافذة الفيديو الحقيقية على الويب */}
       <View style={styles.videoBox}>
+        {Platform.OS === "web" ? (
+          <audio ref={audioElRef} autoPlay style={{ display: "none" }} />
+        ) : null}
         {Platform.OS === "web" && !audioOnly ? (
           <video
             ref={videoElRef}

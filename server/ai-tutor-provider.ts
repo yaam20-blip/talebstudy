@@ -19,6 +19,11 @@ export type CurriculumGroundingContext = {
   pendingTasksSummary: { title: string; subjectName: string; duration: number; isOverdue: boolean }[];
 };
 
+export type AiImageAttachment = {
+  mimeType: "image/jpeg" | "image/png" | "image/webp";
+  base64Data: string;
+};
+
 export type AiTutorGenerationResult = {
   content: string;
   sourceBasis: "curriculum" | "curriculum_plus_ai";
@@ -149,8 +154,9 @@ export function buildCurriculumFallbackReply(input: {
   level: ExplainLevel;
   userPrompt: string;
   ctx: CurriculumGroundingContext;
+  hasImage?: boolean;
 }): string {
-  const { service, level, userPrompt, ctx } = input;
+  const { service, level, userPrompt, ctx, hasImage } = input;
   const lessonHeading = ctx.lessonTitle
     ? `«${ctx.lessonTitle}»${ctx.lessonNumber ? ` (الدرس ${ctx.lessonNumber})` : ""}`
     : `مادة ${ctx.subjectName}`;
@@ -160,9 +166,13 @@ export function buildCurriculumFallbackReply(input: {
   const pagesNote = ctx.pagesRef ? ` (${ctx.pagesRef})` : "";
   const hasCurriculum = Boolean(ctx.lessonTitle || ctx.lessonTopic || ctx.keyPoints.length);
 
-  const sourceBanner = hasCurriculum
+  const imageNotice = hasImage
+    ? `\n🖼️ **تم استلام صورة سؤالك بنجاح:** لتحليل الصور واستخراج المعادلات والرسوم تلقائياً، يلزم تفعيل \`GEMINI_API_KEY\` على الخادم. حتى يتم تفعيله، اكتب نص المسألة أو المعطيات وسأحلّها معك خطوة بخطوة وفق منهجك.`
+    : "";
+
+  const sourceBanner = (hasCurriculum
     ? `📘 المصدر المعتمد من منهجك: ${ctx.subjectName}${unitHeading} · ${lessonHeading}${pagesNote}`
-    : `ℹ️ تنبيه شفاف: لم يُسجّل معلمك تفاصيل نصية كاملة لهذا الدرس بعد؛ سأساعدك بخطوات منهجية منظمة.`;
+    : `ℹ️ تنبيه شفاف: لم يُسجّل معلمك تفاصيل نصية كاملة لهذا الدرس بعد؛ سأساعدك بخطوات منهجية منظمة.`) + imageNotice;
 
   if (service === "summarize") {
     const pointsBlock = ctx.keyPoints.length
@@ -296,8 +306,12 @@ export async function generateAiTutorReply(input: {
   userPrompt: string;
   history: { role: "user" | "assistant"; content: string }[];
   ctx: CurriculumGroundingContext;
+  imageAttachment?: AiImageAttachment | null;
+  skipMemoryRateLimit?: boolean;
 }): Promise<AiTutorGenerationResult> {
-  assertAiTutorRateLimit(input.studentId);
+  if (!input.skipMemoryRateLimit) {
+    assertAiTutorRateLimit(input.studentId);
+  }
 
   const citations = buildCitationsList(input.ctx);
   const safeUserPrompt = scrubPiiForAi(input.userPrompt);
@@ -306,20 +320,37 @@ export async function generateAiTutorReply(input: {
   const geminiKey = process.env.GEMINI_API_KEY?.trim() || "";
   const openaiKey = process.env.OPENAI_API_KEY?.trim() || "";
 
-  // 1) Gemini REST API (آمن على الخادم فقط — بدون مفاتيح في الواجهة)
+  // 1) Gemini REST API (آمن على الخادم فقط — يدعم النص والصور عبر Gemini Vision)
   if (geminiKey) {
     const model = process.env.AI_TUTOR_MODEL?.trim() || "gemini-2.5-flash";
     const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(geminiKey)}`;
+    const userParts: ({ text: string } | { inlineData: { mimeType: string; data: string } })[] = [
+      {
+        text:
+          safeUserPrompt ||
+          (input.imageAttachment
+            ? "حلّل هذه الصورة التعليمية واشرح المسألة أو المفاهيم الظاهرة فيها خطوة بخطوة بأسلوب تربوي مبسط."
+            : `ساعدني في خدمة ${input.service}`),
+      },
+    ];
+    if (input.imageAttachment) {
+      userParts.push({
+        inlineData: {
+          mimeType: input.imageAttachment.mimeType,
+          data: input.imageAttachment.base64Data,
+        },
+      });
+    }
     const contents = [
       ...input.history.slice(-8).map((m) => ({
         role: m.role === "assistant" ? "model" : "user",
         parts: [{ text: scrubPiiForAi(m.content).slice(0, 2000) }],
       })),
-      { role: "user", parts: [{ text: safeUserPrompt || `ساعدني في خدمة ${input.service}` }] },
+      { role: "user", parts: userParts },
     ];
     try {
       const controller = new AbortController();
-      const timeout = setTimeout(() => controller.abort(), 20_000);
+      const timeout = setTimeout(() => controller.abort(), 25_000);
       const res = await fetch(endpoint, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -350,13 +381,29 @@ export async function generateAiTutorReply(input: {
     }
   }
 
-  // 2) OpenAI-compatible API (إن تم ضبط OPENAI_API_KEY)
+  // 2) OpenAI-compatible API (إن تم ضبط OPENAI_API_KEY — يدعم الصور أيضاً)
   if (openaiKey) {
     const baseUrl = (process.env.AI_API_BASE_URL?.trim() || "https://api.openai.com/v1").replace(/\/+$/, "");
     const model = process.env.AI_TUTOR_MODEL?.trim() || "gpt-4o-mini";
+    const userMessageContent = input.imageAttachment
+      ? [
+          {
+            type: "text",
+            text:
+              safeUserPrompt ||
+              "حلّل هذه الصورة التعليمية واشرح المسألة أو المفاهيم الظاهرة فيها خطوة بخطوة بأسلوب تربوي مبسط.",
+          },
+          {
+            type: "image_url",
+            image_url: {
+              url: `data:${input.imageAttachment.mimeType};base64,${input.imageAttachment.base64Data}`,
+            },
+          },
+        ]
+      : safeUserPrompt || `ساعدني في خدمة ${input.service}`;
     try {
       const controller = new AbortController();
-      const timeout = setTimeout(() => controller.abort(), 20_000);
+      const timeout = setTimeout(() => controller.abort(), 25_000);
       const res = await fetch(`${baseUrl}/chat/completions`, {
         method: "POST",
         headers: {
@@ -374,7 +421,7 @@ export async function generateAiTutorReply(input: {
               role: m.role,
               content: scrubPiiForAi(m.content).slice(0, 2000),
             })),
-            { role: "user", content: safeUserPrompt || `ساعدني في خدمة ${input.service}` },
+            { role: "user", content: userMessageContent },
           ],
         }),
       });
@@ -405,6 +452,7 @@ export async function generateAiTutorReply(input: {
       level: input.level,
       userPrompt: safeUserPrompt,
       ctx: input.ctx,
+      hasImage: Boolean(input.imageAttachment),
     }),
     sourceBasis: "curriculum",
     citations,
