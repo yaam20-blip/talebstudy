@@ -72,3 +72,8 @@ Thumbs.db
 
 # Webdev artifacts (checkpoint zips, migrations, etc.)
 .webdev/
+
+# Desktop (Electron) build outputs & isolated node_modules
+desktop/node_modules/
+desktop/release/
+desktop/web-dist/

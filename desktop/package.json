@@ -1,0 +1,45 @@
+{
+  "name": "talebstudy-desktop",
+  "version": "1.1.0",
+  "description": "مذاكرتي اليومية — مساري التعليمي (تطبيق سطح المكتب لنظام Windows)",
+  "author": "Masari Edu / TalebStudy",
+  "main": "main.cjs",
+  "private": true,
+  "scripts": {
+    "prepare-assets": "node prepare-assets.mjs",
+    "start": "electron .",
+    "build:win": "node prepare-assets.mjs && electron-builder --win portable --x64"
+  },
+  "devDependencies": {
+    "electron": "^35.2.0",
+    "electron-builder": "^26.0.12"
+  },
+  "build": {
+    "appId": "app.talebstudy.desktop",
+    "productName": "Masari Edu",
+    "copyright": "Copyright © 2026 Masari Edu",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "main.cjs",
+      "preload.cjs",
+      "server-selector.html",
+      "assets/**/*",
+      "web-dist/**/*"
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "portable",
+          "arch": ["x64"]
+        }
+      ],
+      "icon": "assets/icon.ico",
+      "signAndEditExecutable": false
+    },
+    "portable": {
+      "artifactName": "Masari-Edu-Desktop-${version}-Portable.exe"
+    }
+  }
+}

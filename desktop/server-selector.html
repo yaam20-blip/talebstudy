@@ -1,0 +1,237 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>إعداد اتصال منصة مساري التعليمي — سطح المكتب</title>
+    <style>
+      :root {
+        --navy: #0d2747;
+        --sky: #1d5faf;
+        --gold: #f5c451;
+        --bg: #f4f8fd;
+        --ink: #12233b;
+        --muted: #52657d;
+        --danger: #b42318;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        min-height: 100vh;
+        font-family: "Segoe UI", Tahoma, Arial, sans-serif;
+        background: linear-gradient(145deg, #0a1f3a 0%, #133968 55%, #1d5faf 100%);
+        color: var(--ink);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 24px;
+      }
+      .card {
+        width: 100%;
+        max-width: 540px;
+        background: #ffffff;
+        border-radius: 22px;
+        padding: 28px;
+        box-shadow: 0 24px 64px rgba(5, 18, 38, 0.38);
+        border: 1px solid rgba(245, 196, 81, 0.35);
+      }
+      .badge {
+        display: inline-block;
+        background: rgba(245, 196, 81, 0.18);
+        color: #8a5a00;
+        border: 1px solid rgba(245, 196, 81, 0.6);
+        border-radius: 999px;
+        padding: 5px 12px;
+        font-size: 12px;
+        font-weight: 700;
+        margin-bottom: 10px;
+      }
+      h1 {
+        margin: 0 0 6px;
+        color: var(--navy);
+        font-size: 24px;
+      }
+      p.sub {
+        margin: 0 0 18px;
+        color: var(--muted);
+        font-size: 14px;
+        line-height: 1.7;
+      }
+      .alert {
+        display: none;
+        background: #fef3f2;
+        border: 1px solid #fecdca;
+        color: var(--danger);
+        border-radius: 12px;
+        padding: 12px 14px;
+        font-size: 13px;
+        font-weight: 600;
+        margin-bottom: 16px;
+        line-height: 1.6;
+      }
+      label {
+        display: block;
+        font-size: 13px;
+        font-weight: 700;
+        color: var(--navy);
+        margin-bottom: 8px;
+      }
+      input[type="url"] {
+        width: 100%;
+        padding: 12px 14px;
+        border: 1.5px solid #cbd9ea;
+        border-radius: 12px;
+        font-size: 14px;
+        direction: ltr;
+        text-align: left;
+        outline: none;
+        transition: border-color 0.2s;
+      }
+      input[type="url"]:focus {
+        border-color: var(--sky);
+      }
+      .presets {
+        display: flex;
+        gap: 8px;
+        flex-wrap: wrap;
+        margin: 10px 0 18px;
+      }
+      .preset-btn {
+        background: #eef5ff;
+        color: var(--navy);
+        border: 1px solid #c9ddf5;
+        border-radius: 10px;
+        padding: 6px 11px;
+        font-size: 12px;
+        font-weight: 700;
+        cursor: pointer;
+      }
+      .preset-btn:hover {
+        background: #dcebff;
+      }
+      .actions {
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+      }
+      .btn-primary {
+        background: var(--navy);
+        color: #fff;
+        border: none;
+        border-radius: 12px;
+        padding: 13px 18px;
+        font-size: 15px;
+        font-weight: 800;
+        cursor: pointer;
+      }
+      .btn-primary:hover {
+        background: #143967;
+      }
+      .btn-secondary {
+        background: #fff9e8;
+        color: #7a4f00;
+        border: 1.5px solid var(--gold);
+        border-radius: 12px;
+        padding: 12px 18px;
+        font-size: 14px;
+        font-weight: 800;
+        cursor: pointer;
+      }
+      .btn-secondary:hover {
+        background: #fff2cc;
+      }
+      .footer {
+        margin-top: 18px;
+        text-align: center;
+        color: var(--muted);
+        font-size: 12px;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="card">
+      <div class="badge">تطبيق سطح المكتب · Masari Edu Desktop</div>
+      <h1>مذاكرتي اليومية — مساري التعليمي</h1>
+      <p class="sub">
+        أدخل رابط خادم المدرسة المتصل بقاعدة البيانات (أو خادم Staging المحلي)، أو افتح النسخة المدمجة لمعاينة الواجهة فوراً.
+      </p>
+
+      <div id="errorBox" class="alert"></div>
+
+      <form id="connectForm">
+        <label for="serverUrl">رابط خادم المنصة (HTTPS / Staging المحلي)</label>
+        <input
+          id="serverUrl"
+          type="url"
+          placeholder="http://localhost:8081"
+          required
+        />
+        <div class="presets">
+          <button type="button" class="preset-btn" data-url="http://localhost:8081">
+            Staging المحلي (localhost:8081)
+          </button>
+          <button type="button" class="preset-btn" data-url="http://localhost:3000">
+            خادم API المحلي (localhost:3000)
+          </button>
+        </div>
+
+        <div class="actions">
+          <button type="submit" class="btn-primary">الاتصال بالخادم وفتح المنصة</button>
+          <button type="button" id="embeddedBtn" class="btn-secondary">
+            تشغيل النسخة المدمجة محلياً (دون الحاجة لتشغيل الخادم)
+          </button>
+        </div>
+      </form>
+
+      <div id="versionText" class="footer">الإصدار 1.1.0 · Windows Desktop</div>
+    </div>
+
+    <script>
+      const params = new URLSearchParams(window.location.search);
+      const err = params.get("error");
+      const errorBox = document.getElementById("errorBox");
+      const urlInput = document.getElementById("serverUrl");
+      const embeddedBtn = document.getElementById("embeddedBtn");
+      const versionText = document.getElementById("versionText");
+
+      if (err) {
+        errorBox.textContent = err;
+        errorBox.style.display = "block";
+      }
+
+      document.querySelectorAll(".preset-btn").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          urlInput.value = btn.getAttribute("data-url") || "http://localhost:8081";
+        });
+      });
+
+      (async () => {
+        if (!window.masariDesktop) return;
+        const cfg = await window.masariDesktop.getConfig();
+        urlInput.value = cfg.serverUrl || cfg.defaultServerUrl || "http://localhost:8081";
+        versionText.textContent = `الإصدار ${cfg.version || "1.1.0"} · Windows Desktop`;
+        if (!cfg.hasEmbeddedBundle) {
+          embeddedBtn.style.display = "none";
+        }
+      })();
+
+      document.getElementById("connectForm").addEventListener("submit", async (e) => {
+        e.preventDefault();
+        errorBox.style.display = "none";
+        try {
+          await window.masariDesktop.connectServer(urlInput.value);
+        } catch (ex) {
+          errorBox.textContent = ex && ex.message ? ex.message : "رابط الخادم غير صالح.";
+          errorBox.style.display = "block";
+        }
+      });
+
+      embeddedBtn.addEventListener("click", async () => {
+        errorBox.style.display = "none";
+        await window.masariDesktop.launchEmbedded();
+      });
+    </script>
+  </body>
+</html>

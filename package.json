@@ -33,6 +33,9 @@
     "db:push:notifications": "tsx scripts/migrate-notifications.ts",
     "android": "expo start --android",
     "ios": "expo start --ios",
+    "desktop:install": "npm --prefix desktop install",
+    "desktop:dev": "npm --prefix desktop start",
+    "desktop:build:win": "npm --prefix desktop run build:win",
     "qr": "node scripts/generate_qr.mjs"
   },
   "dependencies": {
