@@ -3,6 +3,7 @@ import { useMemo, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 
 import { MfaSecurityCard } from "@/components/mfa-security-panel";
+import { ReportPrintButton } from "@/components/report-print-button";
 import { trpc } from "@/lib/trpc";
 import {
   EDUCATIONAL_STAFF_ROLES,
@@ -253,9 +254,41 @@ export function PlatformGovernanceCenter() {
       {/* الهيدر الملكي الأزرق والذهبي */}
       <View style={styles.hero}>
         <View style={styles.heroTop}>
-          <View style={styles.goldPill}>
-            <MaterialIcons name={isOwner ? "workspace-premium" : "admin-panel-settings"} size={15} color={navy} />
-            <Text style={styles.goldPillText}>{overview.actorRoleLabel}</Text>
+          <View style={{ gap: 6, alignItems: "flex-start" }}>
+            <View style={styles.goldPill}>
+              <MaterialIcons name={isOwner ? "workspace-premium" : "admin-panel-settings"} size={15} color={navy} />
+              <Text style={styles.goldPillText}>{overview.actorRoleLabel}</Text>
+            </View>
+            <ReportPrintButton
+              label="تصدير تقرير المنصة PDF"
+              buildSpec={() => ({
+                title: "التقرير التنفيذي لحوكمة المنصة والمدارس",
+                subtitle: "ملخص المدارس المتعددة، الاشتراكات، توزيع الحسابات، وحالة الأمان والمصادقة الثنائية",
+                organizationName: "إدارة منصة مساري التعليمي",
+                badgeText: overview.actorRoleLabel,
+                kpis: [
+                  { label: "إجمالي المدارس", value: overview.schools.totalSchools, hint: `${overview.schools.activeSchools} نشطة` },
+                  { label: "إجمالي الحسابات", value: overview.users.totalUsers, hint: `${overview.users.students} طالب • ${overview.users.teachers} معلم` },
+                  { label: "قيادة المنصة", value: overview.users.platformAdmins, hint: `${overview.users.schoolAdmins} إدارة مدرسة` },
+                  { label: "تفعيل MFA للحسابات الحساسة", value: `${overview.security.sensitiveWithMfa}/${overview.security.sensitiveTotal}` },
+                ],
+                tables: [
+                  {
+                    title: "دليل المدارس المشتركة وحالة الاشتراكات",
+                    columns: ["المدرسة", "الرمز", "الباقة", "الحالة", "الطلاب", "المعلمون", "مدير المدرسة"],
+                    rows: (schoolsQuery.data ?? []).map((s) => [
+                      s.name,
+                      s.code,
+                      SCHOOL_PLAN_META[s.planTier]?.label ?? s.planTier,
+                      SCHOOL_STATUS_META[s.status]?.label ?? s.status,
+                      `${s.studentsCount}/${s.maxStudents}`,
+                      s.teachersCount,
+                      s.principalName || "—",
+                    ]),
+                  },
+                ],
+              })}
+            />
           </View>
           <View style={{ flex: 1 }}>
             <Text style={styles.heroTitle}>

@@ -465,6 +465,37 @@ async function main() {
     });
   }
 
+  // تأسيس حسابي مالك النظام ومدير المنصة للمعاينة المباشرة على Staging (بشكل آمن وقابل للتكرار)
+  const platformAccounts = [
+    {
+      openId: "masari-owner-01",
+      email: "owner@masari.edu",
+      name: "أ. فيصل القحطاني (مالك النظام)",
+      platformRole: "system_owner",
+    },
+    {
+      openId: "masari-platform-01",
+      email: "platform@masari.edu",
+      name: "م. سارة الدوسري (مدير المنصة)",
+      platformRole: "platform_super_admin",
+    },
+  ];
+  for (const pa of platformAccounts) {
+    await pool.query(
+      `INSERT INTO app_users (open_id, name, email, role, platform_role, password_hash, login_method, account_status)
+       VALUES ($1, $2, $3, 'admin', $4, $5, 'local', 'active')
+       ON CONFLICT (open_id) DO UPDATE SET
+         name = EXCLUDED.name,
+         email = EXCLUDED.email,
+         role = 'admin',
+         platform_role = EXCLUDED.platform_role,
+         password_hash = EXCLUDED.password_hash,
+         account_status = 'active',
+         updated_at = now()`,
+      [pa.openId, pa.name, pa.email, pa.platformRole, passwordHash],
+    );
+  }
+
   console.log(
     JSON.stringify(
       {
@@ -474,7 +505,10 @@ async function main() {
         schoolCode: SCHOOL_CODE,
         classId,
         lessonDate,
-        accounts: Object.values(ACCOUNTS).map((a) => ({ role: a.role, email: a.email })),
+        accounts: [
+          ...platformAccounts.map((a) => ({ role: a.platformRole, email: a.email })),
+          ...Object.values(ACCOUNTS).map((a) => ({ role: a.role, email: a.email })),
+        ],
       },
       null,
       2,

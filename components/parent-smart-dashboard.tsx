@@ -2,6 +2,7 @@ import { MaterialIcons } from "@expo/vector-icons";
 import { useMemo, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 
+import { ReportPrintButton } from "@/components/report-print-button";
 import { SmartCalendarBar } from "@/components/smart-calendar-bar";
 import { trpc } from "@/lib/trpc";
 import {
@@ -167,6 +168,46 @@ export function ParentSmartWorkspace() {
               {child.className ? formatClassDisplayName(child.className, child.section) : "الصف غير محدد"}
               {child.examAvgPercent !== null ? ` · متوسط الاختبارات ${child.examAvgPercent}%` : ""}
             </Text>
+            <View style={{ flexDirection: "row", justifyContent: "flex-end", marginTop: 8 }}>
+              <ReportPrintButton
+                label="تصدير تقرير الطالب PDF"
+                buildSpec={() => ({
+                  title: `التقرير الأكاديمي للطالب: ${child.studentName}`,
+                  subtitle: `ملخص التحصيل والمواد والاختبارات والانضباط لتاريخ ${selectedDate}`,
+                  organizationName: child.className ? formatClassDisplayName(child.className, child.section) : "متابعة ولي الأمر",
+                  badgeText: `نسبة الإنجاز ${child.completionRate}%`,
+                  issuedDate: selectedDate,
+                  kpis: [
+                    { label: "نسبة إنجاز المهام", value: `${child.completionRate}%` },
+                    { label: "متوسط الاختبارات", value: child.examAvgPercent !== null ? `${child.examAvgPercent}%` : "—" },
+                    { label: "وقت المذاكرة اليوم", value: `${child.studiedMinutesToday} دقيقة` },
+                    { label: "المهام المتأخرة", value: child.overdueTasksCount },
+                  ],
+                  highlights: [
+                    {
+                      title: "نقاط التميز والتوجيه التربوي المقترح لولي الأمر",
+                      items: [
+                        ...child.insights.strengths,
+                        ...child.insights.attentionItems,
+                        ...child.insights.homeTips,
+                      ],
+                    },
+                  ],
+                  tables: [
+                    {
+                      title: "مستوى التحصيل حسب المادة الدراسية",
+                      columns: ["المادة", "نسبة الإنجاز", "متوسط الاختبارات", "المستوى"],
+                      rows: child.subjectReport.map((s) => [
+                        s.subjectName,
+                        `${s.taskRate}%`,
+                        s.examAvg !== null ? `${s.examAvg}%` : "—",
+                        s.achievement.label,
+                      ]),
+                    },
+                  ],
+                })}
+              />
+            </View>
           </View>
           <View style={styles.heroRing}>
             <Text style={styles.heroRingNum}>{child.completionRate}%</Text>

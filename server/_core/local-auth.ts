@@ -17,6 +17,7 @@ import { captureServerException } from "./observability";
 import { DUMMY_PASSWORD_HASH, hashPassword, verifyPassword } from "./password";
 import { getNotificationPool } from "../notifications-db";
 import { verifyUserLoginMfa } from "../platform-governance-db";
+import { checkLoginPlatformAndTenantAccess } from "../tenant-guards";
 import { sdk } from "./sdk";
 
 const registerSchema = z.object({
@@ -161,6 +162,16 @@ export function registerLocalAuthRoutes(app: Express) {
         res.status(403).json({
           error: "account_suspended",
           message: "تم إيقاف هذا الحساب من قِبل إدارة المدرسة. يرجى التواصل مع الإدارة لإعادة التفعيل.",
+        });
+        return;
+      }
+
+      // التحقق من وضع الصيانة الشامل وإيقاف اشتراك المدرسة (Multi-Tenant Runtime Guard)
+      const tenantAccess = await checkLoginPlatformAndTenantAccess(record.id).catch(() => ({ allowed: true as const }));
+      if (!tenantAccess.allowed) {
+        res.status(403).json({
+          error: tenantAccess.error,
+          message: tenantAccess.message,
         });
         return;
       }

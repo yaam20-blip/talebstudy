@@ -16,6 +16,7 @@ import { writeAuditLog } from "./audit-db";
 import type { LearningUser } from "./learning-shared";
 import { ensureNotificationUser, getNotificationPool } from "./notifications-db";
 import { checkSchoolModulePermission } from "./platform-governance-db";
+import { assertSchoolActive, assertStudentQuotaAvailable } from "./tenant-guards";
 
 function generateInitialPassword(): string {
   const bytes = randomBytes(5).toString("hex");
@@ -394,6 +395,12 @@ export async function createManagedUser(
 ) {
   const { actorId } = await requireUserManager(user, input.schoolId, "create");
   const kindMeta = USER_CREATION_KINDS.find((k) => k.id === input.kind) ?? USER_CREATION_KINDS[0];
+  const allRoles = Array.from(new Set([kindMeta.schoolRole, ...(input.extraRoles ?? [])]));
+  if (allRoles.includes("student")) {
+    await assertStudentQuotaAvailable(input.schoolId, 1);
+  } else {
+    await assertSchoolActive(input.schoolId);
+  }
   const email = normalizeEmail(input.email);
   const openId =
     input.openId?.trim() ||
@@ -404,7 +411,6 @@ export async function createManagedUser(
   }
   const passwordHash = await hashPassword(rawPassword);
   const accountStatus: AccountStatus = input.accountStatus ?? "active";
-  const allRoles = Array.from(new Set([kindMeta.schoolRole, ...(input.extraRoles ?? [])]));
 
   const pool = getNotificationPool();
   const client = await pool.connect();
@@ -1077,6 +1083,7 @@ export async function commitBulkUsersImport(
   },
 ) {
   const { actorId } = await requireUserManager(user, input.schoolId, "create");
+  await assertSchoolActive(input.schoolId);
   const existing = await loadExistingIdentifiers();
   const preview = parseAndValidateBulkUsersCsv(input.csvText, input.defaultRole, existing);
 
@@ -1088,6 +1095,11 @@ export async function commitBulkUsersImport(
       created: [] as { name: string; email: string; openId: string; initialPassword: string; parentEmail: string | null }[],
       errors: preview.errors,
     };
+  }
+
+  const incomingStudents = preview.validRows.filter((r) => r.role === "student").length;
+  if (incomingStudents > 0) {
+    await assertStudentQuotaAvailable(input.schoolId, incomingStudents);
   }
 
   const pool = getNotificationPool();

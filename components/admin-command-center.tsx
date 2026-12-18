@@ -8,6 +8,7 @@ import {
   AdminSmartAiAssistantPanel,
 } from "@/components/admin-operations-panels";
 import { AdminUserManagementCenter } from "@/components/admin-user-management";
+import { ReportPrintButton } from "@/components/report-print-button";
 import { SelectDropdown } from "@/components/select-dropdown";
 import { SmartCalendarBar } from "@/components/smart-calendar-bar";
 import { trpc } from "@/lib/trpc";
@@ -203,6 +204,34 @@ export function AdminCommandCenter() {
               التاريخ: {selectedDate} · {kpis?.classesCount ?? 0} صفوف · {kpis?.studentsCount ?? 0} طالب ·{" "}
               {kpis?.teachersCount ?? 0} معلم · {kpis?.parentsCount ?? 0} ولي أمر
             </Text>
+            <View style={{ flexDirection: "row", justifyContent: "flex-end", marginTop: 8 }}>
+              <ReportPrintButton
+                label="تصدير التقرير الإداري PDF"
+                buildSpec={() => ({
+                  title: "التقرير الإشرافي الإداري للمدرسة",
+                  subtitle: `تقرير الحالة اليومية للتنفيذ والمهام والتنبيهات لتاريخ ${selectedDate}`,
+                  organizationName: schoolsQuery.data?.find((s) => s.id === activeSchoolId)?.name ?? "المدرسة",
+                  badgeText: subRoleLabel,
+                  issuedDate: selectedDate,
+                  kpis: [
+                    { label: "الطلاب", value: kpis?.studentsCount ?? 0 },
+                    { label: "المعلمون", value: kpis?.teachersCount ?? 0 },
+                    { label: "الحصص المنفذة", value: `${kpis?.executedPeriodsToday ?? 0}/${kpis?.scheduledPeriodsToday ?? 0}` },
+                    { label: "الواجبات المنشورة", value: kpis?.publishedTasksCount ?? 0 },
+                    { label: "المهام المتأخرة", value: kpis?.overdueTasksCount ?? 0 },
+                    { label: "التنبيهات الإدارية", value: kpis?.alertsCount ?? 0 },
+                  ],
+                  tables: [
+                    {
+                      title: "التنبيهات الإدارية النشطة",
+                      columns: ["التنبيه", "التفاصيل", "الأولوية"],
+                      rows: (ov?.alerts ?? []).map((a) => [a.title, a.description, a.severity]),
+                      emptyText: "لا توجد تنبيهات إدارية معلّقة في هذا التاريخ.",
+                    },
+                  ],
+                })}
+              />
+            </View>
           </View>
           <Pressable
             onPress={() => setShowFilters((v) => !v)}
