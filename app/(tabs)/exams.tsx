@@ -92,6 +92,13 @@ export default function WeeklyExamsScreen() {
                         {exam.subjectName} · {exam.className} · {exam.questionCount} أسئلة · {exam.durationMinutes} دقيقة
                         {exam.studentName ? ` · الطالب: ${exam.studentName}` : ""}
                       </Text>
+                      {exam.opensAt || exam.closesAt ? (
+                        <Text style={styles.meta}>
+                          {exam.opensAt ? `يفتح: ${new Date(exam.opensAt).toLocaleString("ar-SA")}` : ""}
+                          {exam.opensAt && exam.closesAt ? " · " : ""}
+                          {exam.closesAt ? `يغلق: ${new Date(exam.closesAt).toLocaleString("ar-SA")}` : ""}
+                        </Text>
+                      ) : null}
                     </View>
                     {exam.percent !== undefined && exam.percent !== null ? (
                       <View
@@ -189,6 +196,9 @@ function TeacherExamBuilder({ onCreated }: { onCreated: () => void }) {
   const [selectedBankIds, setSelectedBankIds] = useState<string[]>([]);
   const [title, setTitle] = useState("");
   const [duration, setDuration] = useState("30");
+  const [examDate, setExamDate] = useState("");
+  const [openTime, setOpenTime] = useState("");
+  const [closeTime, setCloseTime] = useState("");
   const [customEssay, setCustomEssay] = useState("");
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
 
@@ -236,6 +246,17 @@ function TeacherExamBuilder({ onCreated }: { onCreated: () => void }) {
       return;
     }
     try {
+      const dateClean = examDate.trim();
+      const opensAt =
+        /^\d{4}-\d{2}-\d{2}$/.test(dateClean) && /^([01]\d|2[0-3]):[0-5]\d$/.test(openTime.trim())
+          ? new Date(`${dateClean}T${openTime.trim()}:00+03:00`)
+          : /^\d{4}-\d{2}-\d{2}$/.test(dateClean)
+            ? new Date(`${dateClean}T08:00:00+03:00`)
+            : null;
+      const closesAt =
+        /^\d{4}-\d{2}-\d{2}$/.test(dateClean) && /^([01]\d|2[0-3]):[0-5]\d$/.test(closeTime.trim())
+          ? new Date(`${dateClean}T${closeTime.trim()}:00+03:00`)
+          : null;
       const res = await createMutation.mutateAsync({
         schoolId: activeSchoolId,
         classId: activeClassId,
@@ -245,6 +266,9 @@ function TeacherExamBuilder({ onCreated }: { onCreated: () => void }) {
         lessonRecordIds: selectedLessons,
         bankQuestionIds: selectedBankIds.length ? selectedBankIds : undefined,
         durationMinutes: Math.max(5, Math.min(180, Number(duration) || 30)),
+        scheduledAt: opensAt,
+        opensAt,
+        closesAt,
         customQuestions: customEssay.trim()
           ? [
               {
@@ -330,6 +354,32 @@ function TeacherExamBuilder({ onCreated }: { onCreated: () => void }) {
 
       <TextInput value={title} onChangeText={setTitle} placeholder="عنوان الاختبار (مثال: اختبار الأسبوع الثالث — العلوم)" placeholderTextColor={muted} style={styles.input} textAlign="right" />
       <TextInput value={duration} onChangeText={setDuration} placeholder="مدة الاختبار بالدقائق (30)" keyboardType="numeric" placeholderTextColor={muted} style={styles.input} textAlign="right" />
+      <View style={{ flexDirection: "row-reverse", gap: 8 }}>
+        <TextInput
+          value={examDate}
+          onChangeText={setExamDate}
+          placeholder="تاريخ الاختبار YYYY-MM-DD"
+          placeholderTextColor={muted}
+          style={[styles.input, { flex: 1.3 }]}
+          textAlign="center"
+        />
+        <TextInput
+          value={openTime}
+          onChangeText={setOpenTime}
+          placeholder="الفتح 08:00"
+          placeholderTextColor={muted}
+          style={[styles.input, { flex: 1 }]}
+          textAlign="center"
+        />
+        <TextInput
+          value={closeTime}
+          onChangeText={setCloseTime}
+          placeholder="الإغلاق 20:00"
+          placeholderTextColor={muted}
+          style={[styles.input, { flex: 1 }]}
+          textAlign="center"
+        />
+      </View>
 
       <Text style={styles.label}>اختر الدروس المعتمدة الداخلة في الاختبار ({selectedLessons.length})</Text>
       {lessonsQuery.data?.length ? (

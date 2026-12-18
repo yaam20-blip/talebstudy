@@ -49,6 +49,8 @@ export const examsRouter = router({
           bankQuestionIds: z.array(uuid).max(40).optional(),
           durationMinutes: z.number().int().min(5).max(180).optional(),
           scheduledAt: z.coerce.date().optional().nullable(),
+          opensAt: z.coerce.date().optional().nullable(),
+          closesAt: z.coerce.date().optional().nullable(),
           passPercent: z.number().int().min(1).max(100).optional(),
           customQuestions: z
             .array(

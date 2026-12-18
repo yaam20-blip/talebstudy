@@ -104,6 +104,24 @@ export function TeacherSmartDashboard({
     [selectedSlotId, weeklySlots],
   );
 
+  // دمج المهام والاختبارات المجدولة في التقويم الذكي للمعلم لتمييز أيام الواجبات والاختبارات تلقائياً.
+  const calendarItems = useMemo(() => {
+    const examItems = (dashboardQuery.data?.calendarMarkers ?? [])
+      .filter((m) => m.examCount > 0)
+      .map((m) => ({
+        id: `exam-marker-${m.date}`,
+        subjectId: "exam",
+        title: `اختبار (${m.examCount})`,
+        priority: "عالية" as const,
+        type: "امتحان" as const,
+        status: "not_started" as const,
+        dueDate: m.date,
+        day: m.date === todayKey ? "اليوم" : m.date,
+        duration: 30,
+      }));
+    return [...tasks, ...examItems];
+  }, [dashboardQuery.data?.calendarMarkers, tasks, todayKey]);
+
   const filteredTasks = useMemo(() => {
     return tasks.filter((t) => {
       const pub = (t.publishStatus ?? "published") as PublishStatus;
@@ -190,7 +208,7 @@ export function TeacherSmartDashboard({
       <SmartCalendarBar
         selectedDate={selectedDate}
         todayKey={todayKey}
-        tasks={tasks}
+        tasks={calendarItems}
         onSelectDate={(nextDate) => {
           setSelectedDate(nextDate);
           setSelectedSlotId(null);

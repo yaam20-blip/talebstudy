@@ -88,6 +88,8 @@ export async function createWeeklyExam(
     bankQuestionIds?: string[];
     durationMinutes?: number;
     scheduledAt?: Date | null;
+    opensAt?: Date | null;
+    closesAt?: Date | null;
     passPercent?: number;
     customQuestions?: {
       lessonRecordId?: string | null;
@@ -165,12 +167,20 @@ export async function createWeeklyExam(
     const weekStart = input.weekStart ?? todayStr;
     const weekEnd = input.weekEnd ?? todayStr;
 
+    if (input.opensAt && input.closesAt && input.closesAt.getTime() <= input.opensAt.getTime()) {
+      throw new TRPCError({
+        code: "BAD_REQUEST",
+        message: "وقت إغلاق الاختبار يجب أن يكون بعد وقت فتحه.",
+      });
+    }
+    const effectiveScheduledAt = input.scheduledAt ?? input.opensAt ?? null;
+
     const examRes = await client.query<{ id: string }>(
       `INSERT INTO weekly_exams (
          school_id, class_id, subject_id, created_by, title, exam_kind,
-         week_start, week_end, lesson_record_ids, duration_minutes, scheduled_at, pass_percent, published
+         week_start, week_end, lesson_record_ids, duration_minutes, scheduled_at, opens_at, closes_at, pass_percent, published
        )
-       VALUES ($1, $2, $3, $4, $5, $6, $7::date, $8::date, $9::jsonb, $10, $11, $12, true)
+       VALUES ($1, $2, $3, $4, $5, $6, $7::date, $8::date, $9::jsonb, $10, $11, $12, $13, $14, true)
        RETURNING id`,
       [
         input.schoolId,
@@ -183,7 +193,9 @@ export async function createWeeklyExam(
         weekEnd,
         JSON.stringify(uniqueLessonIds),
         input.durationMinutes ?? 30,
-        input.scheduledAt ?? null,
+        effectiveScheduledAt,
+        input.opensAt ?? null,
+        input.closesAt ?? null,
         input.passPercent ?? 60,
       ],
     );
@@ -382,6 +394,7 @@ export async function listMyExams(user: ExamUser, input?: { asRole?: SchoolRole;
     const res = await pool.query(
       `SELECT we.id, we.title, we.exam_kind AS "examKind", we.duration_minutes AS "durationMinutes", we.pass_percent AS "passPercent",
               we.week_start::text AS "weekStart", we.week_end::text AS "weekEnd",
+              we.scheduled_at AS "scheduledAt", we.opens_at AS "opensAt", we.closes_at AS "closesAt",
               s.name AS "subjectName", s.color AS "subjectColor",
               c.name AS "className", COALESCE(t.name, t.open_id) AS "teacherName",
               (SELECT count(*)::int FROM exam_questions q WHERE q.exam_id = we.id) AS "questionCount",
@@ -409,6 +422,7 @@ export async function listMyExams(user: ExamUser, input?: { asRole?: SchoolRole;
     const res = await pool.query(
       `SELECT we.id, we.title, we.exam_kind AS "examKind", we.duration_minutes AS "durationMinutes", we.pass_percent AS "passPercent",
               we.week_start::text AS "weekStart", we.week_end::text AS "weekEnd",
+              we.scheduled_at AS "scheduledAt", we.opens_at AS "opensAt", we.closes_at AS "closesAt",
               s.name AS "subjectName", s.color AS "subjectColor",
               c.name AS "className", COALESCE(stu.name, stu.open_id) AS "studentName",
               cm.student_id AS "studentId",
@@ -437,6 +451,7 @@ export async function listMyExams(user: ExamUser, input?: { asRole?: SchoolRole;
   const res = await pool.query(
     `SELECT we.id, we.title, we.exam_kind AS "examKind", we.duration_minutes AS "durationMinutes", we.pass_percent AS "passPercent",
             we.week_start::text AS "weekStart", we.week_end::text AS "weekEnd",
+            we.scheduled_at AS "scheduledAt", we.opens_at AS "opensAt", we.closes_at AS "closesAt",
             s.name AS "subjectName", s.color AS "subjectColor",
             c.name AS "className",
             (SELECT count(*)::int FROM exam_questions q WHERE q.exam_id = we.id) AS "questionCount",
@@ -563,8 +578,15 @@ export async function startExamAttempt(user: ExamUser, examId: string) {
   const studentId = await ensureNotificationUser(user);
   const pool = getNotificationPool();
 
-  const examRes = await pool.query<{ id: string; classId: string; durationMinutes: number }>(
-    `SELECT id, class_id AS "classId", duration_minutes AS "durationMinutes"
+  const examRes = await pool.query<{
+    id: string;
+    classId: string;
+    durationMinutes: number;
+    opensAt: Date | null;
+    closesAt: Date | null;
+  }>(
+    `SELECT id, class_id AS "classId", duration_minutes AS "durationMinutes",
+            opens_at AS "opensAt", closes_at AS "closesAt"
      FROM weekly_exams
      WHERE id = $1 AND published = true
      LIMIT 1`,
@@ -572,6 +594,20 @@ export async function startExamAttempt(user: ExamUser, examId: string) {
   );
   const exam = examRes.rows[0];
   if (!exam) throw new TRPCError({ code: "NOT_FOUND", message: "الاختبار غير موجود." });
+
+  const nowMs = Date.now();
+  if (exam.opensAt && nowMs < new Date(exam.opensAt).getTime()) {
+    throw new TRPCError({
+      code: "FORBIDDEN",
+      message: "لم يحن موعد فتح الاختبار بعد. يرجى العودة في الوقت المحدد من المعلم.",
+    });
+  }
+  if (exam.closesAt && nowMs > new Date(exam.closesAt).getTime()) {
+    throw new TRPCError({
+      code: "FORBIDDEN",
+      message: "انتهت فترة الدخول لهذا الاختبار ولا يمكن بدؤه بعد وقت الإغلاق.",
+    });
+  }
 
   const inClass = await pool.query(
     `SELECT 1 FROM class_members WHERE class_id = $1 AND student_id = $2 LIMIT 1`,

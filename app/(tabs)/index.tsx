@@ -297,6 +297,10 @@ function StudentPanel({ allTasks, subjects, getSubject, toggleTask, logTaskMinut
   const isTodaySelected = selectedDate === todayKey;
 
   const summaryQuery = trpc.learning.studentSummary.useQuery(undefined, { enabled: !DEMO_MODE, retry: false });
+  const studentExamsQuery = trpc.exams.list.useQuery(
+    { asRole: "student" },
+    { enabled: !DEMO_MODE, retry: false },
+  );
   const timetableQuery = trpc.learning.todayTimetable.useQuery(
     { date: selectedDate, asRole: "student" },
     { enabled: !DEMO_MODE, retry: false },
@@ -495,16 +499,75 @@ function StudentPanel({ allTasks, subjects, getSubject, toggleTask, logTaskMinut
       ? Math.max(dayMetrics.totalLoggedMinutes, summary.studiedMinutesToday)
       : dayMetrics.totalLoggedMinutes;
 
+  const studentCalendarItems = useMemo(() => {
+    const examMarkers = (studentExamsQuery.data ?? [])
+      .map((ex: { id: string; title?: string; scheduledAt?: string | Date | null; opensAt?: string | Date | null; weekEnd?: string | null; attemptStatus?: string | null; durationMinutes?: number }) => {
+        const raw = ex.opensAt ?? ex.scheduledAt ?? ex.weekEnd ?? null;
+        if (!raw) return null;
+        const dateKey = typeof raw === "string" ? raw.slice(0, 10) : toLocalDateKey(new Date(raw));
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(dateKey)) return null;
+        return {
+          id: `stu-exam-${ex.id}`,
+          subjectId: "exam",
+          title: ex.title ?? "اختبار مجدول",
+          priority: "عالية" as const,
+          type: "امتحان" as const,
+          status: ex.attemptStatus === "graded" || ex.attemptStatus === "submitted" ? ("completed" as const) : ("not_started" as const),
+          dueDate: dateKey,
+          day: dateKey === todayKey ? "اليوم" : dateKey,
+          duration: ex.durationMinutes ?? 30,
+        };
+      })
+      .filter((item): item is NonNullable<typeof item> => Boolean(item));
+    return [...allTasks, ...examMarkers];
+  }, [allTasks, studentExamsQuery.data, todayKey]);
+
+  const selectedDateExams = useMemo(() => {
+    return (studentExamsQuery.data ?? []).filter((ex: { scheduledAt?: string | Date | null; opensAt?: string | Date | null; weekEnd?: string | null }) => {
+      const raw = ex.opensAt ?? ex.scheduledAt ?? ex.weekEnd ?? null;
+      if (!raw) return false;
+      const dateKey = typeof raw === "string" ? raw.slice(0, 10) : toLocalDateKey(new Date(raw));
+      return dateKey === selectedDate;
+    });
+  }, [selectedDate, studentExamsQuery.data]);
+
   return <>
     <SmartCalendarBar
       selectedDate={selectedDate}
       todayKey={todayKey}
-      tasks={allTasks}
+      tasks={studentCalendarItems}
       onSelectDate={(nextDate) => {
         setSelectedDate(nextDate);
         setExpandedTaskId(null);
       }}
     />
+
+    {selectedDateExams.length > 0 ? (
+      <Pressable
+        onPress={() => router.push("/exams" as Href)}
+        style={{
+          backgroundColor: "#FFF4E5",
+          borderWidth: 1,
+          borderColor: "#FED7AA",
+          borderRadius: 14,
+          padding: 12,
+          marginBottom: 12,
+          flexDirection: "row-reverse",
+          alignItems: "center",
+          gap: 10,
+        }}
+      >
+        <MaterialIcons name="quiz" size={22} color="#B54708" />
+        <View style={{ flex: 1 }}>
+          <Text style={{ fontSize: 13, fontWeight: "800", color: "#9A3412", textAlign: "right" }}>
+            لديك {selectedDateExams.length} اختبار مجدول في تاريخ {selectedDate}
+          </Text>
+          <Text style={{ fontSize: 12, color: "#B54708", textAlign: "right", marginTop: 2 }}>
+            {selectedDateExams.map((e: { title: string }) => e.title).join(" · ")} — اضغط لفتح الاختبارات
+          </Text>
+        </View>
+      </Pressable>
+    ) : null}
 
     <View style={styles.heroCard}>
       <View style={styles.heroText}>

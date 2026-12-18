@@ -333,4 +333,82 @@ describe.runIf(hasTestDb)("phase 26: Smart Teacher Dashboard PostgreSQL E2E work
       outsider.teacher.aiAssist({ schoolId, classId, subjectId, tool: "suggest_homework" }),
     ).rejects.toThrow();
   }, 30_000);
+
+  it("enforces exam open/close window (0021) and surfaces scheduled exams to teacher & student calendars", async () => {
+    const teacher = makeCaller(teacherUser);
+    const student = makeCaller(studentUser);
+    const now = Date.now();
+
+    // رفض نافذة غير صالحة (إغلاق قبل الفتح)
+    await expect(
+      teacher.exams.create({
+        schoolId,
+        classId,
+        subjectId,
+        title: "اختبار بنافذة خاطئة",
+        examKind: "diagnostic",
+        lessonRecordIds: [],
+        opensAt: new Date(now + 3600_000),
+        closesAt: new Date(now + 1800_000),
+        customQuestions: [
+          { questionType: "true_false", prompt: "سؤال تجريبي", options: ["صح", "خطأ"], correctAnswer: "صح", points: 2 },
+        ],
+      }),
+    ).rejects.toThrow();
+
+    // اختبار لم يفتح بعد -> يمنع الطالب من بدئه
+    const futureExam = await teacher.exams.create({
+      schoolId,
+      classId,
+      subjectId,
+      title: "اختبار مستقبلي محمي بالوقت",
+      examKind: "diagnostic",
+      lessonRecordIds: [],
+      opensAt: new Date(now + 2 * 3600_000),
+      closesAt: new Date(now + 4 * 3600_000),
+      customQuestions: [
+        { questionType: "true_false", prompt: "سؤال مستقبلي", options: ["صح", "خطأ"], correctAnswer: "صح", points: 2 },
+      ],
+    });
+    await expect(student.exams.startAttempt({ examId: futureExam.examId })).rejects.toThrow();
+
+    // اختبار منتهي الإغلاق -> يمنع الطالب من بدئه
+    const closedExam = await teacher.exams.create({
+      schoolId,
+      classId,
+      subjectId,
+      title: "اختبار منتهي الإغلاق",
+      examKind: "diagnostic",
+      lessonRecordIds: [],
+      opensAt: new Date(now - 4 * 3600_000),
+      closesAt: new Date(now - 3600_000),
+      customQuestions: [
+        { questionType: "true_false", prompt: "سؤال مغلق", options: ["صح", "خطأ"], correctAnswer: "صح", points: 2 },
+      ],
+    });
+    await expect(student.exams.startAttempt({ examId: closedExam.examId })).rejects.toThrow();
+
+    // اختبار مفتوح الآن -> يسمح للطالب ببدئه ويظهر opensAt وclosesAt في القائمة
+    const activeExam = await teacher.exams.create({
+      schoolId,
+      classId,
+      subjectId,
+      title: "اختبار مفتوح الآن",
+      examKind: "diagnostic",
+      lessonRecordIds: [],
+      opensAt: new Date(now - 600_000),
+      closesAt: new Date(now + 3600_000),
+      customQuestions: [
+        { questionType: "true_false", prompt: "سؤال متاح", options: ["صح", "خطأ"], correctAnswer: "صح", points: 2 },
+      ],
+    });
+    const started = await student.exams.startAttempt({ examId: activeExam.examId });
+    expect(started.attemptId).toBeTruthy();
+
+    const studentExams = await student.exams.list({ asRole: "student", schoolId });
+    const listed = studentExams.find((e: { id: string }) => e.id === activeExam.examId);
+    expect(listed).toBeDefined();
+    expect(listed.opensAt).toBeTruthy();
+    expect(listed.closesAt).toBeTruthy();
+  }, 30_000);
 });
