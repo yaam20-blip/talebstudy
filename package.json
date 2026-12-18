@@ -15,6 +15,7 @@
     "build:web": "expo export --platform web --output-dir web-build",
     "start": "NODE_ENV=production node dist/index.js",
     "db:migrate:prod": "node dist/migrate.js",
+    "verify:prod": "node scripts/verify-prod-readiness.mjs",
     "check": "tsc --noEmit",
     "lint": "expo lint",
     "format": "prettier --write .",
