@@ -8,11 +8,11 @@ import { ScreenContainer } from "@/components/screen-container";
 import { SelectDropdown } from "@/components/select-dropdown";
 import { SmartCalendarBar } from "@/components/smart-calendar-bar";
 import { SmartDailyPlanCard } from "@/components/smart-daily-plan-card";
+import { ParentSmartWorkspace } from "@/components/parent-smart-dashboard";
 import { RescheduleTaskModal, SmartStudentAssistantCard } from "@/components/smart-student-assistant";
 import { TeacherSmartDashboard } from "@/components/teacher-smart-dashboard";
 import {
   LessonApprovalPanel,
-  ParentSmartDashboard,
   TaskDetailAndReviewCard,
   TeacherTaskTrackingCard,
   TodayTimetableCard,
@@ -1358,14 +1358,14 @@ function ParentPanel({ tasks, todayTasks, progress }: { tasks: ReturnType<typeof
   const completed = tasks.filter((task) => task.status === "completed").length;
   const remaining = tasks.length - completed;
   return <>
-    <View style={styles.roleHero}>
-      <View style={styles.roleHeroIcon} accessible={false}><MaterialIcons accessible={false} name="family-restroom" size={27} color="#9CC7FF" /></View>
-      <View style={styles.roleHeroCopy}><Text style={styles.roleHeroTitle}>متابعة المنزل</Text><Text style={styles.roleHeroText}>تابع جدول الحصص والدروس المشروحة والواجبات المتأخرة لأبنائك.</Text></View>
-    </View>
     {!DEMO_MODE ? (
-      <ParentSmartDashboard />
+      <ParentSmartWorkspace />
     ) : (
       <>
+        <View style={styles.roleHero}>
+          <View style={styles.roleHeroIcon} accessible={false}><MaterialIcons accessible={false} name="family-restroom" size={27} color="#9CC7FF" /></View>
+          <View style={styles.roleHeroCopy}><Text style={styles.roleHeroTitle}>متابعة المنزل</Text><Text style={styles.roleHeroText}>تابع جدول الحصص والدروس المشروحة والواجبات المتأخرة لأبنائك.</Text></View>
+        </View>
         <View style={styles.parentStats}>
           <StatBox icon="task-alt" label="إنجاز اليوم" value={`${progress}%`} color={skyText} />
           <StatBox icon="check-circle" label="مكتمل هذا الأسبوع" value={`${completed}`} color="#16865A" />
