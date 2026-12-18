@@ -19,7 +19,13 @@ type NavItem = {
   badge?: number;
 };
 
-export function WebSidebar({ canAccessAdmin }: { canAccessAdmin: boolean }) {
+export function WebSidebar({
+  canAccessAdmin,
+  platformRole,
+}: {
+  canAccessAdmin: boolean;
+  platformRole?: string | null;
+}) {
   const router = useRouter();
   const pathname = usePathname();
   const { role, dataState } = useStudy();
@@ -44,6 +50,16 @@ export function WebSidebar({ canAccessAdmin }: { canAccessAdmin: boolean }) {
       icon: "notifications",
       badge: unreadCount,
     },
+    ...(platformRole
+      ? [
+          {
+            href: "/platform" as Href,
+            match: ["/platform", "/(tabs)/platform"],
+            label: platformRole === "system_owner" ? "لوحة مالك النظام" : "إدارة المنصة",
+            icon: "workspace-premium" as const,
+          },
+        ]
+      : []),
     ...(canAccessAdmin
       ? [
           {

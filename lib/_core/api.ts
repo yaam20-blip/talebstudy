@@ -103,15 +103,49 @@ export async function registerWithEmail(input: {
   return { sessionToken: result.app_session_id, user: result.user };
 }
 
+export class ApiHttpError extends Error {
+  status: number;
+  code?: string;
+  mfaRequired?: boolean;
+  constructor(message: string, status: number, code?: string, mfaRequired?: boolean) {
+    super(message);
+    this.name = "ApiHttpError";
+    this.status = status;
+    this.code = code;
+    this.mfaRequired = mfaRequired;
+  }
+}
+
 export async function loginWithEmail(input: {
   email: string;
   password: string;
+  mfaCode?: string;
 }): Promise<{ sessionToken: string; user: AuthUserDto }> {
-  const result = await apiCall<{ app_session_id: string; user: AuthUserDto }>("/api/auth/login", {
+  const baseUrl = getApiBaseUrl();
+  const cleanBaseUrl = baseUrl.endsWith("/") ? baseUrl.slice(0, -1) : baseUrl;
+  const url = baseUrl ? `${cleanBaseUrl}/api/auth/login` : "/api/auth/login";
+  const response = await fetch(url, {
     method: "POST",
+    headers: { "Content-Type": "application/json" },
+    credentials: "include",
     body: JSON.stringify(input),
   });
-  return { sessionToken: result.app_session_id, user: result.user };
+  const text = await response.text();
+  let json: any = {};
+  try {
+    json = text ? JSON.parse(text) : {};
+  } catch {
+    json = {};
+  }
+  if (!response.ok) {
+    throw new ApiHttpError(
+      json.message || json.error || text || "تعذر تسجيل الدخول.",
+      response.status,
+      json.error,
+      Boolean(json.mfaRequired),
+    );
+  }
+  return { sessionToken: json.app_session_id, user: json.user };
 }
 
 export async function changePassword(input: {

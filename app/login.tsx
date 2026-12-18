@@ -32,6 +32,8 @@ export default function LoginScreen() {
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [mfaRequired, setMfaRequired] = useState(false);
+  const [mfaCode, setMfaCode] = useState("");
   const [resetCode, setResetCode] = useState("");
   const [resetCodeSent, setResetCodeSent] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
@@ -111,7 +113,11 @@ export default function LoginScreen() {
       const result =
         mode === "register"
           ? await Api.registerWithEmail({ name: name.trim(), email: trimmedEmail, password })
-          : await Api.loginWithEmail({ email: trimmedEmail, password });
+          : await Api.loginWithEmail({
+              email: trimmedEmail,
+              password,
+              mfaCode: mfaRequired && mfaCode.trim() ? mfaCode.trim() : undefined,
+            });
 
       if (Platform.OS !== "web" && result.sessionToken) {
         await Auth.setSessionToken(result.sessionToken);
@@ -134,6 +140,9 @@ export default function LoginScreen() {
 
       router.replace("/(tabs)" as Href);
     } catch (err) {
+      if (err instanceof Api.ApiHttpError && err.mfaRequired) {
+        setMfaRequired(true);
+      }
       setError(err instanceof Error ? err.message : "تعذر إتمام العملية حاليًا.");
     } finally {
       setLoading(false);
@@ -295,6 +304,23 @@ export default function LoginScreen() {
                     onSubmitEditing={mode === "reset" ? handleConfirmReset : handleSubmit}
                   />
                 </View>
+              </View>
+            ) : null}
+
+            {mode === "login" && mfaRequired ? (
+              <View style={styles.fieldGroup}>
+                <Text style={styles.label}>رمز المصادقة متعددة العوامل (6 أرقام أو رمز استعادة)</Text>
+                <TextInput
+                  value={mfaCode}
+                  onChangeText={setMfaCode}
+                  placeholder="000000"
+                  placeholderTextColor="#8B9BB0"
+                  style={styles.input}
+                  textAlign="center"
+                  autoCapitalize="characters"
+                  autoCorrect={false}
+                  onSubmitEditing={handleSubmit}
+                />
               </View>
             ) : null}
 

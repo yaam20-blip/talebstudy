@@ -21,6 +21,8 @@ export default function TabLayout() {
   const canAccessAdmin = DEMO_MODE
     ? role === "admin"
     : Boolean(roleProfile.data?.roles.includes("admin"));
+  const platformRole = roleProfile.data?.platformRole ?? null;
+  const canAccessPlatform = !DEMO_MODE && Boolean(platformRole);
   const insets = useSafeAreaInsets();
   const bottomPadding = Platform.OS === "web" ? 12 : Math.max(insets.bottom, 8);
   const tabBarHeight = 56 + bottomPadding;
@@ -109,6 +111,15 @@ export default function TabLayout() {
           tabBarIcon: ({ color }) => <MaterialIcons size={24} name="admin-panel-settings" color={color as string} />,
         }}
       />
+      <Tabs.Screen
+        name="platform"
+        options={{
+          title: platformRole === "system_owner" ? "مالك النظام" : "المنصة",
+          href: canAccessPlatform ? undefined : null,
+          tabBarAccessibilityLabel: "الانتقال إلى إدارة المنصة",
+          tabBarIcon: ({ color }) => <MaterialIcons size={24} name="workspace-premium" color={color as string} />,
+        }}
+      />
     </Tabs>
   );
 
@@ -118,7 +129,7 @@ export default function TabLayout() {
 
   return (
     <View style={{ flex: 1, flexDirection: "row", backgroundColor: "#F4F8FD" }}>
-      <WebSidebar canAccessAdmin={canAccessAdmin} />
+      <WebSidebar canAccessAdmin={canAccessAdmin} platformRole={platformRole} />
       <View style={{ flex: 1 }}>{tabs}</View>
     </View>
   );

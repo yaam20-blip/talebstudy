@@ -6,6 +6,7 @@ import {
   BulkUserProvisioningPanel,
   CustomRolesRbacPanel,
 } from "@/components/admin-users-rbac-bulk";
+import { SchoolDelegationPanel } from "@/components/mfa-security-panel";
 import { SelectDropdown } from "@/components/select-dropdown";
 import { trpc } from "@/lib/trpc";
 import { ADMIN_SUB_ROLES, type AdminSubRole } from "@/shared/admin-dashboard";
@@ -33,6 +34,7 @@ type SectionNav =
   | "parent"
   | "school_admin"
   | "roles"
+  | "delegations"
   | "bulk";
 
 export function AdminUserManagementCenter({ schoolId }: { schoolId: string }) {
@@ -238,6 +240,7 @@ export function AdminUserManagementCenter({ schoolId }: { schoolId: string }) {
             { id: "parent", label: "أولياء الأمور", icon: "family-restroom" },
             { id: "school_admin", label: "الإدارة والموظفون", icon: "admin-panel-settings" },
             { id: "roles", label: "الأدوار والصلاحيات", icon: "verified-user" },
+            { id: "delegations", label: "تفويض الصلاحيات", icon: "assignment-ind" },
             { id: "bulk", label: "إنشاء بالجملة (Excel)", icon: "upload-file" },
           ] as const
         ).map((tab) => (
@@ -262,6 +265,16 @@ export function AdminUserManagementCenter({ schoolId }: { schoolId: string }) {
 
       {section === "roles" ? (
         <CustomRolesRbacPanel schoolId={schoolId} />
+      ) : section === "delegations" ? (
+        <SchoolDelegationPanel
+          schoolId={schoolId}
+          users={(listQuery.data?.items ?? []).map((u) => ({
+            id: u.id,
+            name: u.name,
+            email: u.email,
+            roles: u.roles,
+          }))}
+        />
       ) : section === "bulk" ? (
         <BulkUserProvisioningPanel
           schoolId={schoolId}

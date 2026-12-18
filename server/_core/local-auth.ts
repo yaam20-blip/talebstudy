@@ -16,6 +16,7 @@ import { sendPasswordResetEmail } from "./mailer";
 import { captureServerException } from "./observability";
 import { DUMMY_PASSWORD_HASH, hashPassword, verifyPassword } from "./password";
 import { getNotificationPool } from "../notifications-db";
+import { verifyUserLoginMfa } from "../platform-governance-db";
 import { sdk } from "./sdk";
 
 const registerSchema = z.object({
@@ -38,6 +39,7 @@ const registerSchema = z.object({
 const loginSchema = z.object({
   email: z.string().trim().email("صيغة البريد الإلكتروني غير صحيحة.").max(320),
   password: z.string().min(1, "يرجى إدخال كلمة المرور.").max(128),
+  mfaCode: z.string().trim().max(24).optional(),
 });
 
 const changePasswordSchema = z.object({
@@ -159,6 +161,25 @@ export function registerLocalAuthRoutes(app: Express) {
         res.status(403).json({
           error: "account_suspended",
           message: "تم إيقاف هذا الحساب من قِبل إدارة المدرسة. يرجى التواصل مع الإدارة لإعادة التفعيل.",
+        });
+        return;
+      }
+
+      // التحقق من المصادقة متعددة العوامل TOTP MFA للحسابات المفعّلة
+      const mfaCheck = await verifyUserLoginMfa(record.id, parsed.data.mfaCode);
+      if (mfaCheck.status === "required") {
+        res.status(401).json({
+          error: "mfa_required",
+          mfaRequired: true,
+          message: "هذا الحساب محمي بالمصادقة متعددة العوامل. يرجى إدخال رمز التحقق المكون من 6 أرقام.",
+        });
+        return;
+      }
+      if (mfaCheck.status === "invalid") {
+        res.status(401).json({
+          error: "invalid_mfa_code",
+          mfaRequired: true,
+          message: "رمز المصادقة متعددة العوامل غير صحيح أو منتهي الصلاحية.",
         });
         return;
       }

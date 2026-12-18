@@ -4,6 +4,7 @@ import { useRouter, type Href } from "expo-router";
 import { useState } from "react";
 import { Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 
+import { MfaSecurityCard } from "@/components/mfa-security-panel";
 import { ScreenContainer } from "@/components/screen-container";
 import * as Api from "@/lib/_core/api";
 import * as Auth from "@/lib/_core/auth";
@@ -257,6 +258,8 @@ export default function NotificationSettingsScreen() {
             </Text>
           </View>
         </View>
+
+        {meQuery.data ? <MfaSecurityCard /> : null}
 
         {!meQuery.data ? (
           <Pressable

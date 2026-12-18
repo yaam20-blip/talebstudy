@@ -72,9 +72,18 @@ export const ACCOUNT_STATUS_META: Record<
 export type UserCreationKind =
   | "student"
   | "teacher"
+  | "department_head"
+  | "student_counselor"
+  | "librarian"
   | "parent"
   | "principal"
   | "vice_principal"
+  | "academic_supervisor"
+  | "school_sys_admin"
+  | "student_affairs"
+  | "teacher_affairs"
+  | "exams_officer"
+  | "reports_officer"
   | "supervisor"
   | "staff";
 
@@ -82,15 +91,26 @@ export const USER_CREATION_KINDS: {
   id: UserCreationKind;
   label: string;
   schoolRole: "student" | "teacher" | "parent" | "school_admin";
-  adminSubRole?: "principal" | "vice_principal" | "supervisor" | "student_affairs";
+  adminSubRole?: string;
+  staffSubRole?: "teacher" | "department_head" | "student_counselor" | "librarian";
+  defaultScope?: "school" | "department" | "class";
 }[] = [
-  { id: "student", label: "طالب", schoolRole: "student" },
-  { id: "teacher", label: "معلم", schoolRole: "teacher" },
-  { id: "parent", label: "ولي أمر", schoolRole: "parent" },
-  { id: "principal", label: "مدير مدرسة", schoolRole: "school_admin", adminSubRole: "principal" },
-  { id: "vice_principal", label: "وكيل مدرسة", schoolRole: "school_admin", adminSubRole: "vice_principal" },
-  { id: "supervisor", label: "مشرف تربوي", schoolRole: "school_admin", adminSubRole: "supervisor" },
-  { id: "staff", label: "إداري / شؤون طلاب", schoolRole: "school_admin", adminSubRole: "student_affairs" },
+  { id: "student", label: "طالب", schoolRole: "student", defaultScope: "class" },
+  { id: "parent", label: "ولي أمر", schoolRole: "parent", defaultScope: "class" },
+  { id: "teacher", label: "معلم", schoolRole: "teacher", staffSubRole: "teacher", defaultScope: "class" },
+  { id: "department_head", label: "رئيس قسم", schoolRole: "teacher", staffSubRole: "department_head", defaultScope: "department" },
+  { id: "student_counselor", label: "مرشد طلابي", schoolRole: "teacher", staffSubRole: "student_counselor", defaultScope: "school" },
+  { id: "librarian", label: "أمين مكتبة", schoolRole: "teacher", staffSubRole: "librarian", defaultScope: "school" },
+  { id: "principal", label: "مدير مدرسة", schoolRole: "school_admin", adminSubRole: "principal", defaultScope: "school" },
+  { id: "vice_principal", label: "نائب مدير المدرسة", schoolRole: "school_admin", adminSubRole: "vice_principal", defaultScope: "school" },
+  { id: "academic_supervisor", label: "المشرف الأكاديمي", schoolRole: "school_admin", adminSubRole: "academic_supervisor", defaultScope: "school" },
+  { id: "school_sys_admin", label: "مسؤول النظام المدرسي", schoolRole: "school_admin", adminSubRole: "school_sys_admin", defaultScope: "school" },
+  { id: "student_affairs", label: "مسؤول شؤون الطلاب", schoolRole: "school_admin", adminSubRole: "student_affairs", defaultScope: "school" },
+  { id: "teacher_affairs", label: "مسؤول شؤون المعلمين", schoolRole: "school_admin", adminSubRole: "teacher_affairs", defaultScope: "school" },
+  { id: "exams_officer", label: "مسؤول الاختبارات", schoolRole: "school_admin", adminSubRole: "exams_officer", defaultScope: "school" },
+  { id: "reports_officer", label: "مسؤول التقارير", schoolRole: "school_admin", adminSubRole: "reports_officer", defaultScope: "school" },
+  { id: "supervisor", label: "مشرف تربوي", schoolRole: "school_admin", adminSubRole: "academic_supervisor", defaultScope: "school" },
+  { id: "staff", label: "إداري / شؤون طلاب", schoolRole: "school_admin", adminSubRole: "student_affairs", defaultScope: "school" },
 ];
 
 export const SCHOOL_ROLE_ARABIC_LABELS: Record<string, string> = {

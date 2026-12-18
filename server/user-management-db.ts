@@ -15,6 +15,7 @@ import { hashPassword, normalizeEmail } from "./_core/password";
 import { writeAuditLog } from "./audit-db";
 import type { LearningUser } from "./learning-shared";
 import { ensureNotificationUser, getNotificationPool } from "./notifications-db";
+import { checkSchoolModulePermission } from "./platform-governance-db";
 
 function generateInitialPassword(): string {
   const bytes = randomBytes(5).toString("hex");
@@ -44,28 +45,40 @@ async function requireUserManager(
   );
   const row = res.rows[0];
   if (!row) {
+    // السماح بالتحقق من الصلاحيات المفوضة مؤقتاً ضمن نفس المدرسة فقط (Bounded Delegation)
+    const delegatedAllowed = await checkSchoolModulePermission(actorId, schoolId, "user_management", action);
+    if (delegatedAllowed) {
+      return { actorId, subRole: "student_affairs", isPrimaryPrincipal: false };
+    }
     throw new TRPCError({ code: "FORBIDDEN", message: "لا تملك صلاحية إدارة المستخدمين في هذه المدرسة." });
   }
   const subRole = (row.adminSubRole || "principal") as AdminSubRole;
-  // إذا كان للمشرف دور مخصص، نفحص مصفوفة الصلاحيات المخصصة؛ وإلا نعود لصلاحيات الدور الإداري الفرعي.
+  // إذا كان للمشرف دور مخصص، نفحص مصفوفة الصلاحيات المخصصة؛ وإلا نعود لصلاحيات الدور الإداري الفرعي أو الصلاحيات المفوّضة.
   if (row.customPermissions && Object.keys(row.customPermissions).length > 0) {
     if (!hasRbacPermission(row.customPermissions, "user_management", action)) {
-      throw new TRPCError({
-        code: "FORBIDDEN",
-        message: "دورك المخصص لا يمنحك صلاحية تنفيذ هذه العملية في إدارة المستخدمين.",
-      });
+      const delegatedAllowed = await checkSchoolModulePermission(actorId, schoolId, "user_management", action);
+      if (!delegatedAllowed) {
+        throw new TRPCError({
+          code: "FORBIDDEN",
+          message: "دورك المخصص لا يمنحك صلاحية تنفيذ هذه العملية في إدارة المستخدمين.",
+        });
+      }
     }
   } else {
     const allowedBySubRole =
       subRole === "principal" ||
       subRole === "vice_principal" ||
+      (subRole as string) === "school_sys_admin" ||
       (subRole === "student_affairs" && (action === "view" || action === "create" || action === "edit")) ||
       (action === "view" && hasAdminCapability(subRole, "view_command_center"));
     if (!allowedBySubRole) {
-      throw new TRPCError({
-        code: "FORBIDDEN",
-        message: "صلاحيتك الإدارية الفرعية لا تشمل تعديل أو إدارة المستخدمين.",
-      });
+      const delegatedAllowed = await checkSchoolModulePermission(actorId, schoolId, "user_management", action);
+      if (!delegatedAllowed) {
+        throw new TRPCError({
+          code: "FORBIDDEN",
+          message: "صلاحيتك الإدارية الفرعية لا تشمل تعديل أو إدارة المستخدمين.",
+        });
+      }
     }
   }
   return { actorId, subRole, isPrimaryPrincipal: row.isPrimaryPrincipal };
@@ -442,12 +455,14 @@ export async function createManagedUser(
     for (const r of allRoles) {
       await client.query(
         `INSERT INTO school_memberships (
-           school_id, user_id, role, active, admin_sub_role, custom_role_id, membership_status
+           school_id, user_id, role, active, admin_sub_role, staff_sub_role, access_scope, custom_role_id, membership_status
          )
-         VALUES ($1, $2, $3::app_role, $4, $5, $6, $7)
+         VALUES ($1, $2, $3::app_role, $4, $5, $6, $7, $8, $9)
          ON CONFLICT (school_id, user_id, role) DO UPDATE SET
            active = EXCLUDED.active,
            admin_sub_role = EXCLUDED.admin_sub_role,
+           staff_sub_role = EXCLUDED.staff_sub_role,
+           access_scope = EXCLUDED.access_scope,
            custom_role_id = EXCLUDED.custom_role_id,
            membership_status = EXCLUDED.membership_status`,
         [
@@ -456,6 +471,8 @@ export async function createManagedUser(
           r,
           accountStatus === "active",
           r === "school_admin" ? kindMeta.adminSubRole ?? "principal" : "principal",
+          r === "teacher" ? kindMeta.staffSubRole ?? "teacher" : null,
+          kindMeta.defaultScope ?? "school",
           input.customRoleId ?? null,
           accountStatus,
         ],
