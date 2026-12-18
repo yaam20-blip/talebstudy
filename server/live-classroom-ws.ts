@@ -1,20 +1,24 @@
 import { randomUUID } from "node:crypto";
 import type { IncomingMessage, Server } from "node:http";
 import type { Duplex } from "node:stream";
-import type { LiveWsClientMessage } from "../shared/live-classroom";
+import type { LiveWsClientMessage, WhiteboardOpRecord } from "../shared/live-classroom";
 import { sdk } from "./_core/sdk";
 import { acceptWebSocketUpgrade, attachWebSocketPath, rejectUpgrade } from "./_core/ws-server";
 import {
   broadcastToLiveRoom,
+  consumeLiveWsTicket,
   getOrCreateLiveRoom,
+  isUserConnectedToLiveRoom,
   removePeerFromLiveRoom,
+  schedulePresenceBroadcast,
   sendToUserInLiveRoom,
+  syncLiveRoomMemoryState,
 } from "./live-classroom-broker";
 import {
-  appendWhiteboardOpByUserId,
   broadcastPresenceSnapshot,
   grantStudentMicByUserId,
   markParticipantDisconnected,
+  persistWhiteboardOpFast,
   recordAttendanceHeartbeatByUserId,
   sendLiveChatMessageByUserId,
   setHandRaisedByUserId,
@@ -27,10 +31,13 @@ import {
 } from "./live-classroom-db";
 import { ensureNotificationUser, getNotificationPool } from "./notifications-db";
 
+const MAX_WS_MSGS_PER_SEC = 60;
+
 export function attachLiveClassroomWebSocket(server: Server) {
   attachWebSocketPath(server, "/ws/live-classroom", async (req: IncomingMessage, socket: Duplex) => {
     const parsedUrl = new URL(req.url ?? "/ws/live-classroom", "http://localhost");
     const sessionId = parsedUrl.searchParams.get("sessionId")?.trim() ?? "";
+    const ticketParam = parsedUrl.searchParams.get("ticket")?.trim();
     const tokenParam = parsedUrl.searchParams.get("token")?.trim();
 
     if (!sessionId) {
@@ -38,26 +45,34 @@ export function attachLiveClassroomWebSocket(server: Server) {
       return;
     }
 
-    // السماح بالمصادقة عبر Cookie (الويب) أو Authorization Bearer / query token (تطبيق الهاتف)
-    const authReq = {
-      headers: {
-        ...req.headers,
-        ...(tokenParam && !req.headers.authorization ? { authorization: `Bearer ${tokenParam}` } : {}),
-      },
-    } as never;
+    let userId: string | null = null;
 
-    let authUser;
-    try {
-      authUser = await sdk.authenticateRequest(authReq);
-    } catch {
-      rejectUpgrade(socket, 401, "Unauthorized");
-      return;
+    // 1) المسار الآمن المفضّل (AUD-07): تذكرة لمرة واحدة صالحة 30 ثانية (لا تعرض JWT في سجلات الوكيل)
+    if (ticketParam) {
+      userId = consumeLiveWsTicket(ticketParam, sessionId);
+      if (!userId) {
+        rejectUpgrade(socket, 401, "Invalid or expired ticket");
+        return;
+      }
+    } else {
+      // 2) مصادقة Cookie (متصفح الويب) أو Authorization Bearer (التطبيق/الاختبارات)
+      const authReq = {
+        headers: {
+          ...req.headers,
+          ...(tokenParam && !req.headers.authorization ? { authorization: `Bearer ${tokenParam}` } : {}),
+        },
+      } as never;
+      try {
+        const authUser = await sdk.authenticateRequest(authReq);
+        userId = await ensureNotificationUser(authUser);
+      } catch {
+        rejectUpgrade(socket, 401, "Unauthorized");
+        return;
+      }
     }
 
-    let userId: string;
     let access;
     try {
-      userId = await ensureNotificationUser(authUser);
       access = await verifySessionAccessByUserId(userId, sessionId);
     } catch {
       rejectUpgrade(socket, 403, "Forbidden");
@@ -69,6 +84,16 @@ export function attachLiveClassroomWebSocket(server: Server) {
 
     const connId = randomUUID();
     const room = getOrCreateLiveRoom(sessionId);
+    syncLiveRoomMemoryState(sessionId, {
+      teacherId: access.session.teacherId,
+      studentDrawUserId: access.session.studentDrawUserId,
+      studentDrawExpiresAtMs: access.session.studentDrawExpiresAt
+        ? access.session.studentDrawExpiresAt.getTime()
+        : null,
+      studentMicUserId: access.session.studentMicUserId,
+      chatEnabled: access.session.chatEnabled,
+    });
+
     const peer = {
       connId,
       userId: access.userId,
@@ -77,10 +102,11 @@ export function attachLiveClassroomWebSocket(server: Server) {
       conn,
       joinedAtMs: Date.now(),
       lastHeartbeatMs: Date.now(),
+      msgWindowStartMs: Date.now(),
+      msgCountInWindow: 0,
     };
     room.peers.set(connId, peer);
 
-    // Ping دوري كل 25 ثانية لاكتشاف انقطاع الاتصال تلقائياً
     const pingTimer = setInterval(() => {
       if (!conn.isOpen) {
         clearInterval(pingTimer);
@@ -95,8 +121,20 @@ export function attachLiveClassroomWebSocket(server: Server) {
     }, 25_000);
     pingTimer.unref();
 
-    // تسجيل مستمعي الرسائل والإغلاق فوراً قبل أي استعلام async لتفادي فقدان أي رسالة تصل فور الفتح
     conn.onMessage((rawText) => {
+      // حد معدل الرسائل لكل مقبس (AUD-11): 60 رسالة/ثانية لمنع إغراق السبورة
+      const nowMs = Date.now();
+      if (nowMs - peer.msgWindowStartMs >= 1000) {
+        peer.msgWindowStartMs = nowMs;
+        peer.msgCountInWindow = 1;
+      } else {
+        peer.msgCountInWindow += 1;
+        if (peer.msgCountInWindow > MAX_WS_MSGS_PER_SEC) {
+          conn.sendJson({ type: "error", code: "RATE_LIMITED", message: "تم تجاوز الحد المسموح للرسائل في الثانية." });
+          return;
+        }
+      }
+
       let msg: LiveWsClientMessage;
       try {
         msg = JSON.parse(rawText) as LiveWsClientMessage;
@@ -105,18 +143,46 @@ export function attachLiveClassroomWebSocket(server: Server) {
         return;
       }
 
+      // المسار فائق السرعة لعمليات السبورة (AUD-04): فحص الصلاحية من ذاكرة الغرفة وبث فوري < 5ms ثم حفظ متزامن في DB
+      if (msg.type === "wb.op") {
+        const allowedDraw =
+          peer.role !== "student" ||
+          (room.studentDrawUserId === peer.userId &&
+            (!room.studentDrawExpiresAtMs || room.studentDrawExpiresAtMs > nowMs));
+        if (!allowedDraw) {
+          conn.sendJson({
+            type: "error",
+            code: "FORBIDDEN",
+            message: "السبورة للعرض فقط — لا يمكنك الكتابة عليها إلا بإذن المعلم.",
+          });
+          return;
+        }
+        room.localSeq += 1;
+        const fastOp: WhiteboardOpRecord = {
+          seq: room.localSeq,
+          opId: msg.opId,
+          pageIndex: msg.pageIndex,
+          actorUserId: peer.userId,
+          opType: msg.opType,
+          payload: msg.payload ?? {},
+          createdAt: new Date(nowMs).toISOString(),
+        };
+        broadcastToLiveRoom(sessionId, { type: "wb.op", op: fastOp });
+        void persistWhiteboardOpFast({
+          sessionId,
+          pageIndex: msg.pageIndex,
+          actorUserId: peer.userId,
+          actorRole: peer.role,
+          opId: msg.opId,
+          opType: msg.opType,
+          payload: msg.payload ?? {},
+        }).catch(() => undefined);
+        return;
+      }
+
       void (async () => {
         try {
           switch (msg.type) {
-            case "wb.op":
-              await appendWhiteboardOpByUserId(access.userId, {
-                sessionId,
-                pageIndex: msg.pageIndex,
-                opId: msg.opId,
-                opType: msg.opType,
-                payload: msg.payload,
-              });
-              break;
             case "wb.page_change":
               await switchOrAddWhiteboardPageByUserId(access.userId, {
                 sessionId,
@@ -133,19 +199,23 @@ export function attachLiveClassroomWebSocket(server: Server) {
                 backgroundUrl: msg.backgroundUrl,
               });
               break;
-            case "wb.grant_draw":
-              await setStudentWhiteboardPermissionByUserId(access.userId, {
+            case "wb.grant_draw": {
+              const res = await setStudentWhiteboardPermissionByUserId(access.userId, {
                 sessionId,
                 studentUserId: msg.studentUserId,
                 durationMinutes: msg.durationMinutes,
               });
+              syncLiveRoomMemoryState(sessionId, {
+                studentDrawUserId: res.studentDrawUserId,
+                studentDrawExpiresAtMs: res.studentDrawExpiresAt ? Date.parse(res.studentDrawExpiresAt) : null,
+              });
               break;
+            }
             case "presence.heartbeat":
               peer.lastHeartbeatMs = Date.now();
               await recordAttendanceHeartbeatByUserId(access.userId, {
                 sessionId,
                 engaged: Boolean(msg.engaged),
-                deltaSeconds: 15,
               });
               break;
             case "presence.hand_raise":
@@ -166,6 +236,7 @@ export function attachLiveClassroomWebSocket(server: Server) {
                 sessionId,
                 enabled: Boolean(msg.enabled),
               });
+              syncLiveRoomMemoryState(sessionId, { chatEnabled: Boolean(msg.enabled) });
               break;
             case "rtc.media_state":
               if (access.role !== "student") {
@@ -187,7 +258,14 @@ export function attachLiveClassroomWebSocket(server: Server) {
                 fromUserId: access.userId,
               });
               break;
-            case "rtc.offer":
+            case "rtc.offer": {
+              // تشديد إشارات WebRTC (AUD-11): فقط المعلم/الإدارة أو الطالب المصرح له بالميكروفون، وداخل نفس الغرفة فقط
+              const canInitiateOffer =
+                access.role !== "student" || room.studentMicUserId === access.userId;
+              if (!canInitiateOffer || !isUserConnectedToLiveRoom(sessionId, msg.targetUserId)) {
+                conn.sendJson({ type: "error", code: "RTC_FORBIDDEN", message: "غير مصرح ببدء إشارة بث لهذا المستهدف." });
+                return;
+              }
               sendToUserInLiveRoom(sessionId, msg.targetUserId, {
                 type: "rtc.offer",
                 fromUserId: access.userId,
@@ -195,7 +273,9 @@ export function attachLiveClassroomWebSocket(server: Server) {
                 sdp: msg.sdp,
               });
               break;
+            }
             case "rtc.answer":
+              if (!isUserConnectedToLiveRoom(sessionId, msg.targetUserId)) return;
               sendToUserInLiveRoom(sessionId, msg.targetUserId, {
                 type: "rtc.answer",
                 fromUserId: access.userId,
@@ -203,6 +283,7 @@ export function attachLiveClassroomWebSocket(server: Server) {
               });
               break;
             case "rtc.ice":
+              if (!isUserConnectedToLiveRoom(sessionId, msg.targetUserId)) return;
               sendToUserInLiveRoom(sessionId, msg.targetUserId, {
                 type: "rtc.ice",
                 fromUserId: access.userId,
@@ -214,6 +295,7 @@ export function attachLiveClassroomWebSocket(server: Server) {
                 sessionId,
                 studentUserId: msg.studentUserId,
               });
+              syncLiveRoomMemoryState(sessionId, { studentMicUserId: msg.studentUserId });
               break;
             case "file.page_sync":
               await syncSessionFilePageByUserId(access.userId, {
@@ -249,7 +331,7 @@ export function attachLiveClassroomWebSocket(server: Server) {
       }
     });
 
-    // رسالة ترحيب ومزامنة أولية
+    // ترحيب ومزامنة فورية غير معطِّلة للاتصالات المتزامنة
     conn.sendJson({
       type: "room.welcome",
       sessionId,
@@ -257,28 +339,28 @@ export function attachLiveClassroomWebSocket(server: Server) {
       selfRole: access.role,
       activePageIndex: access.session.activePageIndex,
       pageCount: access.session.pageCount,
-      chatEnabled: access.session.chatEnabled,
-      studentDrawUserId: access.session.studentDrawUserId,
-      studentMicUserId: access.session.studentMicUserId,
+      chatEnabled: room.chatEnabled,
+      studentDrawUserId: room.studentDrawUserId,
+      studentMicUserId: room.studentMicUserId,
       recordingStatus: access.session.recordingStatus,
       participants: [],
       mediaState: room.mediaState,
     });
 
-    // تحديث الحضور إلى متصل وبث قائمة المشاركين
-    await getNotificationPool()
+    // تحديث الحضور بالخلفية + تجميع بث قائمة المشاركين كل 350ms لمنع عاصفة الاستعلامات (AUD-04)
+    void getNotificationPool()
       .query(
         `INSERT INTO live_session_attendance (session_id, user_id, role, joined_at, last_heartbeat_at, connection_state)
          VALUES ($1, $2, $3, now(), now(), 'connected')
          ON CONFLICT (session_id, user_id) DO UPDATE SET
-           last_heartbeat_at = now(),
            connection_state = 'connected',
            left_at = NULL`,
         [sessionId, access.userId, access.role],
       )
+      .then(() => {
+        schedulePresenceBroadcast(sessionId, () => broadcastPresenceSnapshot(sessionId), 350);
+      })
       .catch(() => undefined);
-
-    await broadcastPresenceSnapshot(sessionId).catch(() => undefined);
 
     if (access.role === "student" && (room.mediaState.cameraOn || room.mediaState.micOn || room.mediaState.screenSharing)) {
       sendToUserInLiveRoom(sessionId, access.session.teacherId, {

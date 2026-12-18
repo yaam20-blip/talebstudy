@@ -11,7 +11,7 @@ import {
 } from "../shared/live-classroom";
 import { writeAuditLog } from "./audit-db";
 import type { LearningUser } from "./learning-shared";
-import { broadcastToLiveRoom, getConnectedUserIds, getLiveRoom } from "./live-classroom-broker";
+import { broadcastToLiveRoom, getConnectedUserIds, getLiveRoom, syncLiveRoomMemoryState } from "./live-classroom-broker";
 import { ensureNotificationUser, getNotificationPool } from "./notifications-db";
 
 export type SessionAccessResult = {
@@ -416,7 +416,11 @@ export async function endLiveSession(
     throw new TRPCError({ code: "FORBIDDEN", message: "المعلم فقط يمكنه إنهاء الحصة المباشرة." });
   }
   const pool = getNotificationPool();
-  const hasRecording = Boolean(input.recordingUrl && access.session.recordingConsent);
+  const hasRecording = Boolean(
+    input.recordingUrl &&
+    !input.recordingUrl.trim().startsWith("blob:") &&
+    access.session.recordingConsent,
+  );
 
   await pool.query(
     `UPDATE live_sessions
@@ -899,6 +903,40 @@ export async function getLiveRoomState(user: LearningUser, input: { sessionId: s
  * 4. عمليات السبورة المتجهة (حفظ متسلسل + بث فوري + صلاحيات صارمة)
  * ========================================================================== */
 
+export async function persistWhiteboardOpFast(input: {
+  sessionId: string;
+  pageIndex: number;
+  actorUserId: string;
+  actorRole: "teacher" | "student" | "admin";
+  opId: string;
+  opType: WhiteboardOpType;
+  payload: WhiteboardOpPayload;
+}) {
+  const pool = getNotificationPool();
+  await pool.query(
+    `INSERT INTO live_whiteboard_ops (session_id, page_index, actor_user_id, op_id, op_type, payload)
+     VALUES ($1, $2, $3, $4, $5, $6::jsonb)
+     ON CONFLICT (session_id, op_id) DO UPDATE SET payload = EXCLUDED.payload`,
+    [
+      input.sessionId,
+      input.pageIndex,
+      input.actorUserId,
+      input.opId,
+      input.opType,
+      JSON.stringify(input.payload ?? {}),
+    ],
+  );
+  if (input.actorRole === "student") {
+    await pool.query(
+      `INSERT INTO live_session_attendance (session_id, user_id, role, interaction_count, connection_state)
+       VALUES ($1, $2, 'student', 1, 'connected')
+       ON CONFLICT (session_id, user_id) DO UPDATE SET
+         interaction_count = live_session_attendance.interaction_count + 1`,
+      [input.sessionId, input.actorUserId],
+    );
+  }
+}
+
 export async function appendWhiteboardOpByUserId(
   userId: string,
   input: {
@@ -1041,6 +1079,10 @@ export async function setStudentWhiteboardPermissionByUserId(
     studentDrawUserId: input.studentUserId,
     studentDrawExpiresAt: expiresAt ? expiresAt.toISOString() : null,
   });
+  syncLiveRoomMemoryState(access.session.id, {
+    studentDrawUserId: input.studentUserId,
+    studentDrawExpiresAtMs: expiresAt ? expiresAt.getTime() : null,
+  });
 
   return {
     studentDrawUserId: input.studentUserId,
@@ -1108,6 +1150,7 @@ export async function toggleLiveChatByUserId(
     [access.session.id, input.enabled],
   );
   broadcastToLiveRoom(access.session.id, { type: "chat.toggle", enabled: input.enabled });
+  syncLiveRoomMemoryState(access.session.id, { chatEnabled: input.enabled });
   return { chatEnabled: input.enabled };
 }
 
@@ -1147,6 +1190,7 @@ export async function grantStudentMicByUserId(
     type: "rtc.mic_permission",
     studentMicUserId: input.studentUserId,
   });
+  syncLiveRoomMemoryState(access.session.id, { studentMicUserId: input.studentUserId });
   await broadcastPresenceSnapshot(access.session.id);
   return { studentMicUserId: input.studentUserId };
 }
@@ -1156,19 +1200,31 @@ export async function recordAttendanceHeartbeatByUserId(
   input: { sessionId: string; engaged: boolean; deltaSeconds?: number },
 ) {
   const access = await verifySessionAccessByUserId(userId, input.sessionId);
-  const step = Math.min(Math.max(input.deltaSeconds ?? 15, 1), 60);
-  const engagedStep = input.engaged ? step : 0;
+  // حماية ضد تضخيم الحضور (AUD-05): تقييد الزيادة بزمن الخادم الحقيقي المنقضي منذ آخر نبضة (بحد أقصى 60ث، ولأول نبضة فقط حتى 30ث)
+  const requestedStep = Math.min(Math.max(input.deltaSeconds ?? 15, 1), 30);
+  const isEngaged = Boolean(input.engaged);
 
   await getNotificationPool().query(
     `INSERT INTO live_session_attendance (session_id, user_id, role, connected_seconds, engaged_seconds, last_heartbeat_at, connection_state)
-     VALUES ($1, $2, $3, $4, $5, now(), 'connected')
+     VALUES ($1, $2, $3, $4, CASE WHEN $5::boolean THEN $4 ELSE 0 END, now(), 'connected')
      ON CONFLICT (session_id, user_id) DO UPDATE SET
-       connected_seconds = live_session_attendance.connected_seconds + $4,
-       engaged_seconds = live_session_attendance.engaged_seconds + $5,
+       connected_seconds = live_session_attendance.connected_seconds + (
+         CASE
+           WHEN live_session_attendance.connected_seconds = 0 THEN $4
+           ELSE LEAST(60, GREATEST(0, FLOOR(EXTRACT(EPOCH FROM (now() - live_session_attendance.last_heartbeat_at)))::int))
+         END
+       ),
+       engaged_seconds = live_session_attendance.engaged_seconds + (
+         CASE
+           WHEN NOT $5::boolean THEN 0
+           WHEN live_session_attendance.connected_seconds = 0 THEN $4
+           ELSE LEAST(60, GREATEST(0, FLOOR(EXTRACT(EPOCH FROM (now() - live_session_attendance.last_heartbeat_at)))::int))
+         END
+       ),
        last_heartbeat_at = now(),
        connection_state = 'connected',
        left_at = NULL`,
-    [access.session.id, access.userId, access.role, step, engagedStep],
+    [access.session.id, access.userId, access.role, requestedStep, isEngaged],
   );
   return { ok: true as const };
 }
@@ -1398,6 +1454,12 @@ export async function updateRecordingStateByUserId(
     throw new TRPCError({
       code: "BAD_REQUEST",
       message: "لا يمكن بدء التسجيل قبل تأكيد موافقة المعلم وإشعار الطلاب بحالة التسجيل.",
+    });
+  }
+  if (input.recordingUrl && input.recordingUrl.trim().startsWith("blob:")) {
+    throw new TRPCError({
+      code: "BAD_REQUEST",
+      message: "لا يُسمح بحفظ رابط blob محلي؛ يجب رفع التسجيل إلى الخادم المحمي.",
     });
   }
   await getNotificationPool().query(

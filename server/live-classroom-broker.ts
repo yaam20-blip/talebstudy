@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import type { LiveParticipantSummary, LiveWsServerMessage } from "../shared/live-classroom";
 import type { SimpleWsConnection } from "./_core/ws-server";
 
@@ -9,10 +10,19 @@ export type LiveRoomPeer = {
   conn: SimpleWsConnection;
   joinedAtMs: number;
   lastHeartbeatMs: number;
+  msgWindowStartMs: number;
+  msgCountInWindow: number;
 };
 
 export type LiveRoomState = {
   sessionId: string;
+  teacherId: string | null;
+  studentDrawUserId: string | null;
+  studentDrawExpiresAtMs: number | null;
+  studentMicUserId: string | null;
+  chatEnabled: boolean;
+  localSeq: number;
+  presenceDebounceTimer: ReturnType<typeof setTimeout> | null;
   peers: Map<string, LiveRoomPeer>; // connId -> peer
   mediaState: {
     cameraOn: boolean;
@@ -24,11 +34,53 @@ export type LiveRoomState = {
 
 const rooms = new Map<string, LiveRoomState>();
 
+/* ============================================================================
+ * تذاكر WebSocket قصيرة العمر لمرة واحدة (30 ثانية) — لمنع تمرير JWT في روابط URL (AUD-07)
+ * ========================================================================== */
+
+type WsTicketRecord = {
+  userId: string;
+  sessionId: string;
+  expiresAtMs: number;
+};
+
+const wsTickets = new Map<string, WsTicketRecord>();
+const WS_TICKET_TTL_MS = 30_000;
+
+export function issueLiveWsTicket(userId: string, sessionId: string): { ticket: string; expiresInSec: number } {
+  const now = Date.now();
+  if (wsTickets.size > 2000) {
+    for (const [k, v] of wsTickets.entries()) {
+      if (v.expiresAtMs <= now) wsTickets.delete(k);
+    }
+  }
+  const ticket = randomBytes(24).toString("base64url");
+  wsTickets.set(ticket, { userId, sessionId, expiresAtMs: now + WS_TICKET_TTL_MS });
+  return { ticket, expiresInSec: Math.round(WS_TICKET_TTL_MS / 1000) };
+}
+
+export function consumeLiveWsTicket(ticket: string, sessionId: string): string | null {
+  const rec = wsTickets.get(ticket);
+  if (!rec) return null;
+  // تُستهلك التذكرة فوراً لمنع إعادة الاستخدام (Single-Use)
+  wsTickets.delete(ticket);
+  if (rec.expiresAtMs <= Date.now()) return null;
+  if (rec.sessionId !== sessionId) return null;
+  return rec.userId;
+}
+
 export function getOrCreateLiveRoom(sessionId: string): LiveRoomState {
   let room = rooms.get(sessionId);
   if (!room) {
     room = {
       sessionId,
+      teacherId: null,
+      studentDrawUserId: null,
+      studentDrawExpiresAtMs: null,
+      studentMicUserId: null,
+      chatEnabled: true,
+      localSeq: Date.now(),
+      presenceDebounceTimer: null,
       peers: new Map(),
       mediaState: {
         cameraOn: false,
@@ -42,8 +94,48 @@ export function getOrCreateLiveRoom(sessionId: string): LiveRoomState {
   return room;
 }
 
+export function syncLiveRoomMemoryState(
+  sessionId: string,
+  patch: Partial<{
+    teacherId: string;
+    studentDrawUserId: string | null;
+    studentDrawExpiresAtMs: number | null;
+    studentMicUserId: string | null;
+    chatEnabled: boolean;
+  }>,
+) {
+  const room = rooms.get(sessionId);
+  if (!room) return;
+  if (patch.teacherId !== undefined) room.teacherId = patch.teacherId;
+  if (patch.studentDrawUserId !== undefined) room.studentDrawUserId = patch.studentDrawUserId;
+  if (patch.studentDrawExpiresAtMs !== undefined) room.studentDrawExpiresAtMs = patch.studentDrawExpiresAtMs;
+  if (patch.studentMicUserId !== undefined) room.studentMicUserId = patch.studentMicUserId;
+  if (patch.chatEnabled !== undefined) room.chatEnabled = patch.chatEnabled;
+}
+
 export function getLiveRoom(sessionId: string): LiveRoomState | undefined {
   return rooms.get(sessionId);
+}
+
+export function isUserConnectedToLiveRoom(sessionId: string, userId: string): boolean {
+  const room = rooms.get(sessionId);
+  if (!room) return false;
+  for (const peer of room.peers.values()) {
+    if (peer.userId === userId && peer.conn.isOpen) return true;
+  }
+  return false;
+}
+
+export function schedulePresenceBroadcast(sessionId: string, task: () => Promise<void>, delayMs = 350) {
+  const room = rooms.get(sessionId);
+  if (!room) return;
+  if (room.presenceDebounceTimer) return;
+  room.presenceDebounceTimer = setTimeout(() => {
+    const cur = rooms.get(sessionId);
+    if (cur) cur.presenceDebounceTimer = null;
+    void task().catch(() => undefined);
+  }, delayMs);
+  room.presenceDebounceTimer.unref();
 }
 
 export function getConnectedUserIds(sessionId: string): Set<string> {
@@ -73,6 +165,7 @@ export function broadcastToLiveRoom(
     }
   }
   if (room.peers.size === 0) {
+    if (room.presenceDebounceTimer) clearTimeout(room.presenceDebounceTimer);
     rooms.delete(sessionId);
   }
 }
@@ -97,6 +190,7 @@ export function removePeerFromLiveRoom(sessionId: string, connId: string) {
   if (!room) return;
   room.peers.delete(connId);
   if (room.peers.size === 0) {
+    if (room.presenceDebounceTimer) clearTimeout(room.presenceDebounceTimer);
     rooms.delete(sessionId);
   }
 }
@@ -114,8 +208,8 @@ export function getConnectedPeersSummary(sessionId: string): LiveParticipantSumm
         role: peer.role,
         connected: true,
         handRaised: false,
-        canDraw: peer.role !== "student",
-        canSpeak: peer.role !== "student",
+        canDraw: peer.role !== "student" || peer.userId === room.studentDrawUserId,
+        canSpeak: peer.role !== "student" || peer.userId === room.studentMicUserId,
         connectedSeconds: Math.max(0, Math.round((Date.now() - peer.joinedAtMs) / 1000)),
         engagedSeconds: 0,
         interactionCount: 0,

@@ -9,6 +9,7 @@ import { registerLocalAuthRoutes } from "./local-auth";
 import { registerOAuthRoutes } from "./oauth";
 import { registerStorageProxy } from "./storageProxy";
 import { registerUploadsRoutes } from "../uploads-route";
+import { registerLiveRecordingsRoutes } from "../live-recordings-route";
 import { appRouter } from "../routers";
 import { createContext } from "./context";
 import { createCorsMiddleware } from "./cors";
@@ -95,8 +96,9 @@ async function startServer() {
   app.use("/api/auth", authLimiter);
   app.use("/api", apiLimiter);
 
-  // تسجيل مسار رفع الملفات (حد 8MB للـ base64) قبل محلل JSON العام ذي الحد 1MB.
+  // تسجيل مسار رفع الملفات (حد 8MB للـ base64) ومسار رفع تسجيلات الفصول المباشرة (حد 50MB ثنائي) قبل محلل JSON العام.
   registerUploadsRoutes(app, apiLimiter);
+  registerLiveRecordingsRoutes(app, apiLimiter);
 
   app.use(express.json({ limit: BODY_LIMIT }));
   app.use(express.urlencoded({ limit: BODY_LIMIT, extended: true }));

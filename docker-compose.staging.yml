@@ -33,7 +33,7 @@ services:
       APP_TIMEZONE: "${APP_TIMEZONE:-Asia/Riyadh}"
       RUN_MIGRATIONS_ON_START: "true"
       UPLOADS_DIR: "/app/uploads"
-      PG_POOL_MAX: "10"
+      PG_POOL_MAX: "25"
       POSTGRES_DATABASE_URL: "postgresql://talebstudy:${STAGING_DB_PASSWORD:-talebstudy_staging_pass}@db:5432/talebstudy_staging"
       JWT_SECRET: "${STAGING_JWT_SECRET:-staging-jwt-secret-replace-before-public-prod-2026}"
       CRON_SECRET: "${STAGING_CRON_SECRET:-staging-cron-secret-replace-before-prod-2026}"

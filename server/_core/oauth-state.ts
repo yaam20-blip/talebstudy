@@ -86,10 +86,18 @@ export function isAllowedRedirectUri(redirectUri: string, requestHost: string | 
       }
     })();
     const allowLoopback = process.env.NODE_ENV !== "production";
+    const isLoopbackTarget =
+      url.hostname === "localhost" ||
+      url.hostname === "127.0.0.1" ||
+      url.hostname === "::1" ||
+      url.hostname === "[::1]";
+    if (!allowLoopback && isLoopbackTarget) {
+      return false;
+    }
     return (
       url.host === requestHost ||
       url.host === configuredHost ||
-      (allowLoopback && (url.hostname === "localhost" || url.hostname === "127.0.0.1"))
+      (allowLoopback && isLoopbackTarget)
     );
   } catch {
     return false;

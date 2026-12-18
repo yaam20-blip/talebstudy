@@ -17,25 +17,29 @@ export type IncomingRtcSignal =
   | { type: "rtc.request_stream"; fromUserId: string };
 
 export function LiveWebRtcMediaPanel({
+  sessionId,
   isHost,
   canSpeak,
   iceServers,
   connectedStudentIds,
   remoteMediaState,
   recordingStatus,
+  savedRecordingUrl,
   incomingSignal,
   onSendWs,
   onRecordingStateChange,
 }: {
+  sessionId: string;
   isHost: boolean;
   canSpeak: boolean;
   iceServers: { urls: string | string[]; username?: string; credential?: string }[];
   connectedStudentIds: string[];
   remoteMediaState: { cameraOn: boolean; micOn: boolean; screenSharing: boolean; audioOnly: boolean };
   recordingStatus: "none" | "recording" | "available";
+  savedRecordingUrl?: string | null;
   incomingSignal: IncomingRtcSignal | null;
   onSendWs: (msg: LiveWsClientMessage) => void;
-  onRecordingStateChange: (status: "none" | "recording" | "available", consent: boolean, localUrl?: string) => void;
+  onRecordingStateChange: (status: "none" | "recording" | "available", consent: boolean, serverUrl?: string) => void;
 }) {
   const [cameraOn, setCameraOn] = useState(false);
   const [micOn, setMicOn] = useState(false);
@@ -44,7 +48,9 @@ export function LiveWebRtcMediaPanel({
   const [mediaNotice, setMediaNotice] = useState<string | null>(null);
   const [remoteConnected, setRemoteConnected] = useState(false);
   const [showRecordConsent, setShowRecordConsent] = useState(false);
-  const [localRecordingUrl, setLocalRecordingUrl] = useState<string | null>(null);
+  const [uploadingRecording, setUploadingRecording] = useState(false);
+  const [uploadedRecordingUrl, setUploadedRecordingUrl] = useState<string | null>(null);
+  const recordStartedAtRef = useRef<number>(0);
 
   const localStreamRef = useRef<MediaStream | null>(null);
   const remoteStreamRef = useRef<MediaStream | null>(null);
@@ -249,6 +255,7 @@ export function LiveWebRtcMediaPanel({
 
   const startRecordingWithConsent = () => {
     setShowRecordConsent(false);
+    recordStartedAtRef.current = Date.now();
     onRecordingStateChange("recording", true);
     if (Platform.OS === "web" && localStreamRef.current && typeof MediaRecorder !== "undefined") {
       try {
@@ -259,9 +266,34 @@ export function LiveWebRtcMediaPanel({
         };
         recorder.onstop = () => {
           const blob = new Blob(recordedChunksRef.current, { type: "video/webm" });
-          const url = URL.createObjectURL(blob);
-          setLocalRecordingUrl(url);
-          onRecordingStateChange("available", true, url);
+          const durationSec = Math.max(1, Math.round((Date.now() - recordStartedAtRef.current) / 1000));
+          setUploadingRecording(true);
+          setMediaNotice("جارٍ رفع تسجيل الحصة بأمان إلى خادم المدرسة...");
+          void fetch(`/api/live-recordings/${sessionId}`, {
+            method: "POST",
+            credentials: "include",
+            headers: {
+              "Content-Type": "video/webm",
+              "X-Recording-Duration-Sec": String(durationSec),
+            },
+            body: blob,
+          })
+            .then(async (res) => {
+              const data = (await res.json().catch(() => ({}))) as { recordingUrl?: string; message?: string };
+              if (!res.ok || !data.recordingUrl) {
+                throw new Error(data.message || "تعذر حفظ التسجيل على الخادم.");
+              }
+              setUploadedRecordingUrl(data.recordingUrl);
+              setMediaNotice("تم حفظ التسجيل بأمان على الخادم وإتاحته لطلاب الشعبة فقط.");
+              onRecordingStateChange("available", true, data.recordingUrl);
+            })
+            .catch((err) => {
+              setMediaNotice(err instanceof Error ? err.message : "تعذر رفع التسجيل حالياً.");
+              onRecordingStateChange("none", true);
+            })
+            .finally(() => {
+              setUploadingRecording(false);
+            });
         };
         recorder.start(1000);
         recorderRef.current = recorder;
@@ -418,19 +450,21 @@ export function LiveWebRtcMediaPanel({
         </View>
       ) : null}
 
-      {localRecordingUrl && Platform.OS === "web" ? (
-        <Pressable
-          onPress={() => {
-            const a = document.createElement("a");
-            a.href = localRecordingUrl;
-            a.download = `masari-live-recording-${new Date().toISOString().slice(0, 10)}.webm`;
-            a.click();
-          }}
-          style={[styles.ctrlBtn, { backgroundColor: okGreen, justifyContent: "center" }]}
-        >
-          <MaterialIcons name="download" size={16} color="#fff" />
-          <Text style={styles.ctrlText}>تنزيل تسجيل الحصة (WebM)</Text>
-        </Pressable>
+      {uploadingRecording ? (
+        <Text style={styles.notice}>جارٍ رفع التسجيل إلى الخادم المحمي...</Text>
+      ) : null}
+
+      {(uploadedRecordingUrl || savedRecordingUrl) &&
+      !(uploadedRecordingUrl || savedRecordingUrl || "").startsWith("blob:") &&
+      Platform.OS === "web" ? (
+        <View style={styles.savedRecBox}>
+          <Text style={styles.consentTitle}>تسجيل الحصة المحفوظ على الخادم</Text>
+          <video
+            controls
+            src={uploadedRecordingUrl || savedRecordingUrl || undefined}
+            style={{ width: "100%", maxHeight: 150, borderRadius: 8, backgroundColor: "#000" }}
+          />
+        </View>
       ) : null}
     </View>
   );
@@ -488,4 +522,10 @@ const styles = StyleSheet.create({
   },
   consentTitle: { color: gold, fontSize: 12, fontWeight: "900", textAlign: "right" },
   consentText: { color: "#E4F0FD", fontSize: 11, lineHeight: 17, textAlign: "right" },
+  savedRecBox: {
+    backgroundColor: "#14355E",
+    borderRadius: 10,
+    padding: 8,
+    gap: 6,
+  },
 });

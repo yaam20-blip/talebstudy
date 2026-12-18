@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { protectedProcedure, router } from "./_core/trpc";
+import { issueLiveWsTicket } from "./live-classroom-broker";
 import { ensureNotificationUser } from "./notifications-db";
 import {
   appendWhiteboardOpByUserId,
@@ -21,6 +22,7 @@ import {
   syncSessionFilePageByUserId,
   toggleLiveChatByUserId,
   updateRecordingStateByUserId,
+  verifySessionAccess,
   voteLivePoll,
 } from "./live-classroom-db";
 
@@ -85,6 +87,14 @@ export const liveClassroomRouter = router({
   roomState: protectedProcedure
     .input(z.object({ sessionId: uuid }))
     .query(({ ctx, input }) => getLiveRoomState(ctx.user, input)),
+
+  // إصدار تذكرة WebSocket قصيرة العمر لمرة واحدة (30 ثانية) لحماية الجلسات من سجلات URL (AUD-07)
+  issueWsTicket: protectedProcedure
+    .input(z.object({ sessionId: uuid }))
+    .mutation(async ({ ctx, input }) => {
+      const access = await verifySessionAccess(ctx.user, input.sessionId);
+      return issueLiveWsTicket(access.userId, access.session.id);
+    }),
 
   appendWhiteboardOp: protectedProcedure
     .input(

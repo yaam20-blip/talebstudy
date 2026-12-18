@@ -28,6 +28,7 @@ type ChildTaskRow = {
   lessonNumber: string | null;
   lessonTitle: string | null;
   executionDate: string | null;
+  effectiveDate: string | null;
   status: "not_started" | "in_progress" | "completed";
   minutesSpent: number;
   dueAt: Date | null;
@@ -143,20 +144,22 @@ export async function getParentDashboard(user: LearningUser, input?: { date?: st
     new Set(childrenRes.rows.map((c) => c.classId).filter((id): id is string => Boolean(id))),
   );
 
-  const [studyRes, tasksRes, lessonsRes, attendanceRes, examsRes, weeklyTasksRes, weeklyStudyRes] =
+  const [studyAndWeeklyRes, tasksRes, lessonsRes, attendanceRes, examsRes] =
     await Promise.all([
-      pool.query<{ studentId: string; studiedMinutesToday: number }>(
+      pool.query<WeeklyStudyAggRow & { studiedMinutesToday: number }>(
         `SELECT student_id AS "studentId",
-                COALESCE(SUM(duration_minutes), 0)::int AS "studiedMinutesToday"
+                FLOOR(EXTRACT(EPOCH FROM ($2::date::timestamptz - (started_at AT TIME ZONE $3)::date::timestamptz)) / (7 * 86400))::int AS "weekIndex",
+                COALESCE(SUM(duration_minutes), 0)::int AS "studiedMinutes",
+                COALESCE(SUM(duration_minutes) FILTER (WHERE (started_at AT TIME ZONE $3)::date = $2::date), 0)::int AS "studiedMinutesToday"
          FROM study_sessions
          WHERE student_id = ANY($1::uuid[])
-           AND (started_at AT TIME ZONE $2)::date = $3::date
-         GROUP BY student_id`,
-        [studentIds, TIME_ZONE, lessonDate],
+           AND (started_at AT TIME ZONE $3)::date BETWEEN ($2::date - INTERVAL '27 days')::date AND $2::date
+         GROUP BY 1, 2`,
+        [studentIds, lessonDate, TIME_ZONE],
       ),
       pool.query<ChildTaskRow>(
         `SELECT "studentId", "taskId", title, category, "subjectName", "teacherName",
-                "unitNumber", "lessonNumber", "lessonTitle", "executionDate",
+                "unitNumber", "lessonNumber", "lessonTitle", "executionDate", "effectiveDate",
                 status, "minutesSpent", "dueAt", score, "maxScore",
                 "teacherFeedback", "feedbackAt", "returnedForRevision", "isOverdue"
          FROM (
@@ -168,6 +171,7 @@ export async function getParentDashboard(user: LearningUser, input?: { date?: st
                   st.lesson_number AS "lessonNumber",
                   st.lesson_title AS "lessonTitle",
                   COALESCE(st.execution_date, st.due_at::date)::text AS "executionDate",
+                  COALESCE(st.execution_date, st.due_at::date, st.created_at::date)::text AS "effectiveDate",
                   COALESCE(tp.status, 'not_started') AS status,
                   COALESCE(tp.minutes_spent, 0)::int AS "minutesSpent",
                   st.due_at AS "dueAt",
@@ -257,40 +261,44 @@ export async function getParentDashboard(user: LearningUser, input?: { date?: st
          LIMIT 60`,
         [studentIds],
       ),
-      pool.query<WeeklyTaskAggRow>(
-        `SELECT ta.student_id AS "studentId",
-                FLOOR(EXTRACT(EPOCH FROM ($2::date::timestamptz - COALESCE(st.execution_date, st.due_at::date, st.created_at::date)::timestamptz)) / (7 * 86400))::int AS "weekIndex",
-                count(*)::int AS "totalTasks",
-                count(*) FILTER (WHERE COALESCE(tp.status, 'not_started') = 'completed')::int AS "completedTasks"
-         FROM task_assignments ta
-         JOIN study_tasks st ON st.id = ta.task_id
-         LEFT JOIN task_progress tp ON tp.task_id = ta.task_id AND tp.student_id = ta.student_id
-         WHERE ta.student_id = ANY($1::uuid[])
-           AND COALESCE(st.publish_status, 'published') = 'published'
-           AND COALESCE(st.execution_date, st.due_at::date, st.created_at::date) BETWEEN ($2::date - INTERVAL '27 days')::date AND $2::date
-         GROUP BY 1, 2`,
-        [studentIds, lessonDate],
-      ),
-      pool.query<WeeklyStudyAggRow>(
-        `SELECT student_id AS "studentId",
-                FLOOR(EXTRACT(EPOCH FROM ($2::date::timestamptz - (started_at AT TIME ZONE $3)::date::timestamptz)) / (7 * 86400))::int AS "weekIndex",
-                COALESCE(SUM(duration_minutes), 0)::int AS "studiedMinutes"
-         FROM study_sessions
-         WHERE student_id = ANY($1::uuid[])
-           AND (started_at AT TIME ZONE $3)::date BETWEEN ($2::date - INTERVAL '27 days')::date AND $2::date
-         GROUP BY 1, 2`,
-        [studentIds, lessonDate, TIME_ZONE],
-      ),
     ]);
 
   const studyByStudent = new Map<string, number>();
-  for (const row of studyRes.rows) studyByStudent.set(row.studentId, row.studiedMinutesToday);
+  const weeklyStudyByStudent = new Map<string, WeeklyStudyAggRow[]>();
+  for (const row of studyAndWeeklyRes.rows) {
+    studyByStudent.set(row.studentId, (studyByStudent.get(row.studentId) ?? 0) + row.studiedMinutesToday);
+    const list = weeklyStudyByStudent.get(row.studentId);
+    if (list) list.push(row);
+    else weeklyStudyByStudent.set(row.studentId, [row]);
+  }
 
   const tasksByStudent = new Map<string, ChildTaskRow[]>();
+  const weeklyTaskAggMap = new Map<string, WeeklyTaskAggRow>();
+  const lessonDateMs = Date.parse(`${lessonDate}T00:00:00Z`);
   for (const row of tasksRes.rows) {
     const list = tasksByStudent.get(row.studentId);
     if (list) list.push(row);
     else tasksByStudent.set(row.studentId, [row]);
+
+    if (row.effectiveDate) {
+      const effMs = Date.parse(`${row.effectiveDate}T00:00:00Z`);
+      if (Number.isFinite(effMs) && Number.isFinite(lessonDateMs)) {
+        const diffDays = Math.floor((lessonDateMs - effMs) / 86_400_000);
+        if (diffDays >= 0 && diffDays <= 27) {
+          const weekIndex = Math.floor(diffDays / 7);
+          const key = `${row.studentId}:${weekIndex}`;
+          const agg = weeklyTaskAggMap.get(key) ?? {
+            studentId: row.studentId,
+            weekIndex,
+            totalTasks: 0,
+            completedTasks: 0,
+          };
+          agg.totalTasks += 1;
+          if (row.status === "completed") agg.completedTasks += 1;
+          weeklyTaskAggMap.set(key, agg);
+        }
+      }
+    }
   }
 
   const lessonsByClass = new Map<string, ClassLessonRow[]>();
@@ -315,17 +323,10 @@ export async function getParentDashboard(user: LearningUser, input?: { date?: st
   }
 
   const weeklyTasksByStudent = new Map<string, WeeklyTaskAggRow[]>();
-  for (const row of weeklyTasksRes.rows) {
+  for (const row of weeklyTaskAggMap.values()) {
     const list = weeklyTasksByStudent.get(row.studentId);
     if (list) list.push(row);
     else weeklyTasksByStudent.set(row.studentId, [row]);
-  }
-
-  const weeklyStudyByStudent = new Map<string, WeeklyStudyAggRow[]>();
-  for (const row of weeklyStudyRes.rows) {
-    const list = weeklyStudyByStudent.get(row.studentId);
-    if (list) list.push(row);
-    else weeklyStudyByStudent.set(row.studentId, [row]);
   }
 
   const children = childrenRes.rows.map((child) => {

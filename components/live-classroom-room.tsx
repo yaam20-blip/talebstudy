@@ -14,7 +14,6 @@ import {
 import { LiveWebRtcMediaPanel, type IncomingRtcSignal } from "@/components/live-webrtc-media";
 import { SmartWhiteboardCanvas } from "@/components/smart-whiteboard-canvas";
 import { getApiBaseUrl } from "@/constants/oauth";
-import * as Auth from "@/lib/_core/auth";
 import { trpc } from "@/lib/trpc";
 import {
   LIVE_STATUS_META,
@@ -37,7 +36,7 @@ const danger = "#B42318";
 
 type SideTab = "chat" | "participants" | "polls" | "files" | "notes";
 
-function buildWebSocketUrl(sessionId: string, token?: string | null): string {
+function buildWebSocketUrl(sessionId: string, ticket?: string | null): string {
   const apiBase = getApiBaseUrl();
   let wsBase: string;
   if (apiBase) {
@@ -49,7 +48,7 @@ function buildWebSocketUrl(sessionId: string, token?: string | null): string {
     wsBase = "ws://localhost:3000";
   }
   const q = new URLSearchParams({ sessionId });
-  if (token) q.set("token", token);
+  if (ticket) q.set("ticket", ticket);
   return `${wsBase}/ws/live-classroom?${q.toString()}`;
 }
 
@@ -83,6 +82,7 @@ export function LiveClassroomRoom({
   const shareFileMut = trpc.liveClassroom.shareFile.useMutation();
   const syncFileMut = trpc.liveClassroom.syncFilePage.useMutation();
   const updateRecMut = trpc.liveClassroom.updateRecording.useMutation();
+  const issueTicketMut = trpc.liveClassroom.issueWsTicket.useMutation();
 
   const [wsState, setWsState] = useState<"connecting" | "connected" | "reconnecting">("connecting");
   const [liveOps, setLiveOps] = useState<WhiteboardOpRecord[]>([]);
@@ -191,8 +191,13 @@ export function LiveClassroomRoom({
     const connect = async () => {
       if (closedByUser) return;
       setWsState(attempt === 0 ? "connecting" : "reconnecting");
-      const token = Platform.OS !== "web" ? await Auth.getSessionToken().catch(() => null) : null;
-      const wsUrl = buildWebSocketUrl(sessionId, token);
+      // استخدام تذكرة لمرة واحدة صالحة 30 ثانية (AUD-07) بدلاً من تمرير JWT في الرابط
+      let ticket: string | null = null;
+      if (Platform.OS !== "web") {
+        const issued = await issueTicketMut.mutateAsync({ sessionId }).catch(() => null);
+        ticket = issued?.ticket ?? null;
+      }
+      const wsUrl = buildWebSocketUrl(sessionId, ticket);
 
       try {
         const ws = new WebSocket(wsUrl);
@@ -452,12 +457,14 @@ export function LiveClassroomRoom({
   const sidePanel = (
     <View style={[styles.sidePanel, isWide ? { width: 340 } : { width: "100%" }]}>
       <LiveWebRtcMediaPanel
+        sessionId={sessionId}
         isHost={isHost}
         canSpeak={canSpeak}
         iceServers={data.iceServers}
         connectedStudentIds={connectedStudentIds}
         remoteMediaState={mediaState}
         recordingStatus={recordingStatus}
+        savedRecordingUrl={data.session.recordingUrl}
         incomingSignal={incomingSignal}
         onSendWs={(m) => {
           sendWs(m);
