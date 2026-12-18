@@ -61,11 +61,16 @@ export async function listTasksForUser(
               s.name AS "subjectName", s.color AS "subjectColor", COALESCE(creator.name, creator.open_id) AS "teacherName",
               st.priority, COALESCE(tp.status, 'not_started') AS status,
               COALESCE(tp.minutes_spent, 0) AS "minutesSpent", tp.completed_at AS "completedAt",
-              tp.attachment_url AS "attachmentUrl", tp.teacher_feedback AS "teacherFeedback"
+              tp.attachment_url AS "attachmentUrl", tp.teacher_feedback AS "teacherFeedback",
+              sts.planned_date::text AS "plannedDate",
+              sts.planned_start_time AS "plannedStartTime",
+              sts.planned_end_time AS "plannedEndTime",
+              sts.status AS "rescheduleStatus"
        FROM study_tasks st JOIN task_assignments ta ON ta.task_id = st.id
        LEFT JOIN subjects s ON s.id = st.subject_id
        LEFT JOIN app_users creator ON creator.id = st.created_by
        LEFT JOIN task_progress tp ON tp.task_id = st.id AND tp.student_id = ta.student_id
+       LEFT JOIN student_task_schedules sts ON sts.task_id = st.id AND sts.student_id = ta.student_id
        WHERE ta.student_id = $1 AND st.school_id = ANY($2::uuid[])
        ORDER BY st.due_at NULLS LAST, st.created_at DESC
        LIMIT $3 OFFSET $4`,
@@ -83,6 +88,10 @@ export async function listTasksForUser(
               s.name AS "subjectName", s.color AS "subjectColor", COALESCE(creator.name, creator.open_id) AS "teacherName",
               st.priority, COALESCE(tp.status, 'not_started') AS status, COALESCE(tp.minutes_spent, 0) AS "minutesSpent",
               tp.completed_at AS "completedAt", tp.attachment_url AS "attachmentUrl", tp.teacher_feedback AS "teacherFeedback",
+              sts.planned_date::text AS "plannedDate",
+              sts.planned_start_time AS "plannedStartTime",
+              sts.planned_end_time AS "plannedEndTime",
+              sts.status AS "rescheduleStatus",
               ta.student_id AS "studentId", student.name AS "studentName"
        FROM parent_student_links psl
        JOIN task_assignments ta ON ta.student_id = psl.student_id
@@ -91,6 +100,7 @@ export async function listTasksForUser(
        LEFT JOIN subjects s ON s.id = st.subject_id
        LEFT JOIN app_users creator ON creator.id = st.created_by
        LEFT JOIN task_progress tp ON tp.task_id = ta.task_id AND tp.student_id = ta.student_id
+       LEFT JOIN student_task_schedules sts ON sts.task_id = ta.task_id AND sts.student_id = ta.student_id
        WHERE psl.parent_id = $1 AND st.school_id = ANY($2::uuid[])
        ORDER BY st.due_at NULLS LAST, st.created_at DESC
        LIMIT $3 OFFSET $4`,

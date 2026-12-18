@@ -27,3 +27,8 @@ export {
   getSmartDailyStudyPlan,
   updateSchedulePreferences,
 } from "./learning-planner-db";
+export {
+  applyStudentReschedule,
+  clearStudentReschedule,
+  suggestStudentReschedule,
+} from "./learning-reschedule-db";

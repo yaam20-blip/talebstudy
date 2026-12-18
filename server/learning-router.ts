@@ -3,6 +3,8 @@ import { HOMEWORK_CATEGORIES, LESSON_STATUSES } from "../shared/learning";
 import { protectedProcedure, router, schoolAdminProcedure, teacherProcedure } from "./_core/trpc";
 import {
   addTeacherFeedback,
+  applyStudentReschedule,
+  clearStudentReschedule,
   deleteTimetableSlot,
   getParentDashboard,
   getSchedulePreferences,
@@ -16,6 +18,7 @@ import {
   recordStudySession,
   setDailyStudyGoal,
   setReviewActivityApproval,
+  suggestStudentReschedule,
   updateSchedulePreferences,
   upsertTimetableSlot,
 } from "./learning-db";
@@ -204,4 +207,26 @@ export const learningRouter = router({
         .optional(),
     )
     .query(({ ctx, input }) => getSmartDailyStudyPlan(ctx.user, input)),
+
+  /* إعادة الجدولة الشخصية الآمنة للطالب (منفصلة عن مواعيد المعلم الرسمية) */
+  suggestReschedule: protectedProcedure
+    .input(z.object({ taskId: uuid }))
+    .query(({ ctx, input }) => suggestStudentReschedule(ctx.user, input)),
+
+  applyReschedule: protectedProcedure
+    .input(
+      z.object({
+        taskId: uuid,
+        plannedDate: dateStr,
+        plannedStartTime: hhmm,
+        plannedEndTime: hhmm,
+        status: z.enum(["rescheduled", "deferred"]).optional(),
+        reason: z.string().trim().max(300).optional().nullable(),
+      }),
+    )
+    .mutation(({ ctx, input }) => applyStudentReschedule(ctx.user, input)),
+
+  clearReschedule: protectedProcedure
+    .input(z.object({ taskId: uuid }))
+    .mutation(({ ctx, input }) => clearStudentReschedule(ctx.user, input)),
 });

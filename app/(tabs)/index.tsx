@@ -8,6 +8,7 @@ import { ScreenContainer } from "@/components/screen-container";
 import { SelectDropdown } from "@/components/select-dropdown";
 import { SmartCalendarBar } from "@/components/smart-calendar-bar";
 import { SmartDailyPlanCard } from "@/components/smart-daily-plan-card";
+import { RescheduleTaskModal, SmartStudentAssistantCard } from "@/components/smart-student-assistant";
 import {
   LessonApprovalPanel,
   ParentSmartDashboard,
@@ -259,6 +260,7 @@ const STATUS_FILTER_OPTIONS: { value: StudentTaskStatusFilter; label: string }[]
   { value: "in_progress", label: "قيد التنفيذ" },
   { value: "completed", label: "مكتملة" },
   { value: "overdue", label: "متأخرة" },
+  { value: "deferred", label: "مؤجلة" },
 ];
 
 function formatTimer(seconds: number) {
@@ -279,6 +281,7 @@ function StudentPanel({ allTasks, subjects, getSubject, toggleTask, logTaskMinut
   const [filters, setFilters] = useState<StudentTaskFilters>(DEFAULT_STUDENT_TASK_FILTERS);
   const [showAdvancedFilters, setShowAdvancedFilters] = useState(false);
   const [expandedTaskId, setExpandedTaskId] = useState<string | null>(null);
+  const [rescheduleTarget, setRescheduleTarget] = useState<ReturnType<typeof useStudy>["tasks"][number] | null>(null);
   const [timerTaskId, setTimerTaskId] = useState<string | null>(null);
   const [running, setRunning] = useState(false);
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
@@ -576,6 +579,13 @@ function StudentPanel({ allTasks, subjects, getSubject, toggleTask, logTaskMinut
       </View>
     ) : null}
 
+    <SmartStudentAssistantCard
+      tasks={allTasks}
+      todayKey={todayKey}
+      onStartTaskTimer={(id) => startTaskInTimer(id)}
+      onJumpToDate={(dateKey) => setSelectedDate(dateKey)}
+    />
+
     {!DEMO_MODE ? (
       <TodayTimetableCard
         title={isTodaySelected ? "جدولي المدرسي اليوم" : `جدول الحصص (${selectedDate})`}
@@ -809,6 +819,13 @@ function StudentPanel({ allTasks, subjects, getSubject, toggleTask, logTaskMinut
                       <Text style={styles.timerPrimaryText}>بدء المهمة</Text>
                     </Pressable>
                     <Pressable
+                      onPress={() => setRescheduleTarget(task)}
+                      style={styles.timerSecondaryBtn}
+                      accessibilityRole="button"
+                    >
+                      <Text style={styles.timerSecondaryText}>إعادة جدولة</Text>
+                    </Pressable>
+                    <Pressable
                       onPress={() => void completeTaskQuick(task.id)}
                       style={styles.timerCompleteBtn}
                       accessibilityRole="button"
@@ -852,6 +869,13 @@ function StudentPanel({ allTasks, subjects, getSubject, toggleTask, logTaskMinut
         </View>
       )}
     </View>
+    <RescheduleTaskModal
+      task={rescheduleTarget}
+      allTasks={allTasks}
+      todayKey={todayKey}
+      onClose={() => setRescheduleTarget(null)}
+      onSaved={(plannedDate) => setSelectedDate(plannedDate)}
+    />
     <View style={styles.tipCard}>
       <View style={styles.tipIcon} accessible={false}><MaterialIcons accessible={false} name="lightbulb" size={22} color="#946200" /></View>
       <View style={styles.tipCopy}><Text style={styles.tipTitle}>نصيحة اليوم</Text><Text style={styles.tipText}>ابدأ بمراجعة دروس اليوم أولاً لتثبيت المعلومات ثم انتقل للواجبات التراكمية.</Text></View>
@@ -1342,6 +1366,11 @@ function TaskCard({ task, subject, onPress }: { task: ReturnType<typeof useStudy
       {task.lessonTopic ? (
         <Text style={[styles.taskInfo, { textAlign: "right", marginTop: 2 }]} numberOfLines={1}>
           الموضوع: {task.lessonTopic}
+        </Text>
+      ) : null}
+      {task.plannedDate && task.plannedStartTime ? (
+        <Text style={[styles.taskInfo, { textAlign: "right", marginTop: 2, color: skyText, fontWeight: "700" }]} numberOfLines={1}>
+          موعدك الشخصي: {task.plannedDate} ({task.plannedStartTime}–{task.plannedEndTime}) · {task.rescheduleStatus === "deferred" ? "مؤجلة" : "مُعاد جدولتها"}
         </Text>
       ) : null}
       <View style={styles.taskFooter}>

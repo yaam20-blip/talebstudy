@@ -21,9 +21,14 @@ export type CalendarTaskItem = {
   priority: "عالية" | "متوسطة" | "منخفضة";
   status: "not_started" | "in_progress" | "completed";
   isOverdue?: boolean;
+  reviewCycleDay?: number | null;
+  plannedDate?: string | null;
+  plannedStartTime?: string | null;
+  plannedEndTime?: string | null;
+  rescheduleStatus?: "rescheduled" | "deferred" | null;
 };
 
-export type StudentTaskStatusFilter = "all" | "upcoming" | "in_progress" | "completed" | "overdue";
+export type StudentTaskStatusFilter = "all" | "upcoming" | "in_progress" | "completed" | "overdue" | "deferred";
 
 export type StudentTaskFilters = {
   status: StudentTaskStatusFilter;
@@ -149,7 +154,11 @@ export function formatArabicMonthYear(year: number, monthIndex: number): string 
   }
 }
 
-export function getTaskDateKey(task: Pick<CalendarTaskItem, "dueDate" | "day">, todayKey: string): string {
+export function getTaskDateKey(
+  task: Pick<CalendarTaskItem, "dueDate" | "day" | "plannedDate">,
+  todayKey: string,
+): string {
+  if (task.plannedDate && /^\d{4}-\d{2}-\d{2}$/.test(task.plannedDate)) return task.plannedDate;
   if (task.dueDate && /^\d{4}-\d{2}-\d{2}$/.test(task.dueDate)) return task.dueDate;
   if (task.day === "غدًا" || task.day === "غدا") return shiftDateKey(todayKey, 1);
   return todayKey;
@@ -220,12 +229,12 @@ export function buildMonthCalendarGrid(
   monthIndex: number,
   tasks: CalendarTaskItem[],
   todayKey: string,
-): Array<CalendarDaySummary | null> {
+): (CalendarDaySummary | null)[] {
   const statsMap = summarizeTasksByDate(tasks, todayKey);
   const firstDow = new Date(Date.UTC(year, monthIndex, 1, 12, 0, 0)).getUTCDay();
   const daysInMonth = new Date(Date.UTC(year, monthIndex + 1, 0, 12, 0, 0)).getUTCDate();
 
-  const cells: Array<CalendarDaySummary | null> = [];
+  const cells: (CalendarDaySummary | null)[] = [];
   for (let i = 0; i < firstDow; i += 1) cells.push(null);
 
   const monthStr = String(monthIndex + 1).padStart(2, "0");
@@ -273,7 +282,9 @@ export function filterTasksForDate<T extends CalendarTaskItem>(
   const base =
     filters.status === "overdue"
       ? tasks.filter((t) => isTaskOverdueOnDate(t, todayKey))
-      : selectTasksForDate(tasks, selectedDate, todayKey, selectedDate === todayKey);
+      : filters.status === "deferred"
+        ? tasks.filter((t) => t.status !== "completed" && Boolean(t.plannedDate || t.rescheduleStatus))
+        : selectTasksForDate(tasks, selectedDate, todayKey, selectedDate === todayKey);
 
   const searchNorm = filters.search.trim().toLowerCase();
 
@@ -284,6 +295,9 @@ export function filterTasksForDate<T extends CalendarTaskItem>(
     if (filters.status === "in_progress" && task.status !== "in_progress") return false;
     if (filters.status === "upcoming" && (task.status !== "not_started" || overdue)) return false;
     if (filters.status === "overdue" && !overdue) return false;
+    if (filters.status === "deferred" && (task.status === "completed" || !(task.plannedDate || task.rescheduleStatus))) {
+      return false;
+    }
 
     if (filters.subjectId && task.subjectId !== filters.subjectId) return false;
     if (filters.priority !== "all" && task.priority !== filters.priority) return false;

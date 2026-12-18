@@ -40,6 +40,10 @@ export type StudyTask = {
   minutesSpent?: number;
   priority: "عالية" | "متوسطة" | "منخفضة";
   status: TaskStatus;
+  plannedDate?: string | null;
+  plannedStartTime?: string | null;
+  plannedEndTime?: string | null;
+  rescheduleStatus?: "rescheduled" | "deferred" | null;
 };
 
 const STORAGE_KEY = "talebstudy-plan-v2";
@@ -80,6 +84,13 @@ type StudyContextValue = {
     lessonTitle?: string | null;
     classLabel?: string | null;
   }) => void;
+  rescheduleDemoTask: (input: {
+    taskId: string;
+    plannedDate: string;
+    plannedStartTime: string;
+    plannedEndTime: string;
+    status?: "rescheduled" | "deferred";
+  }) => void;
   resetPlan: () => void;
   getSubject: (id: string) => Subject;
 };
@@ -112,6 +123,10 @@ type CloudTask = {
   minutesSpent?: number | null;
   priority?: string | null;
   status?: TaskStatus | null;
+  plannedDate?: string | null;
+  plannedStartTime?: string | null;
+  plannedEndTime?: string | null;
+  rescheduleStatus?: "rescheduled" | "deferred" | null;
 };
 
 const startOfLocalDay = (date: Date) => new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime();
@@ -163,6 +178,10 @@ function cloudTaskToStudyTask(task: CloudTask): StudyTask {
     minutesSpent: task.minutesSpent ?? 0,
     priority,
     status,
+    plannedDate: task.plannedDate ?? null,
+    plannedStartTime: task.plannedStartTime ?? null,
+    plannedEndTime: task.plannedEndTime ?? null,
+    rescheduleStatus: task.rescheduleStatus ?? null,
   };
 }
 
@@ -304,6 +323,22 @@ export function StudyProvider({ children }: { children: ReactNode }) {
           status: "not_started",
         },
       ]);
+    },
+    rescheduleDemoTask: ({ taskId, plannedDate, plannedStartTime, plannedEndTime, status = "rescheduled" }) => {
+      if (!DEMO_MODE) return;
+      setTasks((current) =>
+        current.map((t) =>
+          t.id === taskId
+            ? {
+                ...t,
+                plannedDate,
+                plannedStartTime,
+                plannedEndTime,
+                rescheduleStatus: status,
+              }
+            : t,
+        ),
+      );
     },
     resetPlan: () => setTasks(DEMO_MODE ? initialTasks : []),
     getSubject: (id) => subjects.find((subject) => subject.id === id) ?? subjects[0] ?? fallbackSubject,
