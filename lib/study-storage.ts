@@ -29,3 +29,16 @@ export async function setStudyStorageItem(key: string, value: string) {
 
   await AsyncStorage.setItem(key, value);
 }
+
+export async function removeStudyStorageItem(key: string) {
+  if (canUseBrowserStorage()) {
+    try {
+      window.localStorage.removeItem(key);
+    } catch {
+      // ignore storage errors
+    }
+    return;
+  }
+
+  await AsyncStorage.removeItem(key);
+}

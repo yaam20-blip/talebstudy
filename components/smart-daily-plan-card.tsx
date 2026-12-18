@@ -24,9 +24,11 @@ const HHMM_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
 
 export function SmartDailyPlanCard({
   compact = false,
+  selectedDate,
   onStartTaskTimer,
 }: {
   compact?: boolean;
+  selectedDate?: string;
   onStartTaskTimer?: (taskId: string) => void;
 }) {
   const { tasks, getSubject, toggleTask } = useStudy();
@@ -34,15 +36,18 @@ export function SmartDailyPlanCard({
   const [demoPrefs, setDemoPrefs] = useState<StudyRoutinePreferences>(DEFAULT_STUDY_ROUTINE);
   const [notice, setNotice] = useState<string | null>(null);
 
-  const cloudPlanQuery = trpc.learning.dailyStudyPlan.useQuery(undefined, {
-    enabled: !DEMO_MODE,
-    retry: false,
-  });
+  const cloudPlanQuery = trpc.learning.dailyStudyPlan.useQuery(
+    selectedDate ? { date: selectedDate } : undefined,
+    {
+      enabled: !DEMO_MODE,
+      retry: false,
+    },
+  );
   const updatePrefsMutation = trpc.learning.updateSchedulePreferences.useMutation();
 
   const demoPlan = useMemo(() => {
     if (!DEMO_MODE) return null;
-    const todayStr = new Date().toISOString().slice(0, 10);
+    const targetDateStr = selectedDate ?? new Date().toISOString().slice(0, 10);
     const schedulable: SchedulableTask[] = tasks.map((t) => {
       const sub = getSubject(t.subjectId);
       return {
@@ -57,13 +62,13 @@ export function SmartDailyPlanCard({
         minutesSpent: t.minutesSpent ?? 0,
         dueAt: t.dueDate ? `${t.dueDate}T18:00:00.000Z` : null,
         isOverdue: Boolean(t.isOverdue),
-        isTodayLesson: t.day === "اليوم" && t.type === "درس",
+        isTodayLesson: (t.dueDate ? t.dueDate === targetDateStr : t.day === "اليوم") && t.type === "درس",
         reviewCycleDay: t.reviewCycleDay ?? null,
         status: t.status,
       };
     });
-    return buildSmartDailyPlan(schedulable, demoPrefs, todayStr);
-  }, [demoPrefs, getSubject, tasks]);
+    return buildSmartDailyPlan(schedulable, demoPrefs, targetDateStr);
+  }, [demoPrefs, getSubject, selectedDate, tasks]);
 
   const plan = DEMO_MODE ? demoPlan : cloudPlanQuery.data ?? null;
   const currentPrefs = plan?.preferences ?? demoPrefs;
