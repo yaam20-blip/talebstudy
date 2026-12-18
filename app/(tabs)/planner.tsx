@@ -6,6 +6,7 @@ import { ScreenContainer } from "@/components/screen-container";
 import { SmartDailyPlanCard } from "@/components/smart-daily-plan-card";
 import { StudyDataStateCard } from "@/components/study-data-state";
 import { useStudy, statusColor, statusLabel } from "@/lib/study-store";
+import { formatLessonMetaLabel } from "@/shared/learning";
 
 const ink = "#12233B";
 const muted = "#4F6075";
@@ -77,6 +78,9 @@ export default function PlannerScreen() {
                 <View style={styles.planContent}>
                   <View style={styles.planTitleRow}><Text style={styles.planTitle}>{task.title}</Text><View style={[styles.statusBadge, { backgroundColor: `${statusColor(task.status)}18` }]} accessible={false}><Text style={[styles.statusText, { color: statusColor(task.status) }]}>{statusLabel(task.status)}</Text></View></View>
                   <Text style={[styles.subject, { color: subject.color }]}>{subject.name} · {task.type}</Text>
+                  {formatLessonMetaLabel(task) ? (
+                    <Text style={styles.lessonMeta} numberOfLines={1}>{formatLessonMetaLabel(task)}</Text>
+                  ) : null}
                   <View style={styles.duration} accessible={false}><MaterialIcons accessible={false} name="schedule" size={14} color={muted} /><Text style={styles.durationText}>{task.duration} دقيقة مذاكرة</Text></View>
                 </View>
               </Pressable>;
@@ -119,6 +123,7 @@ const styles = StyleSheet.create({
   statusBadge: { borderRadius: 8, paddingHorizontal: 7, paddingVertical: 4 },
   statusText: { fontSize: 9, fontWeight: "800" },
   subject: { fontSize: 11, fontWeight: "700", marginTop: 8, textAlign: "right" },
+  lessonMeta: { color: muted, fontSize: 11, fontWeight: "600", marginTop: 4, textAlign: "right" },
   duration: { flexDirection: "row", alignItems: "center", gap: 4, marginTop: 8 },
   durationText: { color: muted, fontSize: 10 },
   note: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8, paddingVertical: 14, marginTop: 2 },

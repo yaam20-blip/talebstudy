@@ -4,6 +4,7 @@ import { DEMO_MODE } from "@/constants/app-mode";
 import { getStudyStorageItem, setStudyStorageItem } from "@/lib/study-storage";
 import { syncScheduledStudyNotifications } from "@/lib/local-notifications";
 import { trpc } from "@/lib/trpc";
+import { DEFAULT_SCHOOL_SUBJECTS } from "@/shared/learning";
 
 export type TaskStatus = "not_started" | "in_progress" | "completed";
 export type TaskType = "درس" | "واجب" | "امتحان";
@@ -19,8 +20,12 @@ export type StudyTask = {
   category?: string;
   description?: string | null;
   lessonRecordId?: string | null;
+  lessonTitle?: string | null;
   lessonTopic?: string | null;
+  unitNumber?: string | null;
+  lessonNumber?: string | null;
   unitName?: string | null;
+  classLabel?: string | null;
   pagesRef?: string | null;
   reviewCycleDay?: number | null;
   teacherName?: string | null;
@@ -39,17 +44,18 @@ export type StudyTask = {
 
 const STORAGE_KEY = "talebstudy-plan-v2";
 const ROLE_KEY = "talebstudy-role-v1";
-const baseSubjects: Subject[] = [
-  { id: "math", name: "الرياضيات", teacher: "أ. خالد", color: "#1D5FAF", icon: "calculate" },
-  { id: "science", name: "العلوم", teacher: "أ. نورة", color: "#16865A", icon: "science" },
-  { id: "arabic", name: "اللغة العربية", teacher: "أ. مريم", color: "#946200", icon: "menu-book" },
-  { id: "english", name: "اللغة الإنجليزية", teacher: "أ. سامي", color: "#6E43B8", icon: "translate" },
-];
+const baseSubjects: Subject[] = DEFAULT_SCHOOL_SUBJECTS.map((item) => ({
+  id: item.id,
+  name: item.name,
+  teacher: "",
+  color: item.color,
+  icon: item.icon,
+}));
 const initialTasks: StudyTask[] = [
-  { id: "t1", subjectId: "math", title: "حل مسائل المعادلات", type: "واجب", day: "اليوم", time: "4:30 م", duration: 45, priority: "عالية", status: "in_progress" },
-  { id: "t2", subjectId: "science", title: "مراجعة درس الجهاز الهضمي", type: "درس", day: "اليوم", time: "5:30 م", duration: 30, priority: "متوسطة", status: "not_started" },
-  { id: "t3", subjectId: "arabic", title: "قراءة النص وتلخيصه", type: "واجب", day: "اليوم", time: "6:15 م", duration: 35, priority: "متوسطة", status: "completed" },
-  { id: "t4", subjectId: "english", title: "حفظ كلمات الوحدة الثالثة", type: "درس", day: "اليوم", time: "7:00 م", duration: 25, priority: "منخفضة", status: "not_started" },
+  { id: "t1", subjectId: "math", title: "حل مسائل المعادلات", type: "واجب", unitNumber: "1", lessonNumber: "2", lessonTitle: "المعادلات الخطية", day: "اليوم", time: "4:30 م", duration: 45, priority: "عالية", status: "in_progress" },
+  { id: "t2", subjectId: "science", title: "مراجعة درس الجهاز الهضمي", type: "درس", unitNumber: "2", lessonNumber: "1", lessonTitle: "الجهاز الهضمي", day: "اليوم", time: "5:30 م", duration: 30, priority: "متوسطة", status: "not_started" },
+  { id: "t3", subjectId: "arabic", title: "قراءة النص وتلخيصه", type: "واجب", unitNumber: "1", lessonNumber: "3", lessonTitle: "الفهم والاستيعاب", day: "اليوم", time: "6:15 م", duration: 35, priority: "متوسطة", status: "completed" },
+  { id: "t4", subjectId: "english", title: "حفظ كلمات الوحدة الثالثة", type: "درس", unitNumber: "3", lessonNumber: "1", lessonTitle: "Vocabulary & Reading", day: "اليوم", time: "7:00 م", duration: 25, priority: "منخفضة", status: "not_started" },
 ];
 
 /** حالة مصدر البيانات المعروض، لتظهر الواجهة حالة خطأ صريحة بدل بيانات وهمية. */
@@ -64,7 +70,16 @@ type StudyContextValue = {
   setRole: (role: UserRole) => void;
   toggleTask: (id: string) => void;
   logTaskMinutes: (id: string, addedMinutes: number, status?: TaskStatus) => void;
-  addTask: (input: { title: string; type: TaskType; subjectId: string }) => void;
+  addTask: (input: {
+    title: string;
+    type: TaskType;
+    subjectId: string;
+    unitNumber?: string | null;
+    unitName?: string | null;
+    lessonNumber?: string | null;
+    lessonTitle?: string | null;
+    classLabel?: string | null;
+  }) => void;
   resetPlan: () => void;
   getSubject: (id: string) => Subject;
 };
@@ -80,8 +95,12 @@ type CloudTask = {
   category?: string | null;
   description?: string | null;
   lessonRecordId?: string | null;
+  lessonTitle?: string | null;
   lessonTopic?: string | null;
+  unitNumber?: string | null;
+  lessonNumber?: string | null;
   unitName?: string | null;
+  classLabel?: string | null;
   pagesRef?: string | null;
   reviewCycleDay?: number | null;
   teacherName?: string | null;
@@ -125,7 +144,10 @@ function cloudTaskToStudyTask(task: CloudTask): StudyTask {
     category: task.category ?? (task.type === "واجب" ? "واجب مدرسي" : task.type === "امتحان" ? "استعداد لاختبار" : "مراجعة درس"),
     description: task.description ?? null,
     lessonRecordId: task.lessonRecordId ?? null,
+    lessonTitle: task.lessonTitle ?? null,
     lessonTopic: task.lessonTopic ?? null,
+    unitNumber: task.unitNumber ?? null,
+    lessonNumber: task.lessonNumber ?? null,
     unitName: task.unitName ?? null,
     pagesRef: task.pagesRef ?? null,
     reviewCycleDay: task.reviewCycleDay ?? null,
@@ -260,9 +282,28 @@ export function StudyProvider({ children }: { children: ReactNode }) {
         });
       }
     },
-    addTask: ({ title, type, subjectId }) => {
+    addTask: ({ title, type, subjectId, unitNumber, unitName, lessonNumber, lessonTitle, classLabel }) => {
       if (!DEMO_MODE) return;
-      setTasks((current) => [...current, { id: `task-${Date.now()}`, subjectId, title, type, day: "اليوم", dueDate: toDateKey(new Date()), time: "8:00 م", duration: type === "امتحان" ? 60 : 30, priority: type === "امتحان" ? "عالية" : "متوسطة", status: "not_started" }]);
+      setTasks((current) => [
+        ...current,
+        {
+          id: `task-${Date.now()}`,
+          subjectId,
+          title,
+          type,
+          unitNumber: unitNumber?.trim() || null,
+          unitName: unitName?.trim() || null,
+          lessonNumber: lessonNumber?.trim() || null,
+          lessonTitle: lessonTitle?.trim() || null,
+          classLabel: classLabel?.trim() || null,
+          day: "اليوم",
+          dueDate: toDateKey(new Date()),
+          time: "8:00 م",
+          duration: type === "امتحان" ? 60 : 30,
+          priority: type === "امتحان" ? "عالية" : "متوسطة",
+          status: "not_started",
+        },
+      ]);
     },
     resetPlan: () => setTasks(DEMO_MODE ? initialTasks : []),
     getSubject: (id) => subjects.find((subject) => subject.id === id) ?? subjects[0] ?? fallbackSubject,

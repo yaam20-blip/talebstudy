@@ -281,7 +281,9 @@ export type TimetableDaySlot = {
   status: LessonStatus;
   isCurrentPeriod: boolean;
   isNextPeriod: boolean;
+  unitNumber: string | null;
   unitName: string | null;
+  lessonNumber: string | null;
   lessonTitle: string | null;
   lessonTopic: string | null;
   pagesRef: string | null;
@@ -366,7 +368,8 @@ export async function getTodayTimetable(
            ts.day_of_week AS "dayOfWeek", ts.period_number AS "periodNumber",
            ts.start_time AS "startTime", ts.end_time AS "endTime", ts.room,
            lr.id AS "lessonRecordId", lr.status AS "explicitStatus",
-           lr.unit_name AS "unitName", lr.lesson_title AS "lessonTitle",
+           lr.unit_number AS "unitNumber", lr.unit_name AS "unitName",
+           lr.lesson_number AS "lessonNumber", lr.lesson_title AS "lessonTitle",
            lr.lesson_topic AS "lessonTopic", lr.pages_ref AS "pagesRef",
            lr.key_points AS "keyPoints", lr.homework_instructions AS "homeworkInstructions",
            COALESCE(lr.homework_category, 'مراجعة درس') AS "homeworkCategory",
@@ -490,7 +493,9 @@ export async function getTodayTimetable(
       status: runtime.status,
       isCurrentPeriod: runtime.isCurrent,
       isNextPeriod,
+      unitNumber: row.unitNumber ?? null,
       unitName: row.unitName ?? null,
+      lessonNumber: row.lessonNumber ?? null,
       lessonTitle: row.lessonTitle ?? null,
       lessonTopic: row.lessonTopic ?? null,
       pagesRef: row.pagesRef ?? null,

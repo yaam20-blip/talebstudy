@@ -5,6 +5,7 @@ import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-
 
 import { SlotAttendancePanel } from "@/components/attendance-panel";
 import { ScreenContainer } from "@/components/screen-container";
+import { SelectDropdown } from "@/components/select-dropdown";
 import { SmartDailyPlanCard } from "@/components/smart-daily-plan-card";
 import {
   LessonApprovalPanel,
@@ -18,7 +19,13 @@ import { DEMO_MODE } from "@/constants/app-mode";
 import { scheduleTodayStudyNotifications } from "@/lib/local-notifications";
 import { roleLabels, statusColor, statusLabel, useStudy, type TaskType, type UserRole } from "@/lib/study-store";
 import { trpc } from "@/lib/trpc";
-import { HOMEWORK_CATEGORIES } from "@/shared/learning";
+import {
+  CLASS_SECTIONS,
+  HOMEWORK_CATEGORIES,
+  SCHOOL_GRADE_LEVELS,
+  formatClassDisplayName,
+  formatLessonMetaLabel,
+} from "@/shared/learning";
 
 const navy = "#0D2747";
 const sky = "#4F9CF9";
@@ -39,7 +46,7 @@ const arabicDateFormatter = new Intl.DateTimeFormat("ar-SA", {
 
 export default function HomeScreen() {
   const router = useRouter();
-  const { tasks, role, setRole, getSubject, toggleTask, logTaskMinutes, addTask, dataState } = useStudy();
+  const { tasks, subjects, role, setRole, getSubject, toggleTask, logTaskMinutes, addTask, dataState } = useStudy();
   const meQuery = trpc.auth.me.useQuery(undefined, { enabled: !DEMO_MODE, retry: false });
   const roleProfile = trpc.roles.profile.useQuery(undefined, { enabled: !DEMO_MODE && (dataState === "ready" || dataState === "loading"), retry: false });
   const studentSummary = trpc.learning.studentSummary.useQuery(undefined, {
@@ -55,6 +62,12 @@ export default function HomeScreen() {
   const availableRoles = useMemo<UserRole[]>(() => roleProfile.data?.roles ?? (DEMO_MODE ? allRoles : []), [roleProfile.data?.roles]);
   const [newTitle, setNewTitle] = useState("");
   const [newType, setNewType] = useState<TaskType>("درس");
+  const [demoSubjectId, setDemoSubjectId] = useState<string>("math");
+  const [demoGrade, setDemoGrade] = useState<string>(SCHOOL_GRADE_LEVELS[0].label);
+  const [demoSection, setDemoSection] = useState<string>(CLASS_SECTIONS[0]);
+  const [unitNumber, setUnitNumber] = useState("");
+  const [lessonNumber, setLessonNumber] = useState("");
+  const [lessonTitle, setLessonTitle] = useState("");
   const [notificationsEnabled, setNotificationsEnabled] = useState(false);
   const [notificationBusy, setNotificationBusy] = useState(false);
   const [notificationMessage, setNotificationMessage] = useState("فعّلها ليصلك تذكير قبل كل مهمة وملخص مسائي.");
@@ -86,10 +99,21 @@ export default function HomeScreen() {
   }, [availableRoles, role, roleProfile.data?.activeRole, setRole]);
 
   const submitTask = () => {
-    const title = newTitle.trim();
-    if (!title) return;
-    addTask({ title, type: newType, subjectId: "math" });
+    const resolvedTitle = newTitle.trim() || lessonTitle.trim();
+    if (!resolvedTitle) return;
+    addTask({
+      title: resolvedTitle,
+      type: newType,
+      subjectId: demoSubjectId || subjects[0]?.id || "math",
+      unitNumber: unitNumber.trim() || null,
+      lessonNumber: lessonNumber.trim() || null,
+      lessonTitle: lessonTitle.trim() || null,
+      classLabel: formatClassDisplayName(demoGrade, demoSection),
+    });
     setNewTitle("");
+    setUnitNumber("");
+    setLessonNumber("");
+    setLessonTitle("");
   };
 
   const enableNotifications = async () => {
@@ -172,7 +196,30 @@ export default function HomeScreen() {
         )}
         {(dataState === "demo" || dataState === "ready") && availableRoles.includes(role) && <>
         {role === "student" && <StudentPanel todayTasks={todayTasks} completed={completed} progress={progress} minutes={minutes} getSubject={getSubject} toggleTask={toggleTask} logTaskMinutes={logTaskMinutes} />}
-        {role === "teacher" && <TeacherPanel tasks={tasks} getSubject={getSubject} newTitle={newTitle} setNewTitle={setNewTitle} newType={newType} setNewType={setNewType} submitTask={submitTask} />}
+        {role === "teacher" && (
+          <TeacherPanel
+            tasks={tasks}
+            subjects={subjects}
+            getSubject={getSubject}
+            newTitle={newTitle}
+            setNewTitle={setNewTitle}
+            newType={newType}
+            setNewType={setNewType}
+            demoSubjectId={demoSubjectId}
+            setDemoSubjectId={setDemoSubjectId}
+            demoGrade={demoGrade}
+            setDemoGrade={setDemoGrade}
+            demoSection={demoSection}
+            setDemoSection={setDemoSection}
+            unitNumber={unitNumber}
+            setUnitNumber={setUnitNumber}
+            lessonNumber={lessonNumber}
+            setLessonNumber={setLessonNumber}
+            lessonTitle={lessonTitle}
+            setLessonTitle={setLessonTitle}
+            submitTask={submitTask}
+          />
+        )}
         {role === "parent" && <ParentPanel tasks={tasks} todayTasks={todayTasks} progress={progress} />}
         {role === "admin" && <AdminPanel tasks={tasks} todayTasks={todayTasks} />}
         </>}
@@ -471,7 +518,49 @@ function StudentPanel({ todayTasks, completed, progress, minutes, getSubject, to
   </>;
 }
 
-function TeacherPanel({ tasks, getSubject, newTitle, setNewTitle, newType, setNewType, submitTask }: { tasks: ReturnType<typeof useStudy>["tasks"]; getSubject: ReturnType<typeof useStudy>["getSubject"]; newTitle: string; setNewTitle: (value: string) => void; newType: TaskType; setNewType: (value: TaskType) => void; submitTask: () => void }) {
+function TeacherPanel({
+  tasks,
+  subjects,
+  getSubject,
+  newTitle,
+  setNewTitle,
+  newType,
+  setNewType,
+  demoSubjectId,
+  setDemoSubjectId,
+  demoGrade,
+  setDemoGrade,
+  demoSection,
+  setDemoSection,
+  unitNumber,
+  setUnitNumber,
+  lessonNumber,
+  setLessonNumber,
+  lessonTitle,
+  setLessonTitle,
+  submitTask,
+}: {
+  tasks: ReturnType<typeof useStudy>["tasks"];
+  subjects: ReturnType<typeof useStudy>["subjects"];
+  getSubject: ReturnType<typeof useStudy>["getSubject"];
+  newTitle: string;
+  setNewTitle: (value: string) => void;
+  newType: TaskType;
+  setNewType: (value: TaskType) => void;
+  demoSubjectId: string;
+  setDemoSubjectId: (value: string) => void;
+  demoGrade: string;
+  setDemoGrade: (value: string) => void;
+  demoSection: string;
+  setDemoSection: (value: string) => void;
+  unitNumber: string;
+  setUnitNumber: (value: string) => void;
+  lessonNumber: string;
+  setLessonNumber: (value: string) => void;
+  lessonTitle: string;
+  setLessonTitle: (value: string) => void;
+  submitTask: () => void;
+}) {
   const meQuery = trpc.auth.me.useQuery(undefined, { retry: false });
   const teacherSchools = trpc.teacher.schools.useQuery(undefined, { enabled: Boolean(meQuery.data), retry: false });
   const [schoolId, setSchoolId] = useState<string | null>(null);
@@ -526,17 +615,32 @@ function TeacherPanel({ tasks, getSubject, newTitle, setNewTitle, newType, setNe
     }
   };
   const submitCloudTask = async () => {
-    if (!activeSchoolId || !activeClassId || !subjectId || !newTitle.trim() || !studentIds.length) {
-      setCloudMessage("اختر المدرسة والصف والمادة وطالبًا واحدًا على الأقل.");
+    const resolvedTitle = newTitle.trim() || lessonTitle.trim();
+    if (!activeSchoolId || !activeClassId || !subjectId || !resolvedTitle || !studentIds.length) {
+      setCloudMessage("اختر المدرسة والصف والمادة وأدخل اسم الدرس أو العنوان وحدد طالبًا واحدًا على الأقل.");
       return;
     }
     const idempotencyKey = idempotencyKeyRef.current ?? `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
     idempotencyKeyRef.current = idempotencyKey;
     try {
-      await createCloudTask.mutateAsync({ schoolId: activeSchoolId, classId: activeClassId, subjectId, title: newTitle.trim(), type: newType, studentIds, idempotencyKey });
+      await createCloudTask.mutateAsync({
+        schoolId: activeSchoolId,
+        classId: activeClassId,
+        subjectId,
+        title: resolvedTitle,
+        type: newType,
+        unitNumber: unitNumber.trim() || null,
+        lessonNumber: lessonNumber.trim() || null,
+        lessonTitle: lessonTitle.trim() || null,
+        studentIds,
+        idempotencyKey,
+      });
       idempotencyKeyRef.current = null;
       await utils.tasks.myTasks.invalidate();
       setNewTitle("");
+      setUnitNumber("");
+      setLessonNumber("");
+      setLessonTitle("");
       setStudentIds([]);
       setCloudMessage("تم نشر المهمة للطلاب المحددين.");
     } catch {
@@ -583,12 +687,109 @@ function TeacherPanel({ tasks, getSubject, newTitle, setNewTitle, newType, setNe
     ) : null}
     <View style={styles.formCard}>
       <Text style={styles.cardTitle}>إضافة مهمة جديدة</Text>
+      {cloudReady ? (
+        <>
+          <Text style={styles.formLabel}>المدرسة</Text>
+          <View style={styles.selectorRow}>{teacherSchools.data?.map((school) => <Pressable key={school.id} onPress={() => { idempotencyKeyRef.current = null; setSchoolId(school.id); setClassId(null); setSubjectId(null); setStudentIds([]); }} style={[styles.selectorChip, activeSchoolId === school.id && styles.selectorChipActive]}><Text style={[styles.selectorText, activeSchoolId === school.id && styles.selectorTextActive]}>{school.name}</Text></Pressable>)}</View>
+          <SelectDropdown
+            label="الصف والشعبة"
+            placeholder="اختر الصف والشعبة..."
+            searchable
+            value={activeClassId}
+            onChange={(val) => { idempotencyKeyRef.current = null; setClassId(val); setSubjectId(null); setStudentIds([]); }}
+            options={(teacherClasses.data ?? []).map((item) => ({
+              value: item.id,
+              label: item.name,
+            }))}
+            emptyText="لا توجد صفوف مكلّف بها بعد."
+          />
+          <SelectDropdown
+            label="المادة الدراسية"
+            placeholder="اختر المادة الدراسية من القائمة..."
+            searchable
+            value={subjectId}
+            onChange={(val) => { idempotencyKeyRef.current = null; setSubjectId(val); }}
+            options={(teacherSubjects.data ?? []).map((item) => ({
+              value: item.id,
+              label: item.name,
+            }))}
+            emptyText="اختر الصف أولاً لعرض المواد الدراسية."
+          />
+        </>
+      ) : (
+        <>
+          <SelectDropdown
+            label="الصف الدراسي (الأول الأساسي – الثالث الثانوي)"
+            placeholder="اختر الصف الدراسي..."
+            searchable
+            value={demoGrade}
+            onChange={setDemoGrade}
+            options={SCHOOL_GRADE_LEVELS.map((g) => ({
+              value: g.label,
+              label: g.label,
+              subtitle: `المرحلة: ${g.stage}`,
+            }))}
+          />
+          <SelectDropdown
+            label="الشعبة (أ – ز)"
+            placeholder="اختر الشعبة..."
+            value={demoSection}
+            onChange={setDemoSection}
+            options={CLASS_SECTIONS.map((sec) => ({
+              value: sec,
+              label: `الشعبة ${sec}`,
+            }))}
+          />
+          <SelectDropdown
+            label="المادة الدراسية"
+            placeholder="اختر المادة الدراسية من القائمة..."
+            searchable
+            value={demoSubjectId}
+            onChange={setDemoSubjectId}
+            options={subjects.map((sub) => ({
+              value: sub.id,
+              label: sub.name,
+              color: sub.color,
+            }))}
+          />
+        </>
+      )}
+
+      <View style={styles.unitLessonRow}>
+        <TextInput
+          value={unitNumber}
+          onChangeText={(value) => { idempotencyKeyRef.current = null; setUnitNumber(value); }}
+          placeholder="رقم الوحدة (مثال: 1)"
+          placeholderTextColor="#52657A"
+          style={[styles.input, styles.halfInput]}
+          textAlign="right"
+          accessibilityLabel="رقم الوحدة"
+        />
+        <TextInput
+          value={lessonNumber}
+          onChangeText={(value) => { idempotencyKeyRef.current = null; setLessonNumber(value); }}
+          placeholder="رقم الدرس (مثال: 3)"
+          placeholderTextColor="#52657A"
+          style={[styles.input, styles.halfInput]}
+          textAlign="right"
+          accessibilityLabel="رقم الدرس"
+        />
+      </View>
+      <TextInput
+        value={lessonTitle}
+        onChangeText={(value) => { idempotencyKeyRef.current = null; setLessonTitle(value); }}
+        placeholder="اسم الدرس (مثال: قوانين الحركة لنيوتن)"
+        placeholderTextColor="#52657A"
+        style={styles.input}
+        textAlign="right"
+        accessibilityLabel="اسم الدرس"
+      />
       <TextInput
         value={newTitle}
         onChangeText={(value) => { idempotencyKeyRef.current = null; setNewTitle(value); }}
         onSubmitEditing={cloudReady ? () => void submitCloudTask() : submitTask}
         returnKeyType="done"
-        placeholder="مثال: امتحان الوحدة الأولى"
+        placeholder="عنوان المهمة (اختياري إذا كتبت اسم الدرس — مثال: حل تدريبات الدرس)"
         placeholderTextColor="#52657A"
         style={styles.input}
         textAlign="right"
@@ -610,28 +811,22 @@ function TeacherPanel({ tasks, getSubject, newTitle, setNewTitle, newType, setNe
         ))}
       </View>
       {cloudReady && <>
-        <Text style={styles.formLabel}>المدرسة</Text>
-        <View style={styles.selectorRow}>{teacherSchools.data?.map((school) => <Pressable key={school.id} onPress={() => { idempotencyKeyRef.current = null; setSchoolId(school.id); setClassId(null); setSubjectId(null); setStudentIds([]); }} style={[styles.selectorChip, activeSchoolId === school.id && styles.selectorChipActive]}><Text style={[styles.selectorText, activeSchoolId === school.id && styles.selectorTextActive]}>{school.name}</Text></Pressable>)}</View>
-        <Text style={styles.formLabel}>الصف</Text>
-        <View style={styles.selectorRow}>{teacherClasses.data?.map((item) => <Pressable key={item.id} onPress={() => { idempotencyKeyRef.current = null; setClassId(item.id); setSubjectId(null); setStudentIds([]); }} style={[styles.selectorChip, activeClassId === item.id && styles.selectorChipActive]}><Text style={[styles.selectorText, activeClassId === item.id && styles.selectorTextActive]}>{item.name}</Text></Pressable>)}</View>
-        <Text style={styles.formLabel}>المادة</Text>
-        <View style={styles.selectorRow}>{teacherSubjects.data?.map((item) => <Pressable key={item.id} onPress={() => { idempotencyKeyRef.current = null; setSubjectId(item.id); }} style={[styles.selectorChip, subjectId === item.id && styles.selectorChipActive]}><Text style={[styles.selectorText, subjectId === item.id && styles.selectorTextActive]}>{item.name}</Text></Pressable>)}</View>
         <Text style={styles.formLabel}>الطلاب ({studentIds.length} محدد)</Text>
         <View style={styles.studentList}>{teacherStudents.data?.map((item) => <Pressable key={item.id} onPress={() => toggleStudent(item.openId)} style={[styles.studentRow, studentIds.includes(item.openId) && styles.studentRowActive]} accessibilityRole="checkbox" accessibilityState={{ checked: studentIds.includes(item.openId) }}><Text style={styles.studentName}>{item.name || item.openId}</Text><MaterialIcons name={studentIds.includes(item.openId) ? "check-box" : "check-box-outline-blank"} size={20} color={studentIds.includes(item.openId) ? skyText : muted} /></Pressable>)}</View>
         {cloudMessage ? <Text style={styles.formMessage}>{cloudMessage}</Text> : null}
       </>}
       <Pressable
         onPress={cloudReady ? submitCloudTask : submitTask}
-        disabled={!newTitle.trim() || (cloudReady && (!activeSchoolId || !activeClassId || !subjectId || !studentIds.length)) || createCloudTask.isPending}
+        disabled={!(newTitle.trim() || lessonTitle.trim()) || (cloudReady && (!activeSchoolId || !activeClassId || !subjectId || !studentIds.length)) || createCloudTask.isPending}
         accessibilityRole="button"
         accessibilityLabel="إضافة المهمة إلى خطة اليوم"
-        accessibilityState={{ disabled: !newTitle.trim() }}
-        style={[styles.primaryButton, !newTitle.trim() && styles.primaryButtonDisabled]}
+        accessibilityState={{ disabled: !(newTitle.trim() || lessonTitle.trim()) }}
+        style={[styles.primaryButton, !(newTitle.trim() || lessonTitle.trim()) && styles.primaryButtonDisabled]}
       >
         <MaterialIcons accessible={false} name="add" size={19} color="#fff" />
         <Text style={styles.primaryButtonText}>{cloudReady ? (createCloudTask.isPending ? "جارٍ النشر..." : "نشر المهمة للطلاب") : "إضافة إلى خطة اليوم"}</Text>
       </Pressable>
-      <Text style={styles.formHint}>{cloudReady ? "تظهر القوائم حسب تكليفاتك الفعالة، ويتحقق الخادم من الصلاحيات قبل النشر." : "ستضاف المهمة افتراضيًا إلى مادة الرياضيات الساعة 8:00 م في وضع المعاينة."}</Text>
+      <Text style={styles.formHint}>{cloudReady ? "اختر الصف والمادة من القوائم المنسدلة وأدخل رقم الوحدة ورقم الدرس واسم الدرس قبل النشر." : `ستُضاف المهمة لـ ${formatClassDisplayName(demoGrade, demoSection)} ومادة ${getSubject(demoSubjectId).name} مباشرة.`}</Text>
     </View>
     <View style={styles.sectionHeader}>
       <View><Text style={styles.sectionTitle}>آخر المهام المضافة</Text><Text style={styles.sectionSubtitle}>أحدث المهام المنشورة لطلابك</Text></View>
@@ -797,6 +992,12 @@ function TaskCard({ task, subject, onPress }: { task: ReturnType<typeof useStudy
           <Text style={[styles.taskInfo, { color: skyText, fontWeight: "800" }]}> · تراكمية +{task.reviewCycleDay}ي</Text>
         ) : null}
       </View>
+      {formatLessonMetaLabel(task) ? (
+        <Text style={[styles.taskInfo, { textAlign: "right", marginTop: 3, color: navy, fontWeight: "700" }]} numberOfLines={1}>
+          {formatLessonMetaLabel(task)}
+          {task.classLabel ? ` · ${task.classLabel}` : ""}
+        </Text>
+      ) : null}
       {task.lessonTopic ? (
         <Text style={[styles.taskInfo, { textAlign: "right", marginTop: 2 }]} numberOfLines={1}>
           الموضوع: {task.lessonTopic}
@@ -858,6 +1059,8 @@ const styles = StyleSheet.create({
   taskList: { gap: 10 },
   taskCard: { backgroundColor: "#fff", borderRadius: 18, flexDirection: "row", overflow: "hidden", minHeight: 106, borderWidth: 1, borderColor: "#D7E1EC" },
   pressed: { opacity: 0.82, transform: [{ scale: 0.99 }] },
+  unitLessonRow: { flexDirection: "row", gap: 8 },
+  halfInput: { flex: 1 },
   subjectStrip: { width: 5 },
   taskBody: { flex: 1, paddingHorizontal: 15, paddingVertical: 12 },
   taskTopLine: { flexDirection: "row", alignItems: "flex-start", justifyContent: "space-between" },

@@ -4,8 +4,15 @@ import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-
 
 import { ScreenContainer } from "@/components/screen-container";
 import { SchoolReportsPanel } from "@/components/school-reports-panel";
+import { SelectDropdown } from "@/components/select-dropdown";
 import { trpc } from "@/lib/trpc";
-import { ARABIC_WEEKDAYS } from "@/shared/learning";
+import {
+  ARABIC_WEEKDAYS,
+  CLASS_SECTIONS,
+  DEFAULT_SCHOOL_SUBJECTS,
+  SCHOOL_GRADE_LEVELS,
+  formatClassDisplayName,
+} from "@/shared/learning";
 
 const ink = "#12233B";
 const muted = "#4F6075";
@@ -33,11 +40,14 @@ export default function SchoolAdminScreen() {
   const [assignmentsPage, setAssignmentsPage] = useState(0);
   const [auditPage, setAuditPage] = useState(0);
 
-  const [className, setClassName] = useState("");
-  const [grade, setGrade] = useState("");
-  const [section, setSection] = useState("");
+  const [grade, setGrade] = useState<string>(SCHOOL_GRADE_LEVELS[0].label);
+  const [section, setSection] = useState<string>(CLASS_SECTIONS[0]);
+  const [className, setClassName] = useState<string>(
+    formatClassDisplayName(SCHOOL_GRADE_LEVELS[0].label, CLASS_SECTIONS[0]),
+  );
   const [semester, setSemester] = useState("الفصل الأول");
   const [subjectName, setSubjectName] = useState("");
+  const [subjectColor, setSubjectColor] = useState("#1D5FAF");
   const [ttClassId, setTtClassId] = useState("");
   const [ttSubjectId, setTtSubjectId] = useState("");
   const [ttTeacherOpenId, setTtTeacherOpenId] = useState("");
@@ -161,22 +171,31 @@ export default function SchoolAdminScreen() {
     setAuditPage(0);
   };
 
+  const selectGradeLevel = (nextGrade: string) => {
+    setGrade(nextGrade);
+    setClassName(formatClassDisplayName(nextGrade, section));
+  };
+
+  const selectSectionCode = (nextSection: string) => {
+    setSection(nextSection);
+    setClassName(formatClassDisplayName(grade, nextSection));
+  };
+
   const submitClass = async () => {
-    if (!activeSchoolId || !className.trim()) return;
+    const resolvedName = className.trim() || formatClassDisplayName(grade, section);
+    if (!activeSchoolId || !resolvedName) return;
     try {
       const year = new Date().getFullYear();
       await createClass.mutateAsync({
         schoolId: activeSchoolId,
-        name: className,
-        grade,
+        name: resolvedName,
+        grade: grade.trim() || undefined,
         section: section.trim() || undefined,
         semester: semester.trim() || undefined,
         academicYear: `${year}-${year + 1}`,
       });
-      setClassName("");
-      setGrade("");
-      setSection("");
-      setMessage("تم إنشاء الصف والشعبة وتحديث القائمة.");
+      setClassName(formatClassDisplayName(grade, section));
+      setMessage(`تم إنشاء «${resolvedName}» وتحديث قائمة الفصول.`);
       await refreshStructure();
     } catch {
       setMessage("تعذر إنشاء الصف. تحقق من عضوية مدير المدرسة أو عدم تكرار الاسم.");
@@ -210,8 +229,9 @@ export default function SchoolAdminScreen() {
   const submitSubject = async () => {
     if (!activeSchoolId || !subjectName.trim()) return;
     try {
-      await createSubject.mutateAsync({ schoolId: activeSchoolId, name: subjectName, color: "#1D5FAF" });
+      await createSubject.mutateAsync({ schoolId: activeSchoolId, name: subjectName.trim(), color: subjectColor });
       setSubjectName("");
+      setSubjectColor("#1D5FAF");
       setMessage("تمت إضافة المادة إلى المدرسة.");
       await refreshStructure();
     } catch {
@@ -594,11 +614,44 @@ export default function SchoolAdminScreen() {
           <>
             <SectionTitle title="إنشاء صف وشعبة" icon="add-business" />
             <View style={styles.card}>
-              <TextInput value={className} onChangeText={setClassName} placeholder="اسم الصف، مثال: الخامس أ" placeholderTextColor={muted} style={styles.input} textAlign="right" />
-              <TextInput value={grade} onChangeText={setGrade} placeholder="المرحلة أو الصف" placeholderTextColor={muted} style={styles.input} textAlign="right" />
-              <TextInput value={section} onChangeText={setSection} placeholder="الشعبة (مثال: أ / ب)" placeholderTextColor={muted} style={styles.input} textAlign="right" />
+              <SelectDropdown
+                label="الصف الدراسي (من الأول الأساسي حتى الثالث الثانوي)"
+                placeholder="اختر الصف الدراسي"
+                searchable
+                value={grade}
+                onChange={selectGradeLevel}
+                options={SCHOOL_GRADE_LEVELS.map((item) => ({
+                  value: item.label,
+                  label: item.label,
+                  subtitle: `المرحلة: ${item.stage}`,
+                }))}
+              />
+              <Text style={styles.label}>الشعبة (أ – ز)</Text>
+              <View style={styles.roleRow}>
+                {CLASS_SECTIONS.map((sec) => (
+                  <Pressable
+                    key={sec}
+                    onPress={() => selectSectionCode(sec)}
+                    style={[styles.roleChip, section === sec && styles.roleChipActive]}
+                    accessibilityRole="radio"
+                    accessibilityState={{ selected: section === sec }}
+                  >
+                    <Text style={[styles.roleText, section === sec && styles.roleTextActive]}>
+                      الشعبة {sec}
+                    </Text>
+                  </Pressable>
+                ))}
+              </View>
+              <TextInput
+                value={className}
+                onChangeText={setClassName}
+                placeholder="اسم الفصل الظاهر (يتعبّأ تلقائياً ويمكن تخصيصه مثل: الصف الثالث الثانوي علمي - الشعبة أ)"
+                placeholderTextColor={muted}
+                style={styles.input}
+                textAlign="right"
+              />
               <TextInput value={semester} onChangeText={setSemester} placeholder="الفصل الدراسي (مثال: الفصل الأول)" placeholderTextColor={muted} style={styles.input} textAlign="right" />
-              <PrimaryButton label={createClass.isPending ? "جارٍ الإنشاء..." : "إضافة الصف"} onPress={submitClass} disabled={!className.trim() || createClass.isPending} />
+              <PrimaryButton label={createClass.isPending ? "جارٍ الإنشاء..." : "إضافة الصف والشعبة"} onPress={submitClass} disabled={!(className.trim() || grade.trim()) || createClass.isPending} />
             </View>
 
             <SectionTitle title="الصفوف الحالية" icon="class" />
@@ -690,7 +743,23 @@ export default function SchoolAdminScreen() {
 
             <SectionTitle title="إضافة مادة" icon="menu-book" />
             <View style={styles.card}>
-              <TextInput value={subjectName} onChangeText={setSubjectName} placeholder="اسم المادة" placeholderTextColor={muted} style={styles.input} textAlign="right" />
+              <SelectDropdown
+                label="اختر مادة دراسية من القائمة المنسدلة"
+                placeholder="اختر المادة الدراسية..."
+                searchable
+                value={DEFAULT_SCHOOL_SUBJECTS.find((s) => s.name === subjectName)?.name ?? null}
+                onChange={(val) => {
+                  const found = DEFAULT_SCHOOL_SUBJECTS.find((s) => s.name === val);
+                  setSubjectName(val);
+                  if (found) setSubjectColor(found.color);
+                }}
+                options={DEFAULT_SCHOOL_SUBJECTS.map((s) => ({
+                  value: s.name,
+                  label: s.name,
+                  color: s.color,
+                }))}
+              />
+              <TextInput value={subjectName} onChangeText={setSubjectName} placeholder="أو اكتب اسم مادة مخصصة" placeholderTextColor={muted} style={styles.input} textAlign="right" />
               <PrimaryButton label={createSubject.isPending ? "جارٍ الإضافة..." : "إضافة المادة"} onPress={submitSubject} disabled={!subjectName.trim() || createSubject.isPending} />
             </View>
 
@@ -732,32 +801,34 @@ export default function SchoolAdminScreen() {
                   </Pressable>
                 ))}
               </View>
-              <Text style={styles.label}>الصف والشعبة</Text>
-              <View style={styles.roleRow}>
-                {classesQuery.data?.map((cls) => (
-                  <Pressable
-                    key={cls.id}
-                    onPress={() => setTtClassId(cls.id)}
-                    style={[styles.roleChip, ttClassId === cls.id && styles.roleChipActive]}
-                  >
-                    <Text style={[styles.roleText, ttClassId === cls.id && styles.roleTextActive]}>
-                      {cls.name}{cls.section ? ` (${cls.section})` : ""}
-                    </Text>
-                  </Pressable>
-                ))}
-              </View>
-              <Text style={styles.label}>المادة الدراسية</Text>
-              <View style={styles.roleRow}>
-                {subjectsQuery.data?.filter((s) => s.active).map((sub) => (
-                  <Pressable
-                    key={sub.id}
-                    onPress={() => setTtSubjectId(sub.id)}
-                    style={[styles.roleChip, ttSubjectId === sub.id && styles.roleChipActive]}
-                  >
-                    <Text style={[styles.roleText, ttSubjectId === sub.id && styles.roleTextActive]}>{sub.name}</Text>
-                  </Pressable>
-                ))}
-              </View>
+              <SelectDropdown
+                label="الصف والشعبة"
+                placeholder="اختر الصف والشعبة"
+                searchable
+                value={ttClassId || null}
+                onChange={setTtClassId}
+                options={(classesQuery.data ?? []).map((cls) => ({
+                  value: cls.id,
+                  label: cls.name,
+                  subtitle: cls.section ? `الشعبة ${cls.section}` : cls.grade || undefined,
+                }))}
+                emptyText="أضف صفاً أولاً من تبويب الصفوف والمواد."
+              />
+              <SelectDropdown
+                label="المادة الدراسية"
+                placeholder="اختر المادة الدراسية"
+                searchable
+                value={ttSubjectId || null}
+                onChange={setTtSubjectId}
+                options={(subjectsQuery.data ?? [])
+                  .filter((s) => s.active)
+                  .map((sub) => ({
+                    value: sub.id,
+                    label: sub.name,
+                    color: sub.color || sky,
+                  }))}
+                emptyText="أضف مادة دراسية أولاً من تبويب الصفوف والمواد."
+              />
               <Text style={styles.label}>المعلم المكلف</Text>
               <View style={styles.roleRow}>
                 {membersQuery.data

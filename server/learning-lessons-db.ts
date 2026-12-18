@@ -26,7 +26,9 @@ export async function recordAndApproveLesson(
     slotId: string;
     lessonDate?: string;
     status?: LessonStatus;
+    unitNumber?: string | null;
     unitName?: string | null;
+    lessonNumber?: string | null;
     lessonTitle: string;
     lessonTopic: string;
     pagesRef?: string | null;
@@ -101,19 +103,21 @@ export async function recordAndApproveLesson(
     }>(
       `INSERT INTO lesson_records (
          school_id, slot_id, class_id, subject_id, teacher_id, lesson_date,
-         status, unit_name, lesson_title, lesson_topic, pages_ref, key_points,
+         status, unit_number, unit_name, lesson_number, lesson_title, lesson_topic, pages_ref, key_points,
          homework_instructions, homework_category, homework_priority,
          homework_estimated_minutes, homework_due_at, approved_at, updated_at
        )
        VALUES (
          $1, $2, $3, $4, $5, $6::date,
-         $7, $8, $9, $10, $11, $12::jsonb,
-         $13, $14, $15,
-         $16, $17, CASE WHEN $18::boolean THEN now() ELSE NULL END, now()
+         $7, $8, $9, $10, $11, $12, $13, $14::jsonb,
+         $15, $16, $17,
+         $18, $19, CASE WHEN $20::boolean THEN now() ELSE NULL END, now()
        )
        ON CONFLICT (slot_id, lesson_date) DO UPDATE SET
          status = EXCLUDED.status,
+         unit_number = EXCLUDED.unit_number,
          unit_name = EXCLUDED.unit_name,
+         lesson_number = EXCLUDED.lesson_number,
          lesson_title = EXCLUDED.lesson_title,
          lesson_topic = EXCLUDED.lesson_topic,
          pages_ref = EXCLUDED.pages_ref,
@@ -124,7 +128,7 @@ export async function recordAndApproveLesson(
          homework_estimated_minutes = EXCLUDED.homework_estimated_minutes,
          homework_due_at = EXCLUDED.homework_due_at,
          approved_at = CASE
-           WHEN $18::boolean THEN COALESCE(lesson_records.approved_at, now())
+           WHEN $20::boolean THEN COALESCE(lesson_records.approved_at, now())
            ELSE lesson_records.approved_at
          END,
          updated_at = now()
@@ -137,7 +141,9 @@ export async function recordAndApproveLesson(
         slot.teacherId,
         lessonDate,
         nextStatus,
+        input.unitNumber?.trim() || null,
         input.unitName?.trim() || null,
+        input.lessonNumber?.trim() || null,
         input.lessonTitle.trim(),
         input.lessonTopic.trim(),
         input.pagesRef?.trim() || null,
@@ -179,11 +185,14 @@ export async function recordAndApproveLesson(
                category = $4,
                description = $5,
                lesson_topic = $6,
-               unit_name = $7,
-               pages_ref = $8,
-               due_at = $9,
-               estimated_minutes = $10,
-               priority = $11,
+               unit_number = $7,
+               unit_name = $8,
+               lesson_number = $9,
+               lesson_title = $10,
+               pages_ref = $11,
+               due_at = $12,
+               estimated_minutes = $13,
+               priority = $14,
                updated_at = now()
            WHERE id = $1`,
           [
@@ -193,7 +202,10 @@ export async function recordAndApproveLesson(
             homeworkCategory,
             instructions,
             input.lessonTopic.trim(),
+            input.unitNumber?.trim() || null,
             input.unitName?.trim() || null,
+            input.lessonNumber?.trim() || null,
+            input.lessonTitle.trim(),
             input.pagesRef?.trim() || null,
             defaultDueAt,
             homeworkEstimatedMinutes,
@@ -204,10 +216,10 @@ export async function recordAndApproveLesson(
         const insertedTask = await client.query<{ id: string }>(
           `INSERT INTO study_tasks (
              school_id, class_id, subject_id, created_by, title, type, category,
-             description, lesson_record_id, lesson_topic, unit_name, pages_ref,
+             description, lesson_record_id, lesson_topic, unit_number, unit_name, lesson_number, lesson_title, pages_ref,
              review_cycle_day, due_at, estimated_minutes, priority
            )
-           VALUES ($1, $2, $3, $4, $5, $6::task_type, $7, $8, $9, $10, $11, $12, NULL, $13, $14, $15)
+           VALUES ($1, $2, $3, $4, $5, $6::task_type, $7, $8, $9, $10, $11, $12, $13, $14, $15, NULL, $16, $17, $18)
            RETURNING id`,
           [
             slot.schoolId,
@@ -220,7 +232,10 @@ export async function recordAndApproveLesson(
             instructions,
             lessonRecordId,
             input.lessonTopic.trim(),
+            input.unitNumber?.trim() || null,
             input.unitName?.trim() || null,
+            input.lessonNumber?.trim() || null,
+            input.lessonTitle.trim(),
             input.pagesRef?.trim() || null,
             defaultDueAt,
             homeworkEstimatedMinutes,
@@ -329,14 +344,17 @@ export async function recordAndApproveLesson(
             cycleTaskId = existingCycle.rows[0].id;
             await client.query(
               `UPDATE study_tasks
-               SET title = $2, description = $3, lesson_topic = $4, unit_name = $5, pages_ref = $6, due_at = $7, estimated_minutes = $8, updated_at = now()
+               SET title = $2, description = $3, lesson_topic = $4, unit_number = $5, unit_name = $6, lesson_number = $7, lesson_title = $8, pages_ref = $9, due_at = $10, estimated_minutes = $11, updated_at = now()
                WHERE id = $1`,
               [
                 cycleTaskId,
                 cycleTitle,
                 cycleDesc,
                 input.lessonTopic.trim(),
+                input.unitNumber?.trim() || null,
                 input.unitName?.trim() || null,
+                input.lessonNumber?.trim() || null,
+                input.lessonTitle.trim(),
                 input.pagesRef?.trim() || null,
                 cycleDue,
                 step.minutes,
@@ -346,10 +364,10 @@ export async function recordAndApproveLesson(
             const insertedCycle = await client.query<{ id: string }>(
               `INSERT INTO study_tasks (
                  school_id, class_id, subject_id, created_by, title, type, category,
-                 description, lesson_record_id, lesson_topic, unit_name, pages_ref,
+                 description, lesson_record_id, lesson_topic, unit_number, unit_name, lesson_number, lesson_title, pages_ref,
                  review_cycle_day, due_at, estimated_minutes, priority
                )
-               VALUES ($1, $2, $3, $4, $5, 'درس'::task_type, 'مراجعة درس', $6, $7, $8, $9, $10, $11, $12, $13, 'متوسطة')
+               VALUES ($1, $2, $3, $4, $5, 'درس'::task_type, 'مراجعة درس', $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, 'متوسطة')
                RETURNING id`,
               [
                 slot.schoolId,
@@ -360,7 +378,10 @@ export async function recordAndApproveLesson(
                 cycleDesc,
                 lessonRecordId,
                 input.lessonTopic.trim(),
+                input.unitNumber?.trim() || null,
                 input.unitName?.trim() || null,
+                input.lessonNumber?.trim() || null,
+                input.lessonTitle.trim(),
                 input.pagesRef?.trim() || null,
                 cycleDay,
                 cycleDue,

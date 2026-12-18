@@ -54,7 +54,9 @@ export async function listTasksForUser(
       `SELECT st.id, st.school_id AS "schoolId", st.class_id AS "classId", st.subject_id AS "subjectId", st.title, st.type,
               COALESCE(st.category, 'واجب مدرسي') AS category,
               st.description, st.lesson_record_id AS "lessonRecordId", st.lesson_topic AS "lessonTopic",
-              st.unit_name AS "unitName", st.pages_ref AS "pagesRef", st.review_cycle_day AS "reviewCycleDay",
+              st.unit_number AS "unitNumber", st.unit_name AS "unitName",
+              st.lesson_number AS "lessonNumber", st.lesson_title AS "lessonTitle",
+              st.pages_ref AS "pagesRef", st.review_cycle_day AS "reviewCycleDay",
               st.due_at AS "dueAt", st.created_at AS "createdAt", COALESCE(st.estimated_minutes, 30) AS "estimatedMinutes",
               s.name AS "subjectName", s.color AS "subjectColor", COALESCE(creator.name, creator.open_id) AS "teacherName",
               st.priority, COALESCE(tp.status, 'not_started') AS status,
@@ -74,7 +76,9 @@ export async function listTasksForUser(
       `SELECT st.id, st.school_id AS "schoolId", st.class_id AS "classId", st.subject_id AS "subjectId", st.title, st.type,
               COALESCE(st.category, 'واجب مدرسي') AS category,
               st.description, st.lesson_record_id AS "lessonRecordId", st.lesson_topic AS "lessonTopic",
-              st.unit_name AS "unitName", st.pages_ref AS "pagesRef", st.review_cycle_day AS "reviewCycleDay",
+              st.unit_number AS "unitNumber", st.unit_name AS "unitName",
+              st.lesson_number AS "lessonNumber", st.lesson_title AS "lessonTitle",
+              st.pages_ref AS "pagesRef", st.review_cycle_day AS "reviewCycleDay",
               st.due_at AS "dueAt", st.created_at AS "createdAt", COALESCE(st.estimated_minutes, 30) AS "estimatedMinutes",
               s.name AS "subjectName", s.color AS "subjectColor", COALESCE(creator.name, creator.open_id) AS "teacherName",
               st.priority, COALESCE(tp.status, 'not_started') AS status, COALESCE(tp.minutes_spent, 0) AS "minutesSpent",
@@ -97,7 +101,9 @@ export async function listTasksForUser(
       `SELECT st.id, st.school_id AS "schoolId", st.class_id AS "classId", st.subject_id AS "subjectId", st.title, st.type,
               COALESCE(st.category, 'واجب مدرسي') AS category,
               st.description, st.lesson_record_id AS "lessonRecordId", st.lesson_topic AS "lessonTopic",
-              st.unit_name AS "unitName", st.pages_ref AS "pagesRef", st.review_cycle_day AS "reviewCycleDay",
+              st.unit_number AS "unitNumber", st.unit_name AS "unitName",
+              st.lesson_number AS "lessonNumber", st.lesson_title AS "lessonTitle",
+              st.pages_ref AS "pagesRef", st.review_cycle_day AS "reviewCycleDay",
               st.due_at AS "dueAt", COALESCE(st.estimated_minutes, 30) AS "estimatedMinutes",
               s.name AS "subjectName", s.color AS "subjectColor", COALESCE(creator.name, creator.open_id) AS "teacherName",
               st.priority, st.created_at AS "createdAt"
@@ -114,7 +120,9 @@ export async function listTasksForUser(
       `SELECT st.id, st.school_id AS "schoolId", st.class_id AS "classId", st.subject_id AS "subjectId", st.title, st.type,
               COALESCE(st.category, 'واجب مدرسي') AS category,
               st.description, st.lesson_record_id AS "lessonRecordId", st.lesson_topic AS "lessonTopic",
-              st.unit_name AS "unitName", st.pages_ref AS "pagesRef", st.review_cycle_day AS "reviewCycleDay",
+              st.unit_number AS "unitNumber", st.unit_name AS "unitName",
+              st.lesson_number AS "lessonNumber", st.lesson_title AS "lessonTitle",
+              st.pages_ref AS "pagesRef", st.review_cycle_day AS "reviewCycleDay",
               st.due_at AS "dueAt", COALESCE(st.estimated_minutes, 30) AS "estimatedMinutes",
               s.name AS "subjectName", s.color AS "subjectColor", COALESCE(creator.name, creator.open_id) AS "teacherName",
               st.priority, st.created_at AS "createdAt"
@@ -130,17 +138,21 @@ export async function listTasksForUser(
   return result.rows;
 }
 
-export async function createTask(user: TaskUser, input: { schoolId: string; classId?: string; subjectId?: string; title: string; type: "درس" | "واجب" | "امتحان"; description?: string; dueAt?: Date; estimatedMinutes?: number; priority?: string; studentIds: string[]; idempotencyKey?: string }) {
+export async function createTask(user: TaskUser, input: { schoolId: string; classId?: string; subjectId?: string; title: string; type: "درس" | "واجب" | "امتحان"; description?: string; unitNumber?: string | null; unitName?: string | null; lessonNumber?: string | null; lessonTitle?: string | null; dueAt?: Date; estimatedMinutes?: number; priority?: string; studentIds: string[]; idempotencyKey?: string }) {
   const membership = await requireSchoolRole(user, input.schoolId, ["teacher", "school_admin"]);
   const creatorId = await userId(user);
   const db = getNotificationPool();
   const client = await db.connect();
   const taskSelect = `st.id, st.school_id AS "schoolId", st.class_id AS "classId", st.subject_id AS "subjectId", st.title, st.type,
-              st.description, st.due_at AS "dueAt", COALESCE(st.estimated_minutes, 30) AS "estimatedMinutes",
+              st.description, st.unit_number AS "unitNumber", st.unit_name AS "unitName",
+              st.lesson_number AS "lessonNumber", st.lesson_title AS "lessonTitle",
+              st.due_at AS "dueAt", COALESCE(st.estimated_minutes, 30) AS "estimatedMinutes",
               st.priority, st.idempotency_key AS "idempotencyKey"`;
   // RETURNING لا يرى اسم الجدول st لأنه لا يوجد FROM في جملة INSERT.
   const taskReturning = `id, school_id AS "schoolId", class_id AS "classId", subject_id AS "subjectId", title, type,
-              description, due_at AS "dueAt", COALESCE(estimated_minutes, 30) AS "estimatedMinutes",
+              description, unit_number AS "unitNumber", unit_name AS "unitName",
+              lesson_number AS "lessonNumber", lesson_title AS "lessonTitle",
+              due_at AS "dueAt", COALESCE(estimated_minutes, 30) AS "estimatedMinutes",
               priority, idempotency_key AS "idempotencyKey"`;
   try {
     await client.query("BEGIN");
@@ -175,11 +187,27 @@ export async function createTask(user: TaskUser, input: { schoolId: string; clas
       if (!validSubject.rows[0]) throw new TRPCError({ code: "BAD_REQUEST", message: "المادة غير نشطة أو لا تتبع المدرسة." });
     }
     const task = await client.query(
-      `INSERT INTO study_tasks (school_id, class_id, subject_id, created_by, title, type, description, due_at, estimated_minutes, priority, idempotency_key)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+      `INSERT INTO study_tasks (school_id, class_id, subject_id, created_by, title, type, description, unit_number, unit_name, lesson_number, lesson_title, due_at, estimated_minutes, priority, idempotency_key)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
        ON CONFLICT (school_id, created_by, idempotency_key) DO NOTHING
        RETURNING ${taskReturning}`,
-      [input.schoolId, input.classId ?? null, input.subjectId ?? null, creatorId, input.title.trim(), input.type, input.description?.trim() || null, input.dueAt ?? null, input.estimatedMinutes ?? 30, input.priority ?? "متوسطة", input.idempotencyKey ?? null],
+      [
+        input.schoolId,
+        input.classId ?? null,
+        input.subjectId ?? null,
+        creatorId,
+        input.title.trim(),
+        input.type,
+        input.description?.trim() || null,
+        input.unitNumber?.trim() || null,
+        input.unitName?.trim() || null,
+        input.lessonNumber?.trim() || null,
+        input.lessonTitle?.trim() || null,
+        input.dueAt ?? null,
+        input.estimatedMinutes ?? 30,
+        input.priority ?? "متوسطة",
+        input.idempotencyKey ?? null,
+      ],
     );
 
     // إذا سبق طلب متزامن إنشاء المهمة بنفس المفتاح، أعِد النسخة الموجودة.
@@ -290,6 +318,10 @@ export async function updateTask(
     title?: string;
     type?: "درس" | "واجب" | "امتحان";
     description?: string | null;
+    unitNumber?: string | null;
+    unitName?: string | null;
+    lessonNumber?: string | null;
+    lessonTitle?: string | null;
     dueAt?: Date | null;
     estimatedMinutes?: number;
     priority?: "عالية" | "متوسطة" | "منخفضة";
@@ -304,10 +336,16 @@ export async function updateTask(
          due_at = CASE WHEN $6::boolean THEN $7 ELSE due_at END,
          estimated_minutes = COALESCE($8, estimated_minutes),
          priority = COALESCE($9, priority),
+         unit_number = CASE WHEN $10::boolean THEN $11 ELSE unit_number END,
+         unit_name = CASE WHEN $12::boolean THEN $13 ELSE unit_name END,
+         lesson_number = CASE WHEN $14::boolean THEN $15 ELSE lesson_number END,
+         lesson_title = CASE WHEN $16::boolean THEN $17 ELSE lesson_title END,
          updated_at = now()
      WHERE id = $1
      RETURNING id, school_id AS "schoolId", class_id AS "classId", subject_id AS "subjectId",
-               title, type, description, due_at AS "dueAt",
+               title, type, description, unit_number AS "unitNumber", unit_name AS "unitName",
+               lesson_number AS "lessonNumber", lesson_title AS "lessonTitle",
+               due_at AS "dueAt",
                COALESCE(estimated_minutes, 30) AS "estimatedMinutes", priority`,
     [
       input.taskId,
@@ -319,6 +357,14 @@ export async function updateTask(
       input.dueAt ?? null,
       input.estimatedMinutes ?? null,
       input.priority ?? null,
+      input.unitNumber !== undefined,
+      input.unitNumber === undefined ? null : input.unitNumber?.trim() || null,
+      input.unitName !== undefined,
+      input.unitName === undefined ? null : input.unitName?.trim() || null,
+      input.lessonNumber !== undefined,
+      input.lessonNumber === undefined ? null : input.lessonNumber?.trim() || null,
+      input.lessonTitle !== undefined,
+      input.lessonTitle === undefined ? null : input.lessonTitle?.trim() || null,
     ],
   );
   await writeAuditLog({

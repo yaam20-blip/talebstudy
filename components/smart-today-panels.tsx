@@ -8,6 +8,7 @@ import {
   HOMEWORK_CATEGORIES,
   LESSON_STATUS_LABELS,
   REVIEW_ACTIVITY_LABELS,
+  formatLessonMetaLabel,
   type HomeworkCategory,
   type LessonStatus,
   type ReviewActivityType,
@@ -47,7 +48,9 @@ export type TimetableSlotView = {
   status: LessonStatus;
   isCurrentPeriod: boolean;
   isNextPeriod: boolean;
+  unitNumber?: string | null;
   unitName: string | null;
+  lessonNumber?: string | null;
   lessonTitle: string | null;
   lessonTopic: string | null;
   pagesRef: string | null;
@@ -167,9 +170,14 @@ export function TodayTimetableCard({
                     {slot.section ? ` (${slot.section})` : ""}
                     {slot.room ? ` · ${slot.room}` : ""}
                   </Text>
-                  {slot.lessonTitle ? (
+                  {slot.lessonTitle || slot.unitNumber || slot.lessonNumber ? (
                     <Text style={styles.slotLesson} numberOfLines={2}>
-                      الدرس: {slot.lessonTitle}
+                      {formatLessonMetaLabel({
+                        unitNumber: slot.unitNumber,
+                        unitName: slot.unitName,
+                        lessonNumber: slot.lessonNumber,
+                        lessonTitle: slot.lessonTitle,
+                      }) || `الدرس: ${slot.lessonTitle}`}
                       {slot.lessonTopic ? ` — ${slot.lessonTopic}` : ""}
                     </Text>
                   ) : (
@@ -211,7 +219,9 @@ export function LessonApprovalPanel({
   slot: TimetableSlotView;
   onSuccess: () => Promise<void> | void;
 }) {
+  const [unitNumber, setUnitNumber] = useState(slot.unitNumber ?? "");
   const [unitName, setUnitName] = useState(slot.unitName ?? "");
+  const [lessonNumber, setLessonNumber] = useState(slot.lessonNumber ?? "");
   const [lessonTitle, setLessonTitle] = useState(slot.lessonTitle ?? "");
   const [lessonTopic, setLessonTopic] = useState(slot.lessonTopic ?? "");
   const [pagesRef, setPagesRef] = useState(slot.pagesRef ?? "");
@@ -249,7 +259,9 @@ export function LessonApprovalPanel({
       const res = await approveMutation.mutateAsync({
         slotId: slot.slotId,
         lessonDate: slot.lessonDate,
+        unitNumber: unitNumber.trim() || null,
         unitName: unitName.trim() || null,
+        lessonNumber: lessonNumber.trim() || null,
         lessonTitle: lessonTitle.trim(),
         lessonTopic: lessonTopic.trim(),
         pagesRef: pagesRef.trim() || null,
@@ -284,8 +296,12 @@ export function LessonApprovalPanel({
         لا تُنشأ المهمة المنزلية للطلاب تلقائياً إلا بعد تسجيل محتوى الدرس والضغط على «اعتماد الدرس».
       </Text>
 
-      <TextInput value={unitName} onChangeText={setUnitName} placeholder="الوحدة الدراسية (مثال: أجهزة جسم الإنسان)" placeholderTextColor={muted} style={styles.input} textAlign="right" />
-      <TextInput value={lessonTitle} onChangeText={setLessonTitle} placeholder="عنوان الدرس (مثال: الجهاز الهضمي)" placeholderTextColor={muted} style={styles.input} textAlign="right" />
+      <View style={styles.inlineRow}>
+        <TextInput value={unitNumber} onChangeText={setUnitNumber} placeholder="رقم الوحدة (مثال: 1)" placeholderTextColor={muted} style={[styles.input, { flex: 1 }]} textAlign="right" />
+        <TextInput value={lessonNumber} onChangeText={setLessonNumber} placeholder="رقم الدرس (مثال: 3)" placeholderTextColor={muted} style={[styles.input, { flex: 1 }]} textAlign="right" />
+      </View>
+      <TextInput value={unitName} onChangeText={setUnitName} placeholder="اسم الوحدة الدراسية (مثال: أجهزة جسم الإنسان)" placeholderTextColor={muted} style={styles.input} textAlign="right" />
+      <TextInput value={lessonTitle} onChangeText={setLessonTitle} placeholder="اسم الدرس (مثال: الجهاز الهضمي)" placeholderTextColor={muted} style={styles.input} textAlign="right" />
       <TextInput value={lessonTopic} onChangeText={setLessonTopic} placeholder="موضوع الدرس المشروح (مثال: الأجزاء الرئيسية للجهاز الهضمي)" placeholderTextColor={muted} style={styles.input} textAlign="right" />
       <TextInput value={pagesRef} onChangeText={setPagesRef} placeholder="الصفحات المدروسة (مثال: ص 42 - 46)" placeholderTextColor={muted} style={styles.input} textAlign="right" />
       <TextInput
@@ -442,9 +458,22 @@ export function TaskDetailAndReviewCard({
 
   return (
     <View style={styles.detailBox}>
-      {task.unitName || task.lessonTopic || task.pagesRef ? (
+      {task.unitNumber || task.unitName || task.lessonNumber || task.lessonTitle || task.lessonTopic || task.pagesRef ? (
         <View style={styles.lessonMetaBox}>
-          {task.unitName ? <Text style={styles.lessonMetaLine}>الوحدة: {task.unitName}</Text> : null}
+          {task.unitNumber || task.unitName ? (
+            <Text style={styles.lessonMetaLine}>
+              {task.unitNumber ? `رقم الوحدة: ${task.unitNumber}` : ""}
+              {task.unitNumber && task.unitName ? " · " : ""}
+              {task.unitName ? `الوحدة: ${task.unitName}` : ""}
+            </Text>
+          ) : null}
+          {task.lessonNumber || task.lessonTitle ? (
+            <Text style={styles.lessonMetaLine}>
+              {task.lessonNumber ? `رقم الدرس: ${task.lessonNumber}` : ""}
+              {task.lessonNumber && task.lessonTitle ? " · " : ""}
+              {task.lessonTitle ? `اسم الدرس: ${task.lessonTitle}` : ""}
+            </Text>
+          ) : null}
           {task.lessonTopic ? <Text style={styles.lessonMetaLine}>موضوع الدرس: {task.lessonTopic}</Text> : null}
           {task.pagesRef ? <Text style={styles.lessonMetaLine}>الصفحات: {task.pagesRef}</Text> : null}
           {task.teacherName ? <Text style={styles.lessonMetaLine}>المعلم المكلف: {task.teacherName}</Text> : null}

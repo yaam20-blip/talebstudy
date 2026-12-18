@@ -1,3 +1,70 @@
+export const SCHOOL_GRADE_LEVELS = [
+  { id: "basic-1", label: "الصف الأول الأساسي", stage: "الأساسي" },
+  { id: "basic-2", label: "الصف الثاني الأساسي", stage: "الأساسي" },
+  { id: "basic-3", label: "الصف الثالث الأساسي", stage: "الأساسي" },
+  { id: "basic-4", label: "الصف الرابع الأساسي", stage: "الأساسي" },
+  { id: "basic-5", label: "الصف الخامس الأساسي", stage: "الأساسي" },
+  { id: "basic-6", label: "الصف السادس الأساسي", stage: "الأساسي" },
+  { id: "basic-7", label: "الصف السابع الأساسي", stage: "الأساسي" },
+  { id: "basic-8", label: "الصف الثامن الأساسي", stage: "الأساسي" },
+  { id: "basic-9", label: "الصف التاسع الأساسي", stage: "الأساسي" },
+  { id: "sec-1", label: "الصف الأول الثانوي", stage: "الثانوي" },
+  { id: "sec-2", label: "الصف الثاني الثانوي", stage: "الثانوي" },
+  { id: "sec-3", label: "الصف الثالث الثانوي", stage: "الثانوي" },
+] as const;
+
+export type SchoolGradeLevel = (typeof SCHOOL_GRADE_LEVELS)[number]["label"];
+
+export const CLASS_SECTIONS = ["أ", "ب", "ج", "د", "ه", "و", "ز"] as const;
+export type ClassSection = (typeof CLASS_SECTIONS)[number];
+
+export const DEFAULT_SCHOOL_SUBJECTS = [
+  { id: "quran", name: "القرآن الكريم", color: "#0F766E", icon: "auto-stories" },
+  { id: "islamic", name: "التربية الإسلامية", color: "#15803D", icon: "menu-book" },
+  { id: "arabic", name: "اللغة العربية", color: "#946200", icon: "menu-book" },
+  { id: "english", name: "اللغة الإنجليزية", color: "#6E43B8", icon: "translate" },
+  { id: "math", name: "الرياضيات", color: "#1D5FAF", icon: "calculate" },
+  { id: "science", name: "العلوم", color: "#16865A", icon: "science" },
+  { id: "physics", name: "الفيزياء", color: "#0369A1", icon: "bolt" },
+  { id: "chemistry", name: "الكيمياء", color: "#7C3AED", icon: "biotech" },
+  { id: "biology", name: "الأحياء", color: "#059669", icon: "eco" },
+  { id: "social", name: "الاجتماعيات", color: "#B45309", icon: "public" },
+  { id: "history", name: "التاريخ", color: "#9A3412", icon: "history-edu" },
+  { id: "geography", name: "الجغرافيا", color: "#0E7490", icon: "map" },
+  { id: "computer", name: "الحاسوب", color: "#334155", icon: "computer" },
+  { id: "civics", name: "التربية الوطنية", color: "#1E40AF", icon: "flag" },
+] as const;
+
+export function formatClassDisplayName(grade: string, section?: string | null): string {
+  const cleanGrade = grade.trim();
+  const cleanSection = section?.trim();
+  if (!cleanGrade) return cleanSection ? `الشعبة ${cleanSection}` : "";
+  if (!cleanSection) return cleanGrade;
+  return `${cleanGrade} - الشعبة ${cleanSection}`;
+}
+
+export function formatLessonMetaLabel(meta: {
+  unitNumber?: string | null;
+  unitName?: string | null;
+  lessonNumber?: string | null;
+  lessonTitle?: string | null;
+}): string {
+  const parts: string[] = [];
+  const uNum = meta.unitNumber?.trim();
+  const uName = meta.unitName?.trim();
+  if (uNum && uName) parts.push(`الوحدة ${uNum}: ${uName}`);
+  else if (uNum) parts.push(`الوحدة ${uNum}`);
+  else if (uName) parts.push(`الوحدة: ${uName}`);
+
+  const lNum = meta.lessonNumber?.trim();
+  const lTitle = meta.lessonTitle?.trim();
+  if (lNum && lTitle) parts.push(`الدرس ${lNum}: ${lTitle}`);
+  else if (lNum) parts.push(`الدرس ${lNum}`);
+  else if (lTitle) parts.push(`الدرس: ${lTitle}`);
+
+  return parts.join(" · ");
+}
+
 export const HOMEWORK_CATEGORIES = [
   "واجب مدرسي",
   "مراجعة درس",
