@@ -1,4 +1,5 @@
 import { MaterialIcons } from "@expo/vector-icons";
+import { useRouter, type Href } from "expo-router";
 import { useMemo, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 
@@ -31,7 +32,12 @@ const danger = "#B42318";
 type PlatformTab = "overview" | "schools" | "admins" | "security" | "settings";
 
 export function PlatformGovernanceCenter() {
-  const overviewQuery = trpc.platform.overview.useQuery(undefined, { retry: false });
+  const router = useRouter();
+  const meQuery = trpc.auth.me.useQuery(undefined, { retry: false });
+  const overviewQuery = trpc.platform.overview.useQuery(undefined, {
+    enabled: Boolean(meQuery.data),
+    retry: false,
+  });
   const overview = overviewQuery.data;
   const actorRole = overview?.actorRole ?? null;
   const isOwner = actorRole === "system_owner";
@@ -223,10 +229,39 @@ export function PlatformGovernanceCenter() {
     }
   };
 
-  if (overviewQuery.isLoading) {
+  if (meQuery.isLoading || (meQuery.data && overviewQuery.isLoading)) {
     return (
       <View style={styles.emptyBox}>
         <Text style={styles.emptyTitle}>جارٍ تحميل مركز قيادة المنصة...</Text>
+      </View>
+    );
+  }
+
+  if (!meQuery.data) {
+    return (
+      <View style={styles.emptyBox}>
+        <MaterialIcons name="admin-panel-settings" size={38} color={navy} />
+        <Text style={styles.emptyTitle}>تسجيل الدخول مطلوب لمركز قيادة المنصة</Text>
+        <Text style={styles.emptySub}>
+          يرجى تسجيل الدخول بحساب مالك النظام أو إدارة المنصة لعرض المدارس والاشتراكات وإعدادات الأمان.
+        </Text>
+        <View style={styles.emptyActions}>
+          <Pressable
+            onPress={() => router.push("/login?portal=admin" as Href)}
+            style={styles.emptyPrimaryBtn}
+            accessibilityRole="button"
+          >
+            <MaterialIcons name="login" size={16} color="#FFFFFF" />
+            <Text style={styles.emptyPrimaryText}>تسجيل الدخول</Text>
+          </Pressable>
+          <Pressable
+            onPress={() => router.push("/" as Href)}
+            style={styles.emptyGhostBtn}
+            accessibilityRole="button"
+          >
+            <Text style={styles.emptyGhostText}>العودة للرئيسية</Text>
+          </Pressable>
+        </View>
       </View>
     );
   }
@@ -239,6 +274,13 @@ export function PlatformGovernanceCenter() {
         <Text style={styles.emptySub}>
           هذه اللوحة مخصصة لمالك النظام ومدير المنصة وفريق العمليات والدعم والأمان فقط. مديرو المدارس يديرون مدارسهم من تبويب «إدارة المدرسة».
         </Text>
+        <Pressable
+          onPress={() => router.push("/" as Href)}
+          style={[styles.emptyPrimaryBtn, { marginTop: 8 }]}
+          accessibilityRole="button"
+        >
+          <Text style={styles.emptyPrimaryText}>العودة إلى بوابتي</Text>
+        </Pressable>
       </View>
     );
   }
@@ -1004,4 +1046,22 @@ const styles = StyleSheet.create({
   },
   emptyTitle: { color: navy, fontSize: 16, fontWeight: "900", textAlign: "center" },
   emptySub: { color: muted, fontSize: 12, fontWeight: "600", textAlign: "center", lineHeight: 19 },
+  emptyActions: { flexDirection: "row", gap: 10, marginTop: 10, justifyContent: "center" },
+  emptyPrimaryBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    backgroundColor: navy,
+    borderRadius: 11,
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+  },
+  emptyPrimaryText: { color: "#FFFFFF", fontSize: 12, fontWeight: "900" },
+  emptyGhostBtn: {
+    backgroundColor: "#EEF4FB",
+    borderRadius: 11,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+  },
+  emptyGhostText: { color: navy, fontSize: 12, fontWeight: "800" },
 });

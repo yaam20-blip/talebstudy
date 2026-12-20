@@ -202,7 +202,7 @@ const styles = StyleSheet.create({
       : {}),
   },
   titleBlock: { flex: 1 },
-  titleRow: { flexDirection: "row", alignItems: "center", justifyContent: "flex-end", gap: 8 },
+  titleRow: { flexDirection: "row", alignItems: "center", justifyContent: "flex-start", gap: 8 },
   portalPill: {
     flexDirection: "row",
     alignItems: "center",

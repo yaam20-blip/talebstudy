@@ -1,5 +1,6 @@
 import MaterialIcons from "@expo/vector-icons/MaterialIcons";
 import { Tabs } from "expo-router";
+import { useEffect, useMemo } from "react";
 import { Platform, View, useWindowDimensions } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -12,7 +13,7 @@ import { trpc } from "@/lib/trpc";
 import { ROLE_PORTALS, type PortalTabName } from "@/shared/role-portals";
 
 export default function TabLayout() {
-  const { role, dataState } = useStudy();
+  const { role, setRole, dataState } = useStudy();
   const { width } = useWindowDimensions();
   const isDesktopWeb = Platform.OS === "web" && width >= 900;
 
@@ -20,7 +21,15 @@ export default function TabLayout() {
     enabled: !DEMO_MODE && (dataState === "ready" || dataState === "loading"),
     retry: false,
   });
-  const availableRoles = roleProfile.data?.roles ?? [];
+  const availableRoles = useMemo(() => roleProfile.data?.roles ?? [], [roleProfile.data?.roles]);
+  const activeRole = roleProfile.data?.activeRole ?? null;
+
+  useEffect(() => {
+    if (DEMO_MODE || !activeRole || !availableRoles.length) return;
+    if (!availableRoles.includes(role)) {
+      setRole(activeRole);
+    }
+  }, [activeRole, availableRoles, role, setRole]);
   const canAccessAdmin = DEMO_MODE
     ? role === "admin"
     : Boolean(availableRoles.includes("admin"));

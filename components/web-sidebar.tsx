@@ -101,6 +101,25 @@ export function WebSidebar({
         </View>
       </View>
 
+      {/* رابط مباشر بارز للوحة مالك النظام / إدارة المنصة */}
+      {isSignedIn && platformRole ? (
+        <Pressable
+          onPress={() => router.push("/platform" as Href)}
+          style={({ pressed }) => [
+            styles.platformQuickBtn,
+            (pathname === "/platform" || pathname === "/(tabs)/platform") && styles.platformQuickBtnActive,
+            pressed && { opacity: 0.88 },
+          ]}
+          accessibilityRole="button"
+        >
+          <MaterialIcons name="workspace-premium" size={18} color={deepNavy} />
+          <Text style={styles.platformQuickText}>
+            {platformRole === "system_owner" ? "لوحة مالك النظام" : "إدارة المنصة"}
+          </Text>
+          <MaterialIcons name="chevron-left" size={18} color={deepNavy} />
+        </Pressable>
+      ) : null}
+
       {/* تبديل البوابة يظهر فقط للمستخدم ذي الأدوار المتعددة أو في وضع المعاينة */}
       {switchableRoles.length > 1 ? (
         <View style={styles.switcherBox}>
@@ -238,7 +257,7 @@ export function WebSidebar({
           <MaterialIcons name="verified-user" size={15} color={softBlue} />
           <Text style={styles.footerText}>الخصوصية والأمان</Text>
         </Pressable>
-        <Text style={styles.versionTag}>v1.1.1</Text>
+        <Text style={styles.versionTag}>v1.4.0</Text>
       </View>
     </View>
   );
@@ -311,6 +330,28 @@ const styles = StyleSheet.create({
   },
   onlineDot: { width: 7, height: 7, borderRadius: 4 },
   userRole: { color: "#BFD8F6", fontSize: 11, fontWeight: "700", textAlign: "right" },
+  platformQuickBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 8,
+    marginBottom: 12,
+    backgroundColor: gold,
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+  },
+  platformQuickBtnActive: {
+    borderWidth: 2,
+    borderColor: "#FFFFFF",
+  },
+  platformQuickText: {
+    flex: 1,
+    color: deepNavy,
+    fontSize: 12,
+    fontWeight: "900",
+    textAlign: "right",
+  },
   switcherBox: {
     backgroundColor: "rgba(255,255,255,0.04)",
     borderRadius: 13,
