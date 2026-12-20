@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { StudyTask } from "../lib/study-store";
 import {
+  buildCurriculumProgressMap,
   computeStudentBadges,
   computeStudyStreak,
   computeUpcomingExamReadiness,
@@ -69,5 +70,31 @@ describe("phase 37: Student Focus Engine (Streak, Badges, Exam Readiness)", () =
     expect(readiness?.daysRemaining).toBe(3);
     expect(readiness?.readinessPercent).toBe(50);
     expect(readiness?.nextLessonToReview).toBe("الشغل والطاقة");
+  });
+
+  it("builds visual curriculum progress tracks per subject sorted by unit number", () => {
+    const tasks: StudyTask[] = [
+      { ...mkTask({ id: "m1", subjectId: "math", dueDate: "2026-12-20", status: "completed" }), unitNumber: "2", unitName: "الهندسة" },
+      { ...mkTask({ id: "m2", subjectId: "math", dueDate: "2026-12-21", status: "not_started" }), unitNumber: "2", unitName: "الهندسة" },
+      { ...mkTask({ id: "m3", subjectId: "math", dueDate: "2026-12-18", status: "completed" }), unitNumber: "1", unitName: "الجبر" },
+      { ...mkTask({ id: "s1", subjectId: "sci", dueDate: "2026-12-22", status: "not_started" }), unitNumber: "1", unitName: "المادة" },
+    ];
+
+    const tracks = buildCurriculumProgressMap(
+      [
+        { id: "math", name: "الرياضيات", color: "#1D5FAF" },
+        { id: "sci", name: "العلوم", color: "#0F766E" },
+        { id: "empty", name: "مادة بلا مهام", color: "#94A3B8" },
+      ],
+      tasks,
+    );
+
+    expect(tracks).toHaveLength(2);
+    expect(tracks[0].subjectId).toBe("math");
+    expect(tracks[0].overallPercent).toBe(67);
+    expect(tracks[0].units.map((u) => u.unitLabel)).toEqual(["الوحدة 1: الجبر", "الوحدة 2: الهندسة"]);
+    expect(tracks[0].units[0].status).toBe("completed");
+    expect(tracks[0].units[1].status).toBe("in_progress");
+    expect(tracks[1].units[0].status).toBe("upcoming");
   });
 });

@@ -13,7 +13,9 @@ import { ParentSmartWorkspace } from "@/components/parent-smart-dashboard";
 import { RescheduleTaskModal, SmartStudentAssistantCard } from "@/components/smart-student-assistant";
 import { StudyDataStateCard } from "@/components/study-data-state";
 import {
+  StudentEveningWrapUpCard,
   StudentMistakeNotebookCard,
+  StudentOfflinePackCard,
   StudentPomodoroModal,
   StudentStreakAndReadinessCard,
 } from "@/components/student-focus-widgets";
@@ -27,6 +29,7 @@ import {
 } from "@/components/smart-today-panels";
 import { DEMO_MODE } from "@/constants/app-mode";
 import { scheduleTodayStudyNotifications } from "@/lib/local-notifications";
+import { loadOfflineStudyPack, saveOfflineStudyPack, type OfflineStudyPack } from "@/lib/offline-study-pack";
 import { statusColor, statusLabel, useStudy, type TaskType, type UserRole } from "@/lib/study-store";
 import {
   clearPersistedTimerState,
@@ -79,7 +82,18 @@ const arabicDateFormatter = new Intl.DateTimeFormat("ar-SA", {
 
 export default function HomeScreen() {
   const router = useRouter();
-  const { tasks, subjects, role, setRole, getSubject, toggleTask, logTaskMinutes, addTask, dataState } = useStudy();
+  const { tasks, subjects, role, setRole, getSubject, toggleTask, logTaskMinutes, addTask, rescheduleDemoTask, dataState } = useStudy();
+  const [cachedOfflinePack, setCachedOfflinePack] = useState<OfflineStudyPack | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    void loadOfflineStudyPack().then((pack) => {
+      if (active && pack) setCachedOfflinePack(pack);
+    });
+    return () => {
+      active = false;
+    };
+  }, [dataState]);
   const meQuery = trpc.auth.me.useQuery(undefined, { enabled: !DEMO_MODE, retry: false });
   const roleProfile = trpc.roles.profile.useQuery(undefined, { enabled: !DEMO_MODE && (dataState === "ready" || dataState === "loading"), retry: false });
   const studentSummary = trpc.learning.studentSummary.useQuery(undefined, {
@@ -241,6 +255,9 @@ export default function HomeScreen() {
         ) : null}
 
         <StudyDataStateCard dataState={dataState} />
+        {dataState === "error" && cachedOfflinePack ? (
+          <StudentOfflinePackCard pack={cachedOfflinePack} isOfflineMode={true} />
+        ) : null}
         {dataState === "ready" && !availableRoles.length && (
           <DataStateCard
             title="ابدأ بإعداد مدرستك أو الانضمام برمز دعوة"
@@ -250,7 +267,7 @@ export default function HomeScreen() {
           />
         )}
         {isAuthenticatedView && <>
-        {role === "student" && <StudentPanel allTasks={tasks} subjects={subjects} getSubject={getSubject} toggleTask={toggleTask} logTaskMinutes={logTaskMinutes} />}
+        {role === "student" && <StudentPanel allTasks={tasks} subjects={subjects} getSubject={getSubject} toggleTask={toggleTask} logTaskMinutes={logTaskMinutes} rescheduleDemoTask={rescheduleDemoTask} />}
         {role === "teacher" &&
           (!DEMO_MODE ? (
             <TeacherSmartDashboard tasks={tasks} subjects={subjects} getSubject={getSubject} />
@@ -292,6 +309,7 @@ type TaskViewProps = {
   getSubject: ReturnType<typeof useStudy>["getSubject"];
   toggleTask: ReturnType<typeof useStudy>["toggleTask"];
   logTaskMinutes: ReturnType<typeof useStudy>["logTaskMinutes"];
+  rescheduleDemoTask: ReturnType<typeof useStudy>["rescheduleDemoTask"];
 };
 
 const STATUS_FILTER_OPTIONS: { value: StudentTaskStatusFilter; label: string }[] = [
@@ -314,7 +332,7 @@ function fallbackSessionStart(elapsedSeconds: number) {
   return new Date(Date.now() - elapsedSeconds * 1000);
 }
 
-function StudentPanel({ allTasks, subjects, getSubject, toggleTask, logTaskMinutes }: TaskViewProps) {
+function StudentPanel({ allTasks, subjects, getSubject, toggleTask, logTaskMinutes, rescheduleDemoTask }: TaskViewProps) {
   const router = useRouter();
   const utils = trpc.useUtils();
   const { width } = useWindowDimensions();
@@ -330,7 +348,11 @@ function StudentPanel({ allTasks, subjects, getSubject, toggleTask, logTaskMinut
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
   const [sessionStartedAt, setSessionStartedAt] = useState<Date | null>(null);
   const [pomodoroTask, setPomodoroTask] = useState<ReturnType<typeof useStudy>["tasks"][number] | null>(null);
-  const [secondaryTab, setSecondaryTab] = useState<"timetable" | "plan" | "mistakes">("timetable");
+  const [secondaryTab, setSecondaryTab] = useState<"timetable" | "plan" | "mistakes" | "offline">("timetable");
+  const [offlinePack, setOfflinePack] = useState<OfflineStudyPack | null>(null);
+  const [offlineSaving, setOfflineSaving] = useState(false);
+  const [deferBusy, setDeferBusy] = useState(false);
+  const [deferMessage, setDeferMessage] = useState<string | null>(null);
   const timerHydratedRef = useRef(false);
 
   const selectedDayOfWeek = useMemo(() => dayOfWeekFromDateKey(selectedDate), [selectedDate]);
@@ -355,6 +377,49 @@ function StudentPanel({ allTasks, subjects, getSubject, toggleTask, logTaskMinut
   );
   const recordSessionMutation = trpc.learning.recordStudySession.useMutation();
   const setGoalMutation = trpc.learning.setDailyStudyGoal.useMutation();
+  const applyRescheduleMutation = trpc.learning.applyReschedule.useMutation();
+
+  // تحميل حقيبة المذاكرة دون اتصال وتحديثها تلقائياً عند توفر المهام.
+  useEffect(() => {
+    let active = true;
+    void loadOfflineStudyPack().then((saved) => {
+      if (active && saved) setOfflinePack(saved);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!allTasks.length && !subjects.length) return;
+    let active = true;
+    void saveOfflineStudyPack({
+      dateKey: todayKey,
+      tasks: allTasks,
+      subjects,
+      getSubjectName: (id) => getSubject(id).name,
+    }).then((pack) => {
+      if (active) setOfflinePack(pack);
+    });
+    return () => {
+      active = false;
+    };
+  }, [allTasks, getSubject, subjects, todayKey]);
+
+  const refreshOfflinePack = async () => {
+    setOfflineSaving(true);
+    try {
+      const pack = await saveOfflineStudyPack({
+        dateKey: todayKey,
+        tasks: allTasks,
+        subjects,
+        getSubjectName: (id) => getSubject(id).name,
+      });
+      setOfflinePack(pack);
+    } finally {
+      setOfflineSaving(false);
+    }
+  };
 
   // استعادة حالة المؤقت المحفوظة عند تحديث الصفحة أو إعادة فتح التطبيق.
   useEffect(() => {
@@ -660,6 +725,65 @@ function StudentPanel({ allTasks, subjects, getSubject, toggleTask, logTaskMinut
     const lessonQ = encodeURIComponent(task.lessonTitle || task.title);
     const subQ = encodeURIComponent(sub.name);
     router.push(`/ai-tutor?service=explain&subjectName=${subQ}&lessonTitle=${lessonQ}` as Href);
+  };
+
+  const tomorrowDateKey = useMemo(() => shiftDateKey(todayKey, 1), [todayKey]);
+
+  const handleDeferRemainingToTomorrow = async () => {
+    const pendingToday = dateTasks.filter((t) => t.status !== "completed");
+    if (!pendingToday.length) return;
+    setDeferBusy(true);
+    setDeferMessage(null);
+    let movedCount = 0;
+    try {
+      if (DEMO_MODE) {
+        pendingToday.forEach((task, idx) => {
+          const startHour = Math.min(20, 16 + idx);
+          const plannedStartTime = `${String(startHour).padStart(2, "0")}:00`;
+          const plannedEndTime = `${String(startHour).padStart(2, "0")}:${String(Math.min(55, task.duration || 30)).padStart(2, "0")}`;
+          rescheduleDemoTask({
+            taskId: task.id,
+            plannedDate: tomorrowDateKey,
+            plannedStartTime,
+            plannedEndTime,
+            status: "deferred",
+          });
+          movedCount += 1;
+        });
+      } else {
+        for (let idx = 0; idx < pendingToday.length; idx += 1) {
+          const task = pendingToday[idx];
+          const startHour = Math.min(20, 16 + idx);
+          const plannedStartTime = `${String(startHour).padStart(2, "0")}:00`;
+          const plannedEndTime = `${String(startHour).padStart(2, "0")}:${String(Math.min(55, Math.max(15, task.duration || 30))).padStart(2, "0")}`;
+          try {
+            await applyRescheduleMutation.mutateAsync({
+              taskId: task.id,
+              plannedDate: tomorrowDateKey,
+              plannedStartTime,
+              plannedEndTime,
+              status: "deferred",
+              reason: "ترحيل من مراجعة نهاية اليوم",
+            });
+            movedCount += 1;
+          } catch {
+            // نكمل ترحيل بقية المهام دون إيقاف العملية
+          }
+        }
+        await Promise.all([
+          utils.tasks.myTasks.invalidate(),
+          utils.learning.studentSummary.invalidate(),
+          utils.learning.dailyStudyPlan.invalidate(),
+        ]);
+      }
+      setDeferMessage(
+        movedCount > 0
+          ? `تم ترحيل ${movedCount} مهمة بنجاح إلى خطة الغد (${tomorrowDateKey}).`
+          : "تعذر ترحيل المهام حالياً، تأكد من الاتصال بالخادم.",
+      );
+    } finally {
+      setDeferBusy(false);
+    }
   };
 
   const summaryAndGoalBlock = (
@@ -1033,6 +1157,7 @@ function StudentPanel({ allTasks, subjects, getSubject, toggleTask, logTaskMinut
             { id: "timetable", label: "جدولي المدرسي", icon: "schedule" },
             { id: "plan", label: "خطتي المنزلية", icon: "event-note" },
             { id: "mistakes", label: "دفتر أخطائي", icon: "menu-book" },
+            { id: "offline", label: "حقيبتي", icon: "download-for-offline" },
           ] as const
         ).map((tab) => {
           const active = secondaryTab === tab.id;
@@ -1077,6 +1202,14 @@ function StudentPanel({ allTasks, subjects, getSubject, toggleTask, logTaskMinut
           confirmedWeakTopics={weaknessQuery.data?.confirmedWeakTopics ?? []}
           watchTopics={weaknessQuery.data?.watchTopics ?? []}
           masteredCount={weaknessQuery.data?.masteredLessons.length ?? 0}
+        />
+      ) : null}
+
+      {secondaryTab === "offline" ? (
+        <StudentOfflinePackCard
+          pack={offlinePack}
+          refreshing={offlineSaving}
+          onRefresh={() => void refreshOfflinePack()}
         />
       ) : null}
     </View>
@@ -1189,10 +1322,21 @@ function StudentPanel({ allTasks, subjects, getSubject, toggleTask, logTaskMinut
           {secondaryTabsBlock}
         </View>
 
-        {/* العمود المساعد: الإنجاز + المؤقت + سلسلة الالتزام والاختبار القادم + المساعد الذكي */}
+        {/* العمود المساعد: الإنجاز + المؤقت + مراجعة المساء + سلسلة الالتزام والاختبار القادم + المساعد الذكي */}
         <View style={styles.desktopSideCol}>
           {summaryAndGoalBlock}
           {timerAndFocusBlock}
+          {isTodaySelected ? (
+            <StudentEveningWrapUpCard
+              completedCount={dayMetrics.completedCount}
+              remainingCount={openTasks.length}
+              studiedMinutesToday={displayLoggedMinutes}
+              tomorrowDateKey={tomorrowDateKey}
+              busy={deferBusy}
+              statusMessage={deferMessage}
+              onDeferRemainingToTomorrow={() => void handleDeferRemainingToTomorrow()}
+            />
+          ) : null}
           <StudentStreakAndReadinessCard
             streak={streak}
             badges={studentBadges}
@@ -1212,6 +1356,17 @@ function StudentPanel({ allTasks, subjects, getSubject, toggleTask, logTaskMinut
         {summaryAndGoalBlock}
         {timerAndFocusBlock}
         {tasksSectionBlock}
+        {isTodaySelected ? (
+          <StudentEveningWrapUpCard
+            completedCount={dayMetrics.completedCount}
+            remainingCount={openTasks.length}
+            studiedMinutesToday={displayLoggedMinutes}
+            tomorrowDateKey={tomorrowDateKey}
+            busy={deferBusy}
+            statusMessage={deferMessage}
+            onDeferRemainingToTomorrow={() => void handleDeferRemainingToTomorrow()}
+          />
+        ) : null}
         {secondaryTabsBlock}
         <StudentStreakAndReadinessCard
           streak={streak}

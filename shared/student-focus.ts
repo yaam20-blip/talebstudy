@@ -187,3 +187,105 @@ export function computeUpcomingExamReadiness(
     nextLessonToReview: nextPending?.lessonTitle || nextPending?.title || null,
   };
 }
+
+export type CurriculumUnitNode = {
+  unitKey: string;
+  unitLabel: string;
+  completedTasks: number;
+  totalTasks: number;
+  percent: number;
+  status: "completed" | "in_progress" | "upcoming";
+};
+
+export type SubjectCurriculumTrack = {
+  subjectId: string;
+  subjectName: string;
+  subjectColor: string;
+  overallPercent: number;
+  completedTasks: number;
+  totalTasks: number;
+  units: CurriculumUnitNode[];
+};
+
+/**
+ * يبني خريطة تقدم المنهج البصرية لكل مادة على شكل محطات/وحدات متسلسلة من المهام الفعلية للطالب.
+ */
+export function buildCurriculumProgressMap(
+  subjects: { id: string; name: string; color: string }[],
+  tasks: StudyTask[],
+): SubjectCurriculumTrack[] {
+  const tracks: SubjectCurriculumTrack[] = [];
+
+  for (const subject of subjects) {
+    const subjectTasks = tasks.filter((t) => t.subjectId === subject.id);
+    if (!subjectTasks.length) continue;
+
+    const unitMap = new Map<
+      string,
+      { unitLabel: string; sortNum: number; completed: number; total: number; hasProgress: boolean }
+    >();
+
+    for (const t of subjectTasks) {
+      const uNum = t.unitNumber?.trim() || "";
+      const uName = t.unitName?.trim() || "";
+      const unitKey = `${uNum || "general"}::${uName || "default"}`;
+      const unitLabel =
+        uNum && uName
+          ? `الوحدة ${uNum}: ${uName}`
+          : uNum
+            ? `الوحدة ${uNum}`
+            : uName
+              ? `الوحدة: ${uName}`
+              : "الدروس العامة";
+      const parsedNum = Number.parseInt(uNum, 10);
+      const sortNum = Number.isFinite(parsedNum) ? parsedNum : 999;
+
+      const existing = unitMap.get(unitKey) ?? {
+        unitLabel,
+        sortNum,
+        completed: 0,
+        total: 0,
+        hasProgress: false,
+      };
+      existing.total += 1;
+      if (t.status === "completed") existing.completed += 1;
+      if (t.status === "in_progress" || (t.minutesSpent ?? 0) > 0) existing.hasProgress = true;
+      unitMap.set(unitKey, existing);
+    }
+
+    const units: CurriculumUnitNode[] = Array.from(unitMap.entries())
+      .sort((a, b) => a[1].sortNum - b[1].sortNum || a[1].unitLabel.localeCompare(b[1].unitLabel, "ar"))
+      .map(([unitKey, entry]) => {
+        const percent = entry.total ? Math.round((entry.completed / entry.total) * 100) : 0;
+        const status: CurriculumUnitNode["status"] =
+          entry.completed >= entry.total && entry.total > 0
+            ? "completed"
+            : entry.completed > 0 || entry.hasProgress
+              ? "in_progress"
+              : "upcoming";
+        return {
+          unitKey,
+          unitLabel: entry.unitLabel,
+          completedTasks: entry.completed,
+          totalTasks: entry.total,
+          percent,
+          status,
+        };
+      });
+
+    const completedTasks = subjectTasks.filter((t) => t.status === "completed").length;
+    const totalTasks = subjectTasks.length;
+
+    tracks.push({
+      subjectId: subject.id,
+      subjectName: subject.name,
+      subjectColor: subject.color,
+      overallPercent: totalTasks ? Math.round((completedTasks / totalTasks) * 100) : 0,
+      completedTasks,
+      totalTasks,
+      units,
+    });
+  }
+
+  return tracks;
+}

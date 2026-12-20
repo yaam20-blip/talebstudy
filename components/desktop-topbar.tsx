@@ -5,8 +5,16 @@ import { Platform, Pressable, StyleSheet, Text, View } from "react-native";
 
 import { DEMO_MODE } from "@/constants/app-mode";
 import { useStudy } from "@/lib/study-store";
+import { useThemeContext, type FontScaleMode } from "@/lib/theme-provider";
 import { trpc } from "@/lib/trpc";
 import { ROLE_PORTALS } from "@/shared/role-portals";
+
+const FONT_SCALE_CYCLE: FontScaleMode[] = ["normal", "medium", "large"];
+const FONT_SCALE_LABELS: Record<FontScaleMode, string> = {
+  normal: "أ",
+  medium: "أ+",
+  large: "أ++",
+};
 
 const navy = "#0D2747";
 const sky = "#1D5FAF";
@@ -29,6 +37,11 @@ export function DesktopTopbar() {
   const pathname = usePathname();
   const router = useRouter();
   const { role, dataState } = useStudy();
+  const { colorScheme, toggleColorScheme, fontScale, setFontScale } = useThemeContext();
+  const cycleFontScale = () => {
+    const idx = FONT_SCALE_CYCLE.indexOf(fontScale);
+    setFontScale(FONT_SCALE_CYCLE[(idx + 1) % FONT_SCALE_CYCLE.length]);
+  };
 
   const meQuery = trpc.auth.me.useQuery(undefined, { enabled: !DEMO_MODE, retry: false });
   const inboxQuery = trpc.notifications.inbox.useQuery(
@@ -64,7 +77,31 @@ export function DesktopTopbar() {
     <View style={styles.bar}>
       <View style={styles.titleBlock}>
         <View style={styles.titleRow}>
-          {isSignedIn ? (
+          <Pressable
+          onPress={cycleFontScale}
+          style={({ pressed }) => [styles.fontScaleBtn, fontScale !== "normal" && styles.fontScaleBtnActive, pressed && { opacity: 0.8 }]}
+          accessibilityRole="button"
+          accessibilityLabel="تغيير حجم الخط"
+        >
+          <Text style={[styles.fontScaleText, fontScale !== "normal" && { color: "#FFFFFF" }]}>
+            {FONT_SCALE_LABELS[fontScale]}
+          </Text>
+        </Pressable>
+
+        <Pressable
+          onPress={toggleColorScheme}
+          style={({ pressed }) => [styles.iconBtn, colorScheme === "dark" && styles.themeBtnDark, pressed && { opacity: 0.8 }]}
+          accessibilityRole="button"
+          accessibilityLabel={colorScheme === "dark" ? "التبديل إلى الوضع النهاري" : "التبديل إلى الوضع الليلي المريح للعين"}
+        >
+          <MaterialIcons
+            name={colorScheme === "dark" ? "light-mode" : "dark-mode"}
+            size={19}
+            color={colorScheme === "dark" ? gold : navy}
+          />
+        </Pressable>
+
+        {isSignedIn ? (
             <View style={[styles.portalPill, { backgroundColor: portal.accentSoft, borderColor: `${portal.accent}33` }]}>
               <MaterialIcons
                 name={portal.icon as keyof typeof MaterialIcons.glyphMap}
@@ -116,6 +153,30 @@ export function DesktopTopbar() {
               </Pressable>
             ))
           : null}
+
+        <Pressable
+          onPress={cycleFontScale}
+          style={({ pressed }) => [styles.fontScaleBtn, fontScale !== "normal" && styles.fontScaleBtnActive, pressed && { opacity: 0.8 }]}
+          accessibilityRole="button"
+          accessibilityLabel="تغيير حجم الخط"
+        >
+          <Text style={[styles.fontScaleText, fontScale !== "normal" && { color: "#FFFFFF" }]}>
+            {FONT_SCALE_LABELS[fontScale]}
+          </Text>
+        </Pressable>
+
+        <Pressable
+          onPress={toggleColorScheme}
+          style={({ pressed }) => [styles.iconBtn, colorScheme === "dark" && styles.themeBtnDark, pressed && { opacity: 0.8 }]}
+          accessibilityRole="button"
+          accessibilityLabel={colorScheme === "dark" ? "التبديل إلى الوضع النهاري" : "التبديل إلى الوضع الليلي المريح للعين"}
+        >
+          <MaterialIcons
+            name={colorScheme === "dark" ? "light-mode" : "dark-mode"}
+            size={19}
+            color={colorScheme === "dark" ? gold : navy}
+          />
+        </Pressable>
 
         {isSignedIn ? (
           <Pressable
@@ -201,6 +262,30 @@ const styles = StyleSheet.create({
     borderColor: "#DCE6F2",
     alignItems: "center",
     justifyContent: "center",
+  },
+  themeBtnDark: {
+    backgroundColor: navy,
+    borderColor: navy,
+  },
+  fontScaleBtn: {
+    height: 38,
+    minWidth: 38,
+    paddingHorizontal: 9,
+    borderRadius: 11,
+    backgroundColor: "#F3F7FC",
+    borderWidth: 1,
+    borderColor: "#DCE6F2",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  fontScaleBtnActive: {
+    backgroundColor: sky,
+    borderColor: sky,
+  },
+  fontScaleText: {
+    color: navy,
+    fontSize: 12,
+    fontWeight: "900",
   },
   dotBadge: {
     position: "absolute",

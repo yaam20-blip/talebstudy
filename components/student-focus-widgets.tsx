@@ -3,6 +3,7 @@ import { useRouter, type Href } from "expo-router";
 import { useEffect, useState } from "react";
 import { Modal, Platform, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 
+import type { OfflineStudyPack } from "@/lib/offline-study-pack";
 import type { StudentBadge, StudyStreakSummary, UpcomingExamReadiness } from "@/shared/student-focus";
 
 const deepNavy = "#0A1E38";
@@ -351,6 +352,168 @@ export function StudentMistakeNotebookCard({
   );
 }
 
+export function StudentEveningWrapUpCard({
+  completedCount,
+  remainingCount,
+  studiedMinutesToday,
+  tomorrowDateKey,
+  busy,
+  statusMessage,
+  onDeferRemainingToTomorrow,
+}: {
+  completedCount: number;
+  remainingCount: number;
+  studiedMinutesToday: number;
+  tomorrowDateKey: string;
+  busy: boolean;
+  statusMessage: string | null;
+  onDeferRemainingToTomorrow: () => void;
+}) {
+  return (
+    <View style={styles.eveningCard}>
+      <View style={styles.eveningHead}>
+        <View style={styles.eveningIcon}>
+          <MaterialIcons name="nights-stay" size={20} color={gold} />
+        </View>
+        <View style={{ flex: 1 }}>
+          <Text style={styles.eveningTitle}>مراجعة نهاية اليوم</Text>
+          <Text style={styles.eveningSub}>
+            أنجزت {completedCount} مهمة ({studiedMinutesToday} دقيقة) · متبقٍ {remainingCount} مهمة
+          </Text>
+        </View>
+      </View>
+
+      {remainingCount > 0 ? (
+        <Pressable
+          onPress={onDeferRemainingToTomorrow}
+          disabled={busy}
+          style={[styles.eveningBtn, busy && { opacity: 0.65 }]}
+          accessibilityRole="button"
+        >
+          <MaterialIcons name="event-repeat" size={16} color={deepNavy} />
+          <Text style={styles.eveningBtnText}>
+            {busy
+              ? "جارٍ ترحيل المهام..."
+              : `ترحيل المهام المتبقية (${remainingCount}) إلى الغد (${tomorrowDateKey})`}
+          </Text>
+        </Pressable>
+      ) : (
+        <View style={styles.eveningDonePill}>
+          <MaterialIcons name="verified" size={16} color="#34D399" />
+          <Text style={styles.eveningDoneText}>يوم مكتمل! لا توجد مهام متبقية للترحيل</Text>
+        </View>
+      )}
+      <Text style={styles.eveningNote}>
+        لا يغيّر الترحيل الموعد الرسمي للمعلم، بل ينظّم خطتك المنزلية الشخصية فقط.
+      </Text>
+      {statusMessage ? <Text style={styles.eveningStatus}>{statusMessage}</Text> : null}
+    </View>
+  );
+}
+
+export function StudentOfflinePackCard({
+  pack,
+  isOfflineMode = false,
+  refreshing = false,
+  onRefresh,
+}: {
+  pack: OfflineStudyPack | null;
+  isOfflineMode?: boolean;
+  refreshing?: boolean;
+  onRefresh?: () => void;
+}) {
+  const [expanded, setExpanded] = useState(isOfflineMode);
+
+  const savedLabel = pack?.savedAtIso
+    ? (() => {
+        try {
+          return new Intl.DateTimeFormat("ar-SA", {
+            month: "short",
+            day: "numeric",
+            hour: "2-digit",
+            minute: "2-digit",
+          }).format(new Date(pack.savedAtIso));
+        } catch {
+          return pack.savedAtIso.slice(0, 16).replace("T", " ");
+        }
+      })()
+    : null;
+
+  return (
+    <View style={[styles.widgetCard, isOfflineMode && styles.offlineBannerCard]}>
+      <View style={styles.offlineHead}>
+        <View style={[styles.offlineIcon, isOfflineMode && { backgroundColor: "#FEF3C7" }]}>
+          <MaterialIcons
+            name={isOfflineMode ? "cloud-off" : "download-done"}
+            size={20}
+            color={isOfflineMode ? amber : sky}
+          />
+        </View>
+        <View style={{ flex: 1 }}>
+          <Text style={styles.widgetTitle}>
+            {isOfflineMode ? "وضع عدم الاتصال — حقيبة المذاكرة المحفوظة" : "حقيبة المذاكرة دون اتصال"}
+          </Text>
+          <Text style={styles.widgetSub}>
+            {pack
+              ? `محفوظة: ${pack.taskCount} مهام · ${pack.subjectCount} مواد${savedLabel ? ` · آخر تحديث ${savedLabel}` : ""}`
+              : "لم تُحفظ نسخة محلية بعد — ستُحفظ تلقائياً عند توفر الاتصال"}
+          </Text>
+        </View>
+      </View>
+
+      <View style={styles.offlineActions}>
+        {onRefresh ? (
+          <Pressable
+            onPress={onRefresh}
+            disabled={refreshing}
+            style={[styles.offlineBtn, refreshing && { opacity: 0.65 }]}
+            accessibilityRole="button"
+          >
+            <MaterialIcons name="sync" size={15} color="#FFFFFF" />
+            <Text style={styles.offlineBtnText}>{refreshing ? "جارٍ الحفظ..." : "تحديث الحقيبة الآن"}</Text>
+          </Pressable>
+        ) : null}
+        {pack && pack.tasks.length > 0 ? (
+          <Pressable
+            onPress={() => setExpanded((v) => !v)}
+            style={styles.offlineGhostBtn}
+            accessibilityRole="button"
+          >
+            <Text style={styles.offlineGhostText}>
+              {expanded ? "إخفاء القائمة المحفوظة" : `عرض المهام (${pack.tasks.length})`}
+            </Text>
+          </Pressable>
+        ) : null}
+      </View>
+
+      {expanded && pack && pack.tasks.length > 0 ? (
+        <View style={{ gap: 7, marginTop: 4 }}>
+          {pack.tasks.slice(0, 12).map((t) => (
+            <View key={t.id} style={styles.offlineTaskRow}>
+              <Text
+                style={[
+                  styles.offlineTaskStatus,
+                  t.status === "completed" ? { color: green } : { color: amber },
+                ]}
+              >
+                {t.status === "completed" ? "مكتملة" : "متبقية"}
+              </Text>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.offlineTaskTitle} numberOfLines={1}>
+                  {t.title}
+                </Text>
+                <Text style={styles.offlineTaskMeta} numberOfLines={1}>
+                  {t.subjectName} · {t.type} · {t.day} ({t.time})
+                </Text>
+              </View>
+            </View>
+          ))}
+        </View>
+      ) : null}
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
   modalBackdrop: {
     flex: 1,
@@ -550,4 +713,90 @@ const styles = StyleSheet.create({
     paddingVertical: 6,
   },
   practicePillText: { color: "#FFFFFF", fontSize: 11, fontWeight: "900" },
+  eveningCard: {
+    backgroundColor: deepNavy,
+    borderRadius: 18,
+    borderWidth: 1,
+    borderColor: "rgba(245, 196, 81, 0.35)",
+    padding: 15,
+    gap: 10,
+    marginBottom: 14,
+  },
+  eveningHead: { flexDirection: "row", alignItems: "center", gap: 10 },
+  eveningIcon: {
+    width: 38,
+    height: 38,
+    borderRadius: 12,
+    backgroundColor: "rgba(245, 196, 81, 0.14)",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  eveningTitle: { color: "#FFFFFF", fontSize: 14, fontWeight: "900", textAlign: "right" },
+  eveningSub: { color: "#CFE2FF", fontSize: 11, textAlign: "right", marginTop: 2 },
+  eveningBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 6,
+    backgroundColor: gold,
+    borderRadius: 11,
+    paddingVertical: 10,
+    paddingHorizontal: 12,
+  },
+  eveningBtnText: { color: deepNavy, fontSize: 12, fontWeight: "900" },
+  eveningDonePill: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 6,
+    backgroundColor: "rgba(52, 211, 153, 0.14)",
+    borderRadius: 10,
+    paddingVertical: 8,
+  },
+  eveningDoneText: { color: "#6EE7B7", fontSize: 12, fontWeight: "800" },
+  eveningNote: { color: "#9CC0E8", fontSize: 10, textAlign: "right" },
+  eveningStatus: { color: gold, fontSize: 11, fontWeight: "800", textAlign: "right" },
+  offlineBannerCard: { backgroundColor: "#FFFBEB", borderColor: "#FCD34D" },
+  offlineHead: { flexDirection: "row", alignItems: "center", gap: 10 },
+  offlineIcon: {
+    width: 38,
+    height: 38,
+    borderRadius: 12,
+    backgroundColor: "#EAF3FF",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  offlineActions: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+  offlineBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 5,
+    backgroundColor: navy,
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+  },
+  offlineBtnText: { color: "#FFFFFF", fontSize: 11, fontWeight: "800" },
+  offlineGhostBtn: {
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: "#CBD5E1",
+    backgroundColor: "#FFFFFF",
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+  },
+  offlineGhostText: { color: navy, fontSize: 11, fontWeight: "800" },
+  offlineTaskRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    backgroundColor: "#FFFFFF",
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: "#E2E8F0",
+    padding: 9,
+  },
+  offlineTaskTitle: { color: navy, fontSize: 12, fontWeight: "800", textAlign: "right" },
+  offlineTaskMeta: { color: muted, fontSize: 10, textAlign: "right", marginTop: 2 },
+  offlineTaskStatus: { fontSize: 10, fontWeight: "900" },
 });

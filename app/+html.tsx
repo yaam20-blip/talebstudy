@@ -69,6 +69,23 @@ export default function RootHtml({ children }: PropsWithChildren) {
               ::-webkit-scrollbar-thumb:hover {
                 background: #87A8D1;
               }
+              html[data-theme="dark"] {
+                background-color: #091322;
+                filter: invert(0.91) hue-rotate(180deg);
+              }
+              html[data-theme="dark"] img,
+              html[data-theme="dark"] video,
+              html[data-theme="dark"] iframe,
+              html[data-theme="dark"] canvas,
+              html[data-theme="dark"] svg {
+                filter: invert(1) hue-rotate(180deg);
+              }
+              html[data-font-scale="medium"] body {
+                zoom: 1.06;
+              }
+              html[data-font-scale="large"] body {
+                zoom: 1.13;
+              }
             `,
           }}
         />

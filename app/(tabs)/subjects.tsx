@@ -9,6 +9,7 @@ import { SubjectLibraryPanel } from "@/components/subject-library-panel";
 import { DEMO_MODE } from "@/constants/app-mode";
 import { statusColor, statusLabel, useStudy } from "@/lib/study-store";
 import { trpc } from "@/lib/trpc";
+import { buildCurriculumProgressMap } from "@/shared/student-focus";
 import { groupSubjectUnitsAndLessons } from "@/shared/student-progress";
 
 const navy = "#0D2747";
@@ -31,6 +32,10 @@ export default function SubjectsScreen() {
   });
 
   const examsList = examsQuery.data;
+  const curriculumTracks = useMemo(
+    () => (role === "student" ? buildCurriculumProgressMap(subjects, tasks) : []),
+    [role, subjects, tasks],
+  );
   const examsBySubjectName = useMemo(() => {
     const map = new Map<string, NonNullable<typeof examsList>>();
     for (const exam of examsList ?? []) {
@@ -82,6 +87,98 @@ export default function SubjectsScreen() {
               </View>
               <MaterialIcons accessible={false} name="school" size={32} color="#A7C9F7" />
             </View>
+
+            {role === "student" && curriculumTracks.length > 0 ? (
+              <View style={styles.mapCard}>
+                <View style={styles.mapHeader}>
+                  <MaterialIcons name="route" size={20} color={skyText} />
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.mapTitle}>خريطة تقدم المنهج البصرية</Text>
+                    <Text style={styles.mapSubtitle}>
+                      مسار الوحدات الدراسية لكل مادة بناءً على الدروس والمهام المنجزة
+                    </Text>
+                  </View>
+                </View>
+                <View style={{ gap: 12 }}>
+                  {curriculumTracks.map((track) => (
+                    <View key={track.subjectId} style={styles.trackBox}>
+                      <View style={styles.trackHead}>
+                        <Text style={[styles.trackPct, { color: track.subjectColor }]}>
+                          {track.overallPercent}%
+                        </Text>
+                        <View style={styles.trackNameRow}>
+                          <Text style={styles.trackName}>{track.subjectName}</Text>
+                          <View style={[styles.trackDot, { backgroundColor: track.subjectColor }]} />
+                        </View>
+                      </View>
+                      <ScrollView
+                        horizontal
+                        showsHorizontalScrollIndicator={false}
+                        contentContainerStyle={styles.nodesRow}
+                      >
+                        {track.units.map((unit, idx) => {
+                          const nodeColor =
+                            unit.status === "completed"
+                              ? green
+                              : unit.status === "in_progress"
+                                ? skyText
+                                : "#94A3B8";
+                          const nodeBg =
+                            unit.status === "completed"
+                              ? "#ECFDF5"
+                              : unit.status === "in_progress"
+                                ? "#EAF3FF"
+                                : "#F8FAFC";
+                          return (
+                            <View key={unit.unitKey} style={styles.nodeSegment}>
+                              <Pressable
+                                onPress={() => setExpandedSubjectId(track.subjectId)}
+                                style={[
+                                  styles.unitNode,
+                                  { backgroundColor: nodeBg, borderColor: nodeColor },
+                                ]}
+                                accessibilityRole="button"
+                              >
+                                <View style={styles.unitNodeTop}>
+                                  <MaterialIcons
+                                    name={
+                                      unit.status === "completed"
+                                        ? "check-circle"
+                                        : unit.status === "in_progress"
+                                          ? "timelapse"
+                                          : "radio-button-unchecked"
+                                    }
+                                    size={14}
+                                    color={nodeColor}
+                                  />
+                                  <Text style={[styles.unitNodePct, { color: nodeColor }]}>
+                                    {unit.percent}%
+                                  </Text>
+                                </View>
+                                <Text style={styles.unitNodeLabel} numberOfLines={1}>
+                                  {unit.unitLabel}
+                                </Text>
+                                <Text style={styles.unitNodeMeta}>
+                                  {unit.completedTasks}/{unit.totalTasks} مهام
+                                </Text>
+                              </Pressable>
+                              {idx < track.units.length - 1 ? (
+                                <View
+                                  style={[
+                                    styles.nodeConnector,
+                                    unit.status === "completed" && { backgroundColor: green },
+                                  ]}
+                                />
+                              ) : null}
+                            </View>
+                          );
+                        })}
+                      </ScrollView>
+                    </View>
+                  ))}
+                </View>
+              </View>
+            ) : null}
 
             <View style={styles.subjectList}>
               {subjects.length ? (
@@ -421,4 +518,22 @@ const styles = StyleSheet.create({
   emptyCard: { backgroundColor: "#fff", borderRadius: 18, padding: 20, alignItems: "center", borderWidth: 1, borderColor: "#D7E1EC" },
   emptyTitle: { color: ink, fontSize: 14, fontWeight: "900" },
   emptyText: { color: muted, fontSize: 11, marginTop: 5, textAlign: "center" },
+  mapCard: { backgroundColor: "#fff", borderRadius: 18, borderWidth: 1, borderColor: "#D7E1EC", padding: 15, marginBottom: 16, gap: 12 },
+  mapHeader: { flexDirection: "row-reverse", alignItems: "center", gap: 10 },
+  mapTitle: { color: navy, fontSize: 15, fontWeight: "900", textAlign: "right" },
+  mapSubtitle: { color: muted, fontSize: 11, marginTop: 2, textAlign: "right" },
+  trackBox: { backgroundColor: "#F8FBFF", borderRadius: 14, borderWidth: 1, borderColor: "#E3EDF8", padding: 11, gap: 9 },
+  trackHead: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
+  trackNameRow: { flexDirection: "row", alignItems: "center", gap: 7 },
+  trackDot: { width: 9, height: 9, borderRadius: 5 },
+  trackName: { color: ink, fontSize: 13, fontWeight: "900" },
+  trackPct: { fontSize: 12, fontWeight: "900" },
+  nodesRow: { flexDirection: "row-reverse", alignItems: "center", paddingVertical: 2 },
+  nodeSegment: { flexDirection: "row-reverse", alignItems: "center" },
+  unitNode: { width: 132, borderRadius: 12, borderWidth: 1.5, padding: 9, gap: 3 },
+  unitNodeTop: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
+  unitNodePct: { fontSize: 10, fontWeight: "900" },
+  unitNodeLabel: { color: ink, fontSize: 11, fontWeight: "800", textAlign: "right" },
+  unitNodeMeta: { color: muted, fontSize: 10, textAlign: "right" },
+  nodeConnector: { width: 18, height: 3, backgroundColor: "#CBD5E1", borderRadius: 2, marginHorizontal: 2 },
 });

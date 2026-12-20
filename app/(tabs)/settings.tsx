@@ -11,6 +11,7 @@ import * as Auth from "@/lib/_core/auth";
 import { cancelLocalStudyNotifications, scheduleTodayStudyNotifications } from "@/lib/local-notifications";
 import { getCurrentExpoPushToken } from "@/lib/push-registration";
 import { useStudy } from "@/lib/study-store";
+import { useThemeContext } from "@/lib/theme-provider";
 import { trpc } from "@/lib/trpc";
 
 const ink = "#12233B";
@@ -31,6 +32,7 @@ function nextOption<T extends readonly string[]>(options: T, current: string): s
 export default function NotificationSettingsScreen() {
   const router = useRouter();
   const { tasks } = useStudy();
+  const { colorScheme, setColorScheme, fontScale, setFontScale } = useThemeContext();
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [showChangePassword, setShowChangePassword] = useState(false);
   const [currentPassword, setCurrentPassword] = useState("");
@@ -272,6 +274,47 @@ export default function NotificationSettingsScreen() {
             <Text style={styles.primaryText}>تسجيل الدخول أو إنشاء حساب</Text>
           </Pressable>
         ) : null}
+
+        <View style={styles.card}>
+          <Text style={styles.cardTitle}>المظهر وراحة العين (الوضع الليلي وحجم الخط)</Text>
+          <Text style={styles.cardHint}>تُحفظ تفضيلاتك تلقائياً وتُطبّق فوراً في جلسات المذاكرة المسائية</Text>
+          <View style={styles.chips}>
+            <Pressable
+              onPress={() => setColorScheme("light")}
+              style={[styles.chip, colorScheme === "light" && styles.chipActive]}
+              accessibilityRole="button"
+            >
+              <Text style={[styles.chipText, colorScheme === "light" && styles.chipTextActive]}>نهاري واضح</Text>
+            </Pressable>
+            <Pressable
+              onPress={() => setColorScheme("dark")}
+              style={[styles.chip, colorScheme === "dark" && styles.chipActive]}
+              accessibilityRole="button"
+            >
+              <Text style={[styles.chipText, colorScheme === "dark" && styles.chipTextActive]}>ليلي مريح للعين</Text>
+            </Pressable>
+          </View>
+          <View style={styles.chips}>
+            {(
+              [
+                { id: "normal", label: "خط عادي" },
+                { id: "medium", label: "خط متوسط (+6%)" },
+                { id: "large", label: "خط كبير (+13%)" },
+              ] as const
+            ).map((opt) => (
+              <Pressable
+                key={opt.id}
+                onPress={() => setFontScale(opt.id)}
+                style={[styles.chip, fontScale === opt.id && styles.chipActive]}
+                accessibilityRole="button"
+              >
+                <Text style={[styles.chipText, fontScale === opt.id && styles.chipTextActive]}>
+                  {opt.label}
+                </Text>
+              </Pressable>
+            ))}
+          </View>
+        </View>
 
         <SettingRow
           title="تفعيل إشعارات المذاكرة"
