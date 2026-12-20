@@ -22,6 +22,8 @@ export function MfaSecurityCard() {
   const disableMut = trpc.platform.disableMfa.useMutation();
 
   const [setupData, setSetupData] = useState<{ secret: string; otpAuthUri: string } | null>(null);
+  const [copiedSecret, setCopiedSecret] = useState(false);
+  const [copiedRecovery, setCopiedRecovery] = useState(false);
   const [verifyCode, setVerifyCode] = useState("");
   const [disableCode, setDisableCode] = useState("");
   const [showDisable, setShowDisable] = useState(false);
@@ -29,6 +31,23 @@ export function MfaSecurityCard() {
   const [feedback, setFeedback] = useState<{ type: "ok" | "err"; text: string } | null>(null);
 
   const status = statusQuery.data;
+
+  const copyText = async (text: string, which: "secret" | "recovery") => {
+    try {
+      if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(text);
+        if (which === "secret") {
+          setCopiedSecret(true);
+          setTimeout(() => setCopiedSecret(false), 2500);
+        } else {
+          setCopiedRecovery(true);
+          setTimeout(() => setCopiedRecovery(false), 2500);
+        }
+      }
+    } catch {
+      // يمكن للمستخدم النسخ اليدوي لأن النص قابل للتحديد
+    }
+  };
 
   const handleBegin = async () => {
     setFeedback(null);
@@ -119,7 +138,17 @@ export function MfaSecurityCard() {
 
       {recoveryCodes ? (
         <View style={styles.recoveryBox}>
-          <Text style={styles.recoveryTitle}>رموز الاستعادة الاحتياطية (تُعرض مرة واحدة فقط):</Text>
+          <View style={styles.recoveryHeadRow}>
+            <Pressable
+              onPress={() => void copyText(recoveryCodes.join("\n"), "recovery")}
+              style={styles.copyMiniBtn}
+              accessibilityRole="button"
+            >
+              <MaterialIcons name={copiedRecovery ? "check" : "content-copy"} size={14} color={navy} />
+              <Text style={styles.copyMiniText}>{copiedRecovery ? "تم النسخ" : "نسخ الرموز"}</Text>
+            </Pressable>
+            <Text style={styles.recoveryTitle}>رموز الاستعادة الاحتياطية (تُعرض مرة واحدة فقط):</Text>
+          </View>
           <View style={styles.recoveryGrid}>
             {recoveryCodes.map((c) => (
               <View key={c} style={styles.recoveryChip}>
@@ -146,10 +175,23 @@ export function MfaSecurityCard() {
 
       {setupData ? (
         <View style={styles.setupBox}>
-          <Text style={styles.stepLabel}>1. أضف المفتاح السري التالي داخل تطبيق المصادقة:</Text>
-          <View style={styles.secretBox}>
-            <Text selectable style={styles.secretText}>{setupData.secret}</Text>
+          <Text style={styles.stepLabel}>1. افتح تطبيق Google Authenticator أو Authy على هاتفك واختر «إدخال مفتاح إعداد» (Enter a setup key) ثم الصق المفتاح التالي:</Text>
+          <View style={styles.secretRow}>
+            <Pressable
+              onPress={() => void copyText(setupData.secret, "secret")}
+              style={styles.copySecretBtn}
+              accessibilityRole="button"
+            >
+              <MaterialIcons name={copiedSecret ? "check" : "content-copy"} size={15} color={navy} />
+              <Text style={styles.copySecretText}>{copiedSecret ? "تم النسخ" : "نسخ"}</Text>
+            </Pressable>
+            <View style={[styles.secretBox, { flex: 1 }]}>
+              <Text selectable style={styles.secretText}>{setupData.secret}</Text>
+            </View>
           </View>
+          <Text style={styles.stepHint}>
+            اسم الحساب: مساري التعليمي · نوع المفتاح: مستند إلى الوقت (Time-based / TOTP)
+          </Text>
           <Text style={styles.stepLabel}>2. أدخل الرمز المكون من 6 أرقام الظاهر في التطبيق للتفعيل:</Text>
           <TextInput
             value={verifyCode}
@@ -534,6 +576,29 @@ const styles = StyleSheet.create({
   feedbackText: { fontSize: 12, fontWeight: "700", textAlign: "right" },
   setupBox: { gap: 8, backgroundColor: "#F6F9FD", borderRadius: 12, padding: 12, borderWidth: 1, borderColor: "#DCE7F5" },
   stepLabel: { color: ink, fontSize: 12, fontWeight: "800", textAlign: "right" },
+  stepHint: { color: muted, fontSize: 11, fontWeight: "600", textAlign: "right" },
+  secretRow: { flexDirection: "row", alignItems: "center", gap: 8 },
+  copySecretBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    backgroundColor: "#F5C451",
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 11,
+  },
+  copySecretText: { color: navy, fontSize: 12, fontWeight: "900" },
+  recoveryHeadRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 },
+  copyMiniBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    backgroundColor: "#F5C451",
+    borderRadius: 8,
+    paddingHorizontal: 9,
+    paddingVertical: 5,
+  },
+  copyMiniText: { color: navy, fontSize: 11, fontWeight: "900" },
   secretBox: { backgroundColor: navy, borderRadius: 10, padding: 10, alignItems: "center" },
   secretText: { color: "#F5C451", fontSize: 14, fontWeight: "900", letterSpacing: 1.5 },
   input: {

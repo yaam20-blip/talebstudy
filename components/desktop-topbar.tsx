@@ -77,30 +77,6 @@ export function DesktopTopbar() {
     <View style={styles.bar}>
       <View style={styles.titleBlock}>
         <View style={styles.titleRow}>
-          <Pressable
-          onPress={cycleFontScale}
-          style={({ pressed }) => [styles.fontScaleBtn, fontScale !== "normal" && styles.fontScaleBtnActive, pressed && { opacity: 0.8 }]}
-          accessibilityRole="button"
-          accessibilityLabel="تغيير حجم الخط"
-        >
-          <Text style={[styles.fontScaleText, fontScale !== "normal" && { color: "#FFFFFF" }]}>
-            {FONT_SCALE_LABELS[fontScale]}
-          </Text>
-        </Pressable>
-
-        <Pressable
-          onPress={toggleColorScheme}
-          style={({ pressed }) => [styles.iconBtn, colorScheme === "dark" && styles.themeBtnDark, pressed && { opacity: 0.8 }]}
-          accessibilityRole="button"
-          accessibilityLabel={colorScheme === "dark" ? "التبديل إلى الوضع النهاري" : "التبديل إلى الوضع الليلي المريح للعين"}
-        >
-          <MaterialIcons
-            name={colorScheme === "dark" ? "light-mode" : "dark-mode"}
-            size={19}
-            color={colorScheme === "dark" ? gold : navy}
-          />
-        </Pressable>
-
         {isSignedIn ? (
             <View style={[styles.portalPill, { backgroundColor: portal.accentSoft, borderColor: `${portal.accent}33` }]}>
               <MaterialIcons
