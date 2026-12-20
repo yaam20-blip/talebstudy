@@ -3,222 +3,242 @@ import { usePathname, useRouter, type Href } from "expo-router";
 import { Platform, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 
 import { DEMO_MODE } from "@/constants/app-mode";
-import { roleLabels, useStudy } from "@/lib/study-store";
+import { useStudy, type UserRole } from "@/lib/study-store";
 import { trpc } from "@/lib/trpc";
+import { ROLE_PORTALS, ROLE_PORTAL_ORDER } from "@/shared/role-portals";
 
 const deepNavy = "#0A1E38";
 const cardNavy = "#112B4E";
-const sky = "#2C7BE5";
 const gold = "#F5C451";
 const softBlue = "#9EC0E8";
-
-type NavItem = {
-  href: Href;
-  match: string[];
-  label: string;
-  icon: keyof typeof MaterialIcons.glyphMap;
-  badge?: number;
-  highlight?: "live" | "ai" | "gold";
-};
-
-type NavGroup = {
-  title: string;
-  items: NavItem[];
-};
 
 export function WebSidebar({
   canAccessAdmin,
   platformRole,
+  availableRoles = [],
 }: {
   canAccessAdmin: boolean;
   platformRole?: string | null;
+  availableRoles?: UserRole[];
 }) {
   const router = useRouter();
   const pathname = usePathname();
-  const { role, dataState } = useStudy();
+  const { role, setRole, dataState } = useStudy();
   const meQuery = trpc.auth.me.useQuery(undefined, { enabled: !DEMO_MODE, retry: false });
   const inboxQuery = trpc.notifications.inbox.useQuery(
     { limit: 1, offset: 0 },
     { enabled: !DEMO_MODE && dataState === "ready", retry: false },
   );
-  const unreadCount = inboxQuery.data?.unreadCount ?? 0;
-
-  const groups: NavGroup[] = [
-    {
-      title: "التعلم اليومي",
-      items: [
-        { href: "/" as Href, match: ["/", "/(tabs)", "/index"], label: "لوحة اليوم", icon: "today" },
-        { href: "/planner" as Href, match: ["/planner", "/(tabs)/planner"], label: "الخطة الدراسية", icon: "event-note" },
-        { href: "/subjects" as Href, match: ["/subjects", "/(tabs)/subjects"], label: "المواد الدراسية", icon: "menu-book" },
-        { href: "/exams" as Href, match: ["/exams", "/(tabs)/exams"], label: "الاختبارات الأسبوعية", icon: "quiz" },
-        { href: "/progress" as Href, match: ["/progress", "/(tabs)/progress"], label: "التقدم والتحصيل", icon: "insights" },
-      ],
-    },
-    {
-      title: "التفاعل المباشر والذكاء",
-      items: [
-        {
-          href: "/live" as Href,
-          match: ["/live", "/(tabs)/live"],
-          label: role === "teacher" || canAccessAdmin ? "الفصول المباشرة والسبورة" : "الفصول المباشرة",
-          icon: "cast-for-education",
-          highlight: "live",
-        },
-        {
-          href: "/ai-tutor" as Href,
-          match: ["/ai-tutor", "/(tabs)/ai-tutor"],
-          label: "المعلم الذكي AI",
-          icon: "auto-awesome",
-          highlight: "ai",
-        },
-        {
-          href: "/notifications" as Href,
-          match: ["/notifications"],
-          label: "صندوق الإشعارات",
-          icon: "notifications",
-          badge: unreadCount,
-        },
-      ],
-    },
-    {
-      title: "الإدارة والإعدادات",
-      items: [
-        ...(platformRole
-          ? [
-              {
-                href: "/platform" as Href,
-                match: ["/platform", "/(tabs)/platform"],
-                label: platformRole === "system_owner" ? "لوحة مالك النظام" : "إدارة المنصة",
-                icon: "workspace-premium" as const,
-                highlight: "gold" as const,
-              },
-            ]
-          : []),
-        ...(canAccessAdmin
-          ? [
-              {
-                href: "/admin" as Href,
-                match: ["/admin", "/(tabs)/admin"],
-                label: "إدارة المدرسة",
-                icon: "admin-panel-settings" as const,
-              },
-            ]
-          : []),
-        { href: "/settings" as Href, match: ["/settings", "/(tabs)/settings"], label: "الإعدادات والحساب", icon: "settings" },
-      ],
-    },
-  ];
 
   const user = meQuery.data;
+  const isSignedIn = DEMO_MODE || Boolean(user);
+  const unreadCount = inboxQuery.data?.unreadCount ?? 0;
+  const portal = ROLE_PORTALS[role] ?? ROLE_PORTALS.student;
+  const switchableRoles = availableRoles.length > 1 ? availableRoles : DEMO_MODE ? ROLE_PORTAL_ORDER : [];
+
+  // بناء المجموعات المخصصة لبوابة الدور النشط فقط + إضافة لوحة مالك النظام إن وجدت
+  const groups = portal.sidebarGroups.map((g, idx) => {
+    const filteredItems = g.items.filter((item) => {
+      if (item.href === "/admin" && !canAccessAdmin) return false;
+      return true;
+    });
+    if (idx === portal.sidebarGroups.length - 1 && platformRole) {
+      return {
+        ...g,
+        items: [
+          {
+            href: "/platform",
+            match: ["/platform", "/(tabs)/platform"],
+            label: platformRole === "system_owner" ? "لوحة مالك النظام" : "إدارة المنصة",
+            icon: "workspace-premium",
+            highlight: "gold" as const,
+          },
+          ...filteredItems,
+        ],
+      };
+    }
+    return { ...g, items: filteredItems };
+  });
 
   return (
     <View style={styles.sidebar} accessibilityRole="navigation" accessibilityLabel="القائمة الرئيسية">
-      {/* الهوية البصرية للمنصة */}
-      <View style={styles.brandBox}>
-        <View style={styles.brandIcon}>
-          <MaterialIcons name="school" size={23} color={deepNavy} />
+      {/* الهوية البصرية للبوابة المستقلة */}
+      <View style={[styles.brandBox, { borderColor: isSignedIn ? `${portal.accent}88` : "rgba(245, 196, 81, 0.35)" }]}>
+        <View style={[styles.brandIcon, { backgroundColor: isSignedIn ? portal.accent : gold }]}>
+          <MaterialIcons
+            name={(isSignedIn ? portal.icon : "school") as keyof typeof MaterialIcons.glyphMap}
+            size={22}
+            color={isSignedIn ? "#FFFFFF" : deepNavy}
+          />
         </View>
         <View style={styles.brandCopy}>
-          <Text style={styles.brandName}>مذاكرتي اليومية</Text>
-          <Text style={styles.brandTag}>مساري التعليمي · Masari Edu</Text>
+          <Text style={styles.brandName} numberOfLines={1}>
+            {isSignedIn ? portal.portalName : "مذاكرتي اليومية"}
+          </Text>
+          <Text style={styles.brandTag} numberOfLines={1}>
+            مساري التعليمي · Masari Edu
+          </Text>
         </View>
       </View>
 
       {/* بطاقة الحساب النشط */}
       <View style={styles.userBox}>
-        <View style={styles.userAvatar}>
+        <View style={[styles.userAvatar, { backgroundColor: isSignedIn ? portal.accent : "#1D5FAF" }]}>
           <Text style={styles.userAvatarText}>
-            {(user?.name?.trim()?.[0] || roleLabels[role]?.[0] || "ط").toUpperCase()}
+            {(user?.name?.trim()?.[0] || portal.avatarLetter).toUpperCase()}
           </Text>
         </View>
         <View style={styles.userCopy}>
           <Text style={styles.userName} numberOfLines={1}>
-            {user?.name || (DEMO_MODE ? "وضع المعاينة التفاعلي" : "مرحباً بك في مساري")}
+            {user?.name || (DEMO_MODE ? `معاينة ${portal.portalName}` : "مرحباً بك في مساري")}
           </Text>
           <View style={styles.rolePillRow}>
-            <View style={styles.onlineDot} />
+            <View style={[styles.onlineDot, { backgroundColor: isSignedIn ? "#34D399" : gold }]} />
             <Text style={styles.userRole} numberOfLines={1}>
-              {user ? roleLabels[role] : DEMO_MODE ? "بيانات تجريبية" : "غير مسجّل الدخول"}
+              {isSignedIn ? portal.shortName : "اختر بوابتك لتسجيل الدخول"}
             </Text>
           </View>
         </View>
       </View>
 
-      {!DEMO_MODE && !user ? (
-        <Pressable
-          onPress={() => router.push("/login" as Href)}
-          style={({ pressed }) => [styles.loginBtn, pressed && { opacity: 0.88 }]}
-          accessibilityRole="button"
-        >
-          <MaterialIcons name="login" size={17} color={deepNavy} />
-          <Text style={styles.loginBtnText}>تسجيل الدخول / إنشاء حساب</Text>
-        </Pressable>
-      ) : null}
-
-      <ScrollView contentContainerStyle={styles.navList} showsVerticalScrollIndicator={false}>
-        {groups.map((group) => (
-          <View key={group.title} style={styles.groupBlock}>
-            <Text style={styles.groupTitle}>{group.title}</Text>
-            {group.items.map((item) => {
-              const active = item.match.includes(pathname);
+      {/* تبديل البوابة يظهر فقط للمستخدم ذي الأدوار المتعددة أو في وضع المعاينة */}
+      {switchableRoles.length > 1 ? (
+        <View style={styles.switcherBox}>
+          <Text style={styles.switcherTitle}>تبديل البوابة</Text>
+          <View style={styles.switcherRow}>
+            {switchableRoles.map((r) => {
+              const p = ROLE_PORTALS[r];
+              const active = r === role;
               return (
                 <Pressable
-                  key={item.label}
-                  onPress={() => router.push(item.href)}
-                  style={({ pressed }) => [
-                    styles.navItem,
-                    active && styles.navItemActive,
-                    pressed && !active && styles.navItemPressed,
+                  key={r}
+                  onPress={() => {
+                    setRole(r);
+                    router.push("/" as Href);
+                  }}
+                  style={[
+                    styles.switcherChip,
+                    active && { backgroundColor: p.accent, borderColor: gold },
                   ]}
-                  accessibilityRole="link"
-                  accessibilityState={{ selected: active }}
+                  accessibilityRole="button"
                 >
-                  {active ? <View style={styles.activeGoldBar} /> : null}
-                  <View
-                    style={[
-                      styles.navIconWrap,
-                      active && styles.navIconWrapActive,
-                      item.highlight === "live" && !active && styles.navIconWrapLive,
-                      item.highlight === "ai" && !active && styles.navIconWrapAi,
-                    ]}
-                  >
-                    <MaterialIcons
-                      name={item.icon}
-                      size={18}
-                      color={
-                        active
-                          ? deepNavy
-                          : item.highlight === "gold"
-                            ? gold
-                            : item.highlight === "live"
-                              ? "#6EE7B7"
-                              : item.highlight === "ai"
-                                ? "#FDE68A"
-                                : softBlue
-                      }
-                    />
-                  </View>
-                  <Text style={[styles.navLabel, active && styles.navLabelActive]} numberOfLines={1}>
-                    {item.label}
+                  <Text style={[styles.switcherChipText, active && { color: "#FFFFFF" }]}>
+                    {p.shortName}
                   </Text>
-                  {item.badge && item.badge > 0 ? (
-                    <View style={styles.badge}>
-                      <Text style={styles.badgeText}>{item.badge > 9 ? "9+" : item.badge}</Text>
-                    </View>
-                  ) : null}
                 </Pressable>
               );
             })}
           </View>
-        ))}
-      </ScrollView>
+        </View>
+      ) : null}
+
+      {/* حالة الزائر قبل تسجيل الدخول: 4 بوابات دخول مستقلة واضحة */}
+      {!isSignedIn ? (
+        <ScrollView contentContainerStyle={styles.navList} showsVerticalScrollIndicator={false}>
+          <Pressable
+            onPress={() => router.push("/login" as Href)}
+            style={({ pressed }) => [styles.loginBtn, pressed && { opacity: 0.88 }]}
+            accessibilityRole="button"
+          >
+            <MaterialIcons name="login" size={17} color={deepNavy} />
+            <Text style={styles.loginBtnText}>تسجيل الدخول / إنشاء حساب</Text>
+          </Pressable>
+
+          <Text style={styles.groupTitle}>بوابات المنصة المستقلة</Text>
+          {ROLE_PORTAL_ORDER.map((r) => {
+            const p = ROLE_PORTALS[r];
+            return (
+              <Pressable
+                key={r}
+                onPress={() => router.push(`/login?portal=${r}` as Href)}
+                style={({ pressed }) => [styles.guestPortalCard, pressed && styles.navItemPressed]}
+                accessibilityRole="button"
+              >
+                <View style={[styles.navIconWrap, { backgroundColor: `${p.accent}33` }]}>
+                  <MaterialIcons
+                    name={p.icon as keyof typeof MaterialIcons.glyphMap}
+                    size={18}
+                    color="#FFFFFF"
+                  />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.navLabel}>{p.portalName}</Text>
+                  <Text style={styles.guestPortalSub} numberOfLines={1}>
+                    دخول مباشر بحساب {p.shortName}
+                  </Text>
+                </View>
+                <MaterialIcons name="chevron-left" size={18} color={softBlue} />
+              </Pressable>
+            );
+          })}
+        </ScrollView>
+      ) : (
+        <ScrollView contentContainerStyle={styles.navList} showsVerticalScrollIndicator={false}>
+          {groups.map((group) => (
+            <View key={group.title} style={styles.groupBlock}>
+              <Text style={styles.groupTitle}>{group.title}</Text>
+              {group.items.map((item) => {
+                const active = item.match.includes(pathname);
+                const badgeCount = item.showUnreadBadge ? unreadCount : 0;
+                return (
+                  <Pressable
+                    key={item.href + item.label}
+                    onPress={() => router.push(item.href as Href)}
+                    style={({ pressed }) => [
+                      styles.navItem,
+                      active && styles.navItemActive,
+                      pressed && !active && styles.navItemPressed,
+                    ]}
+                    accessibilityRole="link"
+                    accessibilityState={{ selected: active }}
+                  >
+                    {active ? <View style={[styles.activeGoldBar, { backgroundColor: gold }]} /> : null}
+                    <View
+                      style={[
+                        styles.navIconWrap,
+                        active && { backgroundColor: portal.accentSoft },
+                        item.highlight === "live" && !active && styles.navIconWrapLive,
+                        item.highlight === "ai" && !active && styles.navIconWrapAi,
+                      ]}
+                    >
+                      <MaterialIcons
+                        name={item.icon as keyof typeof MaterialIcons.glyphMap}
+                        size={18}
+                        color={
+                          active
+                            ? portal.accent
+                            : item.highlight === "gold"
+                              ? gold
+                              : item.highlight === "live"
+                                ? "#6EE7B7"
+                                : item.highlight === "ai"
+                                  ? "#FDE68A"
+                                  : softBlue
+                        }
+                      />
+                    </View>
+                    <Text style={[styles.navLabel, active && styles.navLabelActive]} numberOfLines={1}>
+                      {item.label}
+                    </Text>
+                    {badgeCount > 0 ? (
+                      <View style={styles.badge}>
+                        <Text style={styles.badgeText}>{badgeCount > 9 ? "9+" : badgeCount}</Text>
+                      </View>
+                    ) : null}
+                  </Pressable>
+                );
+              })}
+            </View>
+          ))}
+        </ScrollView>
+      )}
 
       <View style={styles.footer}>
         <Pressable onPress={() => router.push("/privacy" as Href)} style={styles.footerLink}>
           <MaterialIcons name="verified-user" size={15} color={softBlue} />
           <Text style={styles.footerText}>الخصوصية والأمان</Text>
         </Pressable>
-        <Text style={styles.versionTag}>v1.1.0</Text>
+        <Text style={styles.versionTag}>v1.1.1</Text>
       </View>
     </View>
   );
@@ -226,7 +246,7 @@ export function WebSidebar({
 
 const styles = StyleSheet.create({
   sidebar: {
-    width: 282,
+    width: 286,
     backgroundColor: deepNavy,
     borderLeftWidth: 1,
     borderLeftColor: "rgba(255,255,255,0.08)",
@@ -245,7 +265,6 @@ const styles = StyleSheet.create({
     gap: 11,
     backgroundColor: cardNavy,
     borderWidth: 1,
-    borderColor: "rgba(245, 196, 81, 0.35)",
     borderRadius: 16,
     padding: 12,
     marginBottom: 12,
@@ -254,12 +273,11 @@ const styles = StyleSheet.create({
     width: 42,
     height: 42,
     borderRadius: 13,
-    backgroundColor: gold,
     alignItems: "center",
     justifyContent: "center",
   },
   brandCopy: { flex: 1 },
-  brandName: { color: "#FFFFFF", fontSize: 15, fontWeight: "900", textAlign: "right" },
+  brandName: { color: "#FFFFFF", fontSize: 14, fontWeight: "900", textAlign: "right" },
   brandTag: { color: "#D6E6FA", fontSize: 10, fontWeight: "700", textAlign: "right", marginTop: 2 },
   userBox: {
     flexDirection: "row",
@@ -270,13 +288,12 @@ const styles = StyleSheet.create({
     borderColor: "rgba(255,255,255,0.1)",
     borderRadius: 14,
     padding: 10,
-    marginBottom: 12,
+    marginBottom: 10,
   },
   userAvatar: {
     width: 38,
     height: 38,
     borderRadius: 12,
-    backgroundColor: sky,
     alignItems: "center",
     justifyContent: "center",
     borderWidth: 1.5,
@@ -292,8 +309,30 @@ const styles = StyleSheet.create({
     gap: 5,
     marginTop: 2,
   },
-  onlineDot: { width: 7, height: 7, borderRadius: 4, backgroundColor: "#34D399" },
+  onlineDot: { width: 7, height: 7, borderRadius: 4 },
   userRole: { color: "#BFD8F6", fontSize: 11, fontWeight: "700", textAlign: "right" },
+  switcherBox: {
+    backgroundColor: "rgba(255,255,255,0.04)",
+    borderRadius: 13,
+    borderWidth: 1,
+    borderColor: "rgba(255,255,255,0.08)",
+    padding: 8,
+    marginBottom: 12,
+    gap: 6,
+  },
+  switcherTitle: { color: "#8FB3DC", fontSize: 10, fontWeight: "800", textAlign: "right", paddingHorizontal: 4 },
+  switcherRow: { flexDirection: "row", flexWrap: "wrap", gap: 5 },
+  switcherChip: {
+    flexGrow: 1,
+    borderRadius: 9,
+    borderWidth: 1,
+    borderColor: "rgba(255,255,255,0.12)",
+    backgroundColor: "rgba(255,255,255,0.05)",
+    paddingHorizontal: 8,
+    paddingVertical: 6,
+    alignItems: "center",
+  },
+  switcherChipText: { color: "#D6E6FA", fontSize: 11, fontWeight: "800" },
   loginBtn: {
     flexDirection: "row",
     alignItems: "center",
@@ -305,7 +344,18 @@ const styles = StyleSheet.create({
     marginBottom: 14,
   },
   loginBtnText: { color: deepNavy, fontSize: 12, fontWeight: "900" },
-  navList: { gap: 14, paddingBottom: 10 },
+  guestPortalCard: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    backgroundColor: "rgba(255,255,255,0.05)",
+    borderWidth: 1,
+    borderColor: "rgba(255,255,255,0.09)",
+    borderRadius: 13,
+    padding: 10,
+  },
+  guestPortalSub: { color: "#9CC0E8", fontSize: 10, fontWeight: "600", textAlign: "right", marginTop: 1 },
+  navList: { gap: 12, paddingBottom: 10 },
   groupBlock: { gap: 4 },
   groupTitle: {
     color: "#7BA1CD",
@@ -313,7 +363,7 @@ const styles = StyleSheet.create({
     fontWeight: "800",
     textAlign: "right",
     paddingHorizontal: 8,
-    marginBottom: 4,
+    marginBottom: 3,
   },
   navItem: {
     position: "relative",
@@ -324,12 +374,8 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10,
     paddingVertical: 9,
   },
-  navItemActive: {
-    backgroundColor: "#FFFFFF",
-  },
-  navItemPressed: {
-    backgroundColor: "rgba(255,255,255,0.09)",
-  },
+  navItemActive: { backgroundColor: "#FFFFFF" },
+  navItemPressed: { backgroundColor: "rgba(255,255,255,0.09)" },
   activeGoldBar: {
     position: "absolute",
     right: 0,
@@ -337,7 +383,6 @@ const styles = StyleSheet.create({
     bottom: 7,
     width: 4,
     borderRadius: 4,
-    backgroundColor: gold,
   },
   navIconWrap: {
     width: 32,
@@ -347,15 +392,8 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
-  navIconWrapActive: {
-    backgroundColor: "#EAF2FF",
-  },
-  navIconWrapLive: {
-    backgroundColor: "rgba(16, 185, 129, 0.16)",
-  },
-  navIconWrapAi: {
-    backgroundColor: "rgba(245, 196, 81, 0.16)",
-  },
+  navIconWrapLive: { backgroundColor: "rgba(16, 185, 129, 0.16)" },
+  navIconWrapAi: { backgroundColor: "rgba(245, 196, 81, 0.16)" },
   navLabel: { flex: 1, color: "#E4EFFB", fontSize: 13, fontWeight: "700", textAlign: "right" },
   navLabelActive: { color: deepNavy, fontWeight: "900" },
   badge: {

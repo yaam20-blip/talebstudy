@@ -6,22 +6,21 @@ import { Platform, Pressable, StyleSheet, Text, View } from "react-native";
 import { DEMO_MODE } from "@/constants/app-mode";
 import { useStudy } from "@/lib/study-store";
 import { trpc } from "@/lib/trpc";
+import { ROLE_PORTALS } from "@/shared/role-portals";
 
 const navy = "#0D2747";
 const sky = "#1D5FAF";
 const muted = "#52657D";
 const gold = "#F5C451";
 
-const ROUTE_TITLES: Record<string, { title: string; subtitle: string }> = {
-  "/": { title: "لوحة اليوم الذكية", subtitle: "إدارة يومك الدراسي ومهامك المنزلية" },
-  "/(tabs)": { title: "لوحة اليوم الذكية", subtitle: "إدارة يومك الدراسي ومهامك المنزلية" },
+const SECONDARY_ROUTE_TITLES: Record<string, { title: string; subtitle: string }> = {
   "/planner": { title: "الخطة الدراسية الذكية", subtitle: "تنظيم المذاكرة والمراجعة المتباعدة" },
   "/subjects": { title: "المواد الدراسية والمكتبة", subtitle: "الدروس المشروحة والملفات المعتمدة" },
   "/ai-tutor": { title: "المعلم الذكي AI", subtitle: "شرح الدروس، تحليل صور المسائل، والاختبار حتى الإتقان" },
   "/live": { title: "الفصول المباشرة والسبورة الذكية", subtitle: "بث مباشر تفاعلي وسبورة متزامنة لحظياً" },
-  "/exams": { title: "الاختبارات الأسبوعية والتشخيصية", subtitle: "قياس الفهم الفعلي على الدروس المشروحة" },
+  "/exams": { title: "الاختبارات وبنك الأسئلة", subtitle: "قياس الفهم الفعلي على الدروس المشروحة" },
   "/progress": { title: "التقدم والتحصيل الدراسي", subtitle: "مؤشرات الإنجاز والتطور الأسبوعي" },
-  "/admin": { title: "مركز قيادة إدارة المدرسة", subtitle: "الإشراف على الفصول والمعلمين والطلاب" },
+  "/admin": { title: "إدارة المدرسة والمستخدمين", subtitle: "الصفوف، المعلمون، الطلاب، والصلاحيات" },
   "/platform": { title: "إدارة المنصة متعددة المدارس", subtitle: "الحوكمة والصلاحيات والأمان" },
   "/settings": { title: "الإعدادات والحساب والأمان", subtitle: "التنبيهات والمصادقة الثنائية MFA" },
 };
@@ -29,7 +28,7 @@ const ROUTE_TITLES: Record<string, { title: string; subtitle: string }> = {
 export function DesktopTopbar() {
   const pathname = usePathname();
   const router = useRouter();
-  const { dataState } = useStudy();
+  const { role, dataState } = useStudy();
 
   const meQuery = trpc.auth.me.useQuery(undefined, { enabled: !DEMO_MODE, retry: false });
   const inboxQuery = trpc.notifications.inbox.useQuery(
@@ -37,7 +36,15 @@ export function DesktopTopbar() {
     { enabled: !DEMO_MODE && dataState === "ready", retry: false },
   );
 
-  const meta = ROUTE_TITLES[pathname] ?? ROUTE_TITLES["/"];
+  const isSignedIn = DEMO_MODE || Boolean(meQuery.data);
+  const portal = ROLE_PORTALS[role] ?? ROLE_PORTALS.student;
+  const isHome = pathname === "/" || pathname === "/(tabs)" || pathname === "/index";
+  const meta = isHome
+    ? isSignedIn
+      ? { title: portal.homeTitle, subtitle: portal.homeSubtitle }
+      : { title: "منصة مساري التعليمي", subtitle: "بوابات مستقلة للطالب والمعلم وولي الأمر وإدارة المدرسة" }
+    : (SECONDARY_ROUTE_TITLES[pathname] ?? { title: portal.homeTitle, subtitle: portal.homeSubtitle });
+
   const unreadCount = inboxQuery.data?.unreadCount ?? 0;
 
   const todayArabic = useMemo(() => {
@@ -56,47 +63,75 @@ export function DesktopTopbar() {
   return (
     <View style={styles.bar}>
       <View style={styles.titleBlock}>
-        <Text style={styles.title}>{meta.title}</Text>
-        <Text style={styles.subtitle}>
+        <View style={styles.titleRow}>
+          {isSignedIn ? (
+            <View style={[styles.portalPill, { backgroundColor: portal.accentSoft, borderColor: `${portal.accent}33` }]}>
+              <MaterialIcons
+                name={portal.icon as keyof typeof MaterialIcons.glyphMap}
+                size={13}
+                color={portal.accent}
+              />
+              <Text style={[styles.portalPillText, { color: portal.accentText }]}>{portal.portalName}</Text>
+            </View>
+          ) : null}
+          <Text style={styles.title} numberOfLines={1}>
+            {meta.title}
+          </Text>
+        </View>
+        <Text style={styles.subtitle} numberOfLines={1}>
           {meta.subtitle} · {todayArabic}
         </Text>
       </View>
 
       <View style={styles.actions}>
-        <Pressable
-          onPress={() => router.push("/live" as Href)}
-          style={({ pressed }) => [styles.liveBtn, pressed && { opacity: 0.85 }]}
-          accessibilityRole="button"
-        >
-          <View style={styles.liveDot} />
-          <MaterialIcons name="cast-for-education" size={16} color="#fff" />
-          <Text style={styles.liveBtnText}>الفصول المباشرة</Text>
-        </Pressable>
+        {isSignedIn
+          ? portal.topbarActions.map((act) => (
+              <Pressable
+                key={act.href + act.label}
+                onPress={() => router.push(act.href as Href)}
+                style={({ pressed }) => [
+                  styles.actionBtn,
+                  act.variant === "gold"
+                    ? styles.goldBtn
+                    : act.variant === "emerald"
+                      ? styles.emeraldBtn
+                      : styles.primaryBtn,
+                  pressed && { opacity: 0.85 },
+                ]}
+                accessibilityRole="button"
+              >
+                <MaterialIcons
+                  name={act.icon as keyof typeof MaterialIcons.glyphMap}
+                  size={16}
+                  color={act.variant === "gold" ? "#7A4F00" : "#FFFFFF"}
+                />
+                <Text
+                  style={[
+                    styles.actionBtnText,
+                    act.variant === "gold" && { color: "#7A4F00" },
+                  ]}
+                >
+                  {act.label}
+                </Text>
+              </Pressable>
+            ))
+          : null}
 
-        <Pressable
-          onPress={() => router.push("/ai-tutor" as Href)}
-          style={({ pressed }) => [styles.aiBtn, pressed && { opacity: 0.85 }]}
-          accessibilityRole="button"
-        >
-          <MaterialIcons name="auto-awesome" size={16} color="#7A4F00" />
-          <Text style={styles.aiBtnText}>المعلم الذكي AI</Text>
-        </Pressable>
-
-        <Pressable
-          onPress={() => router.push("/notifications" as Href)}
-          style={({ pressed }) => [styles.iconBtn, pressed && { opacity: 0.8 }]}
-          accessibilityRole="button"
-          accessibilityLabel="الإشعارات"
-        >
-          <MaterialIcons name="notifications-none" size={20} color={navy} />
-          {unreadCount > 0 ? (
-            <View style={styles.dotBadge}>
-              <Text style={styles.dotBadgeText}>{unreadCount > 9 ? "9+" : unreadCount}</Text>
-            </View>
-          ) : null}
-        </Pressable>
-
-        {!DEMO_MODE && !meQuery.data ? (
+        {isSignedIn ? (
+          <Pressable
+            onPress={() => router.push("/notifications" as Href)}
+            style={({ pressed }) => [styles.iconBtn, pressed && { opacity: 0.8 }]}
+            accessibilityRole="button"
+            accessibilityLabel="الإشعارات"
+          >
+            <MaterialIcons name="notifications-none" size={20} color={navy} />
+            {unreadCount > 0 ? (
+              <View style={styles.dotBadge}>
+                <Text style={styles.dotBadgeText}>{unreadCount > 9 ? "9+" : unreadCount}</Text>
+              </View>
+            ) : null}
+          </Pressable>
+        ) : (
           <Pressable
             onPress={() => router.push("/login" as Href)}
             style={({ pressed }) => [styles.signInBtn, pressed && { opacity: 0.85 }]}
@@ -105,7 +140,7 @@ export function DesktopTopbar() {
             <MaterialIcons name="login" size={16} color="#fff" />
             <Text style={styles.signInBtnText}>تسجيل الدخول</Text>
           </Pressable>
-        ) : null}
+        )}
       </View>
     </View>
   );
@@ -113,15 +148,15 @@ export function DesktopTopbar() {
 
 const styles = StyleSheet.create({
   bar: {
-    height: 68,
+    height: 70,
     backgroundColor: "#FFFFFF",
     borderBottomWidth: 1,
     borderBottomColor: "#DFE8F4",
-    paddingHorizontal: 24,
+    paddingHorizontal: 22,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    gap: 16,
+    gap: 14,
     ...(Platform.OS === "web"
       ? ({
           boxShadow: "0 2px 12px rgba(13, 39, 71, 0.04)",
@@ -130,32 +165,32 @@ const styles = StyleSheet.create({
       : {}),
   },
   titleBlock: { flex: 1 },
+  titleRow: { flexDirection: "row", alignItems: "center", justifyContent: "flex-end", gap: 8 },
+  portalPill: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 5,
+    borderRadius: 999,
+    borderWidth: 1,
+    paddingHorizontal: 9,
+    paddingVertical: 3,
+  },
+  portalPillText: { fontSize: 11, fontWeight: "800" },
   title: { color: navy, fontSize: 17, fontWeight: "900", textAlign: "right" },
   subtitle: { color: muted, fontSize: 11, fontWeight: "600", textAlign: "right", marginTop: 2 },
-  actions: { flexDirection: "row", alignItems: "center", gap: 10 },
-  liveBtn: {
+  actions: { flexDirection: "row", alignItems: "center", gap: 8 },
+  actionBtn: {
     flexDirection: "row",
     alignItems: "center",
     gap: 6,
-    backgroundColor: navy,
     borderRadius: 11,
     paddingHorizontal: 13,
     paddingVertical: 8,
   },
-  liveDot: { width: 7, height: 7, borderRadius: 4, backgroundColor: "#34D399" },
-  liveBtnText: { color: "#FFFFFF", fontSize: 12, fontWeight: "800" },
-  aiBtn: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-    backgroundColor: "#FFF8E1",
-    borderWidth: 1,
-    borderColor: gold,
-    borderRadius: 11,
-    paddingHorizontal: 13,
-    paddingVertical: 8,
-  },
-  aiBtnText: { color: "#7A4F00", fontSize: 12, fontWeight: "800" },
+  primaryBtn: { backgroundColor: navy },
+  emeraldBtn: { backgroundColor: "#0F766E" },
+  goldBtn: { backgroundColor: "#FFF8E1", borderWidth: 1, borderColor: gold },
+  actionBtnText: { color: "#FFFFFF", fontSize: 12, fontWeight: "800" },
   iconBtn: {
     position: "relative",
     width: 38,

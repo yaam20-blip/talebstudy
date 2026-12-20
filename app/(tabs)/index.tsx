@@ -11,6 +11,7 @@ import { SmartCalendarBar } from "@/components/smart-calendar-bar";
 import { SmartDailyPlanCard } from "@/components/smart-daily-plan-card";
 import { ParentSmartWorkspace } from "@/components/parent-smart-dashboard";
 import { RescheduleTaskModal, SmartStudentAssistantCard } from "@/components/smart-student-assistant";
+import { StudyDataStateCard } from "@/components/study-data-state";
 import { TeacherSmartDashboard } from "@/components/teacher-smart-dashboard";
 import {
   LessonApprovalPanel,
@@ -21,7 +22,7 @@ import {
 } from "@/components/smart-today-panels";
 import { DEMO_MODE } from "@/constants/app-mode";
 import { scheduleTodayStudyNotifications } from "@/lib/local-notifications";
-import { roleLabels, statusColor, statusLabel, useStudy, type TaskType, type UserRole } from "@/lib/study-store";
+import { statusColor, statusLabel, useStudy, type TaskType, type UserRole } from "@/lib/study-store";
 import {
   clearPersistedTimerState,
   computeRestoredElapsedSeconds,
@@ -36,6 +37,7 @@ import {
   formatClassDisplayName,
   formatLessonMetaLabel,
 } from "@/shared/learning";
+import { ROLE_PORTALS } from "@/shared/role-portals";
 import {
   DEFAULT_STUDENT_TASK_FILTERS,
   computeDaySummaryMetrics,
@@ -92,9 +94,6 @@ export default function HomeScreen() {
   const [notificationsEnabled, setNotificationsEnabled] = useState(false);
   const [notificationBusy, setNotificationBusy] = useState(false);
   const [notificationMessage, setNotificationMessage] = useState("فعّلها ليصلك تذكير قبل كل مهمة وملخص مسائي.");
-  const signIn = () => {
-    router.push("/login" as Href);
-  };
   const todayTasks = tasks.filter((task) => task.day === "اليوم");
   const completed = todayTasks.filter((task) => task.status === "completed").length;
   const progress = todayTasks.length ? Math.round((completed / todayTasks.length) * 100) : 0;
@@ -148,64 +147,80 @@ export default function HomeScreen() {
     }
   };
 
+  const activePortal = ROLE_PORTALS[role] ?? ROLE_PORTALS.student;
+  const isAuthenticatedView = (dataState === "demo" || dataState === "ready") && availableRoles.includes(role);
+
   return (
-    <ScreenContainer safeAreaClassName="bg-[#F8FBFF]" edges={["top", "left", "right"]}>
+    <ScreenContainer safeAreaClassName="bg-[#F2F6FC]" edges={["top", "left", "right"]}>
       <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
-        <View style={styles.headerRow}>
-          <View style={styles.avatar} accessible={false}>
-            <Text style={styles.avatarText}>{role === "teacher" ? "م" : role === "parent" ? "و" : role === "admin" ? "إ" : "ط"}</Text>
-          </View>
-          <View style={styles.headerCopy}>
-            <Text style={styles.greeting}>
-              {greeting}، {meQuery.data?.name || roleLabels[role]}
-            </Text>
-            <Text style={styles.date}>
-              {studentSummary.data?.classInfo
-                ? `${studentSummary.data.classInfo.className}${studentSummary.data.classInfo.section ? ` (${studentSummary.data.classInfo.section})` : ""} · ${todayLabel}`
-                : todayLabel}
-            </Text>
-          </View>
-          <Pressable
-            onPress={() => router.push("/notifications" as Href)}
-            style={styles.bell}
-            accessibilityRole="button"
-            accessibilityLabel={unreadCount > 0 ? `صندوق الإشعارات، ${unreadCount} غير مقروءة` : "فتح صندوق الإشعارات"}
-          >
-            <MaterialIcons name={notificationsEnabled || unreadCount > 0 ? "notifications-active" : "notifications-none"} size={23} color={navy} />
-            {unreadCount > 0 ? (
-              <View style={styles.bellBadge} accessible={false}>
-                <Text style={styles.bellBadgeText}>{unreadCount > 9 ? "9+" : unreadCount}</Text>
-              </View>
-            ) : null}
-          </Pressable>
-        </View>
-
-        <Text style={styles.roleCaption}>{DEMO_MODE ? "وضع المعاينة: عرض النظام حسب الصلاحية" : "الأدوار المصرح بها في المدرسة"}</Text>
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.roleList} accessibilityRole="tablist">
-          {availableRoles.map((item) => (
+        {isAuthenticatedView ? (
+          <View style={[styles.headerRow, { backgroundColor: "#FFFFFF", borderRadius: 18, padding: 14, borderWidth: 1, borderColor: "#DCE6F2", borderRightWidth: 4, borderRightColor: activePortal.accent }]}>
+            <View style={[styles.avatar, { backgroundColor: activePortal.accent }]} accessible={false}>
+              <MaterialIcons name={activePortal.icon as keyof typeof MaterialIcons.glyphMap} size={22} color="#FFFFFF" />
+            </View>
+            <View style={styles.headerCopy}>
+              <Text style={[styles.portalTagLabel, { color: activePortal.accentText }]}>
+                {activePortal.portalName}
+              </Text>
+              <Text style={styles.greeting}>
+                {greeting}، {meQuery.data?.name || activePortal.shortName}
+              </Text>
+              <Text style={styles.date}>
+                {role === "student" && studentSummary.data?.classInfo
+                  ? `${studentSummary.data.classInfo.className}${studentSummary.data.classInfo.section ? ` (${studentSummary.data.classInfo.section})` : ""} · ${todayLabel}`
+                  : `${activePortal.homeSubtitle} · ${todayLabel}`}
+              </Text>
+            </View>
             <Pressable
-              key={item}
-              onPress={() => setRole(item)}
-              accessibilityRole="tab"
-              accessibilityLabel={`عرض ${roleLabels[item]}`}
-              accessibilityState={{ selected: role === item }}
-              accessibilityHint="يبدّل لوحة المعلومات المعروضة حسب الصلاحية"
-              style={[styles.roleChip, role === item && styles.roleChipActive]}
+              onPress={() => router.push("/notifications" as Href)}
+              style={styles.bell}
+              accessibilityRole="button"
+              accessibilityLabel={unreadCount > 0 ? `صندوق الإشعارات، ${unreadCount} غير مقروءة` : "فتح صندوق الإشعارات"}
             >
-              <Text style={[styles.roleText, role === item && styles.roleTextActive]}>{roleLabels[item]}</Text>
+              <MaterialIcons name={notificationsEnabled || unreadCount > 0 ? "notifications-active" : "notifications-none"} size={23} color={navy} />
+              {unreadCount > 0 ? (
+                <View style={styles.bellBadge} accessible={false}>
+                  <Text style={styles.bellBadgeText}>{unreadCount > 9 ? "9+" : unreadCount}</Text>
+                </View>
+              ) : null}
             </Pressable>
-          ))}
-        </ScrollView>
+          </View>
+        ) : null}
 
-        <View style={styles.notificationCard}>
-          <View style={styles.notificationIcon}><MaterialIcons name={notificationsEnabled ? "notifications-active" : "notifications-none"} size={22} color={skyText} /></View>
-          <View style={styles.notificationCopy}><Text style={styles.notificationTitle}>التنبيهات اليومية</Text><Text style={styles.notificationText}>{notificationMessage}</Text></View>
-          <Pressable disabled={notificationBusy} onPress={enableNotifications} style={styles.notificationButton}><Text style={styles.notificationButtonText}>{notificationBusy ? "جارٍ..." : notificationsEnabled ? "تحديث" : "تفعيل"}</Text></Pressable>
-        </View>
+        {isAuthenticatedView && availableRoles.length > 1 ? (
+          <>
+            <Text style={styles.roleCaption}>{DEMO_MODE ? "وضع المعاينة: اختر البوابة المستقلة" : "تبديل البوابة المصرح بها"}</Text>
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.roleList} accessibilityRole="tablist">
+              {availableRoles.map((item) => {
+                const p = ROLE_PORTALS[item];
+                const active = role === item;
+                return (
+                  <Pressable
+                    key={item}
+                    onPress={() => setRole(item)}
+                    accessibilityRole="tab"
+                    accessibilityLabel={`عرض ${p.portalName}`}
+                    accessibilityState={{ selected: active }}
+                    accessibilityHint="يبدّل البوابة المعروضة حسب الصلاحية"
+                    style={[styles.roleChip, active && { backgroundColor: p.accent, borderColor: p.accent }]}
+                  >
+                    <Text style={[styles.roleText, active && styles.roleTextActive]}>{p.portalName}</Text>
+                  </Pressable>
+                );
+              })}
+            </ScrollView>
+          </>
+        ) : null}
 
-        {dataState === "loading" && <DataStateCard title="جارٍ تحميل خطتك" text="ننتظر استجابة الخادم قبل عرض أي بيانات." />}
-        {dataState === "signed-out" && <DataStateCard title="سجّل الدخول لعرض خطتك" text="لا نعرض بيانات تجريبية داخل حساب حقيقي. سجّل الدخول ثم أعد المحاولة." actionLabel="تسجيل الدخول أو إنشاء حساب" onAction={signIn} />}
-        {dataState === "error" && <DataStateCard title="تعذر تحميل البيانات" text="لم نستطع الوصول إلى الخادم. لا تظهر بيانات وهمية بدلًا منها؛ أعد المحاولة بعد قليل." />}
+        {isAuthenticatedView && role === "student" ? (
+          <View style={styles.notificationCard}>
+            <View style={styles.notificationIcon}><MaterialIcons name={notificationsEnabled ? "notifications-active" : "notifications-none"} size={22} color={skyText} /></View>
+            <View style={styles.notificationCopy}><Text style={styles.notificationTitle}>التنبيهات اليومية</Text><Text style={styles.notificationText}>{notificationMessage}</Text></View>
+            <Pressable disabled={notificationBusy} onPress={enableNotifications} style={styles.notificationButton}><Text style={styles.notificationButtonText}>{notificationBusy ? "جارٍ..." : notificationsEnabled ? "تحديث" : "تفعيل"}</Text></Pressable>
+          </View>
+        ) : null}
+
+        <StudyDataStateCard dataState={dataState} />
         {dataState === "ready" && !availableRoles.length && (
           <DataStateCard
             title="ابدأ بإعداد مدرستك أو الانضمام برمز دعوة"
@@ -214,7 +229,7 @@ export default function HomeScreen() {
             onAction={() => router.push("/settings" as Href)}
           />
         )}
-        {(dataState === "demo" || dataState === "ready") && availableRoles.includes(role) && <>
+        {isAuthenticatedView && <>
         {role === "student" && <StudentPanel allTasks={tasks} subjects={subjects} getSubject={getSubject} toggleTask={toggleTask} logTaskMinutes={logTaskMinutes} />}
         {role === "teacher" &&
           (!DEMO_MODE ? (
@@ -1541,6 +1556,7 @@ const styles = StyleSheet.create({
   headerCopy: { flex: 1, alignItems: "flex-start", marginRight: 11 },
   avatar: { width: 44, height: 44, borderRadius: 15, backgroundColor: "#DCEBFF", alignItems: "center", justifyContent: "center" },
   avatarText: { color: navy, fontWeight: "800", fontSize: 19 },
+  portalTagLabel: { fontSize: 11, fontWeight: "900", textAlign: "right", marginBottom: 2 },
   greeting: { color: ink, fontSize: 18, fontWeight: "800", textAlign: "right" },
   date: { color: muted, fontSize: 12, marginTop: 3, textAlign: "right" },
   bell: { width: 42, height: 42, borderRadius: 14, backgroundColor: "#fff", alignItems: "center", justifyContent: "center", borderWidth: 1, borderColor: "#E3EDF8", position: "relative" },

@@ -1,5 +1,5 @@
 import { MaterialIcons } from "@expo/vector-icons";
-import { useRouter, type Href } from "expo-router";
+import { useLocalSearchParams, useRouter, type Href } from "expo-router";
 import { useState } from "react";
 import {
   KeyboardAvoidingView,
@@ -16,6 +16,8 @@ import { ScreenContainer } from "@/components/screen-container";
 import * as Api from "@/lib/_core/api";
 import * as Auth from "@/lib/_core/auth";
 import { trpc } from "@/lib/trpc";
+import { isValidUserRole, ROLE_PORTALS, ROLE_PORTAL_ORDER } from "@/shared/role-portals";
+import type { UserRole } from "@/lib/study-store";
 
 const ink = "#12233B";
 const muted = "#4F6075";
@@ -27,7 +29,12 @@ type AuthMode = "login" | "register" | "reset";
 
 export default function LoginScreen() {
   const router = useRouter();
+  const params = useLocalSearchParams<{ portal?: string }>();
   const utils = trpc.useUtils();
+  const [selectedPortal, setSelectedPortal] = useState<UserRole>(() =>
+    isValidUserRole(params.portal) ? params.portal : "student",
+  );
+  const portal = ROLE_PORTALS[selectedPortal];
   const [mode, setMode] = useState<AuthMode>("login");
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
@@ -173,20 +180,47 @@ export default function LoginScreen() {
             <View style={{ width: 40 }} />
           </View>
 
-          <View style={styles.heroCard}>
+          <View style={styles.portalSelectorRow}>
+            {ROLE_PORTAL_ORDER.map((r) => {
+              const p = ROLE_PORTALS[r];
+              const active = r === selectedPortal;
+              return (
+                <Pressable
+                  key={r}
+                  onPress={() => setSelectedPortal(r)}
+                  style={[
+                    styles.portalChip,
+                    active && { backgroundColor: p.accent, borderColor: p.accent },
+                  ]}
+                  accessibilityRole="button"
+                >
+                  <MaterialIcons
+                    name={p.icon as keyof typeof MaterialIcons.glyphMap}
+                    size={15}
+                    color={active ? "#FFFFFF" : p.accent}
+                  />
+                  <Text style={[styles.portalChipText, active && { color: "#FFFFFF" }]}>
+                    {p.shortName}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </View>
+
+          <View style={[styles.heroCard, { backgroundColor: portal.accent }]}>
             <View style={styles.heroIcon}>
-              <MaterialIcons name="school" size={28} color="#fff" />
+              <MaterialIcons name={portal.icon as keyof typeof MaterialIcons.glyphMap} size={28} color="#fff" />
             </View>
             <Text style={styles.title}>
               {mode === "login"
-                ? "تسجيل الدخول إلى حسابك"
+                ? `دخول ${portal.portalName}`
                 : mode === "register"
-                  ? "إنشاء حساب جديد"
+                  ? `إنشاء حساب جديد — ${portal.shortName}`
                   : "استعادة كلمة المرور"}
             </Text>
             <Text style={styles.subtitle}>
               {mode === "login"
-                ? "سجّل دخولك لمزامنة مهامك الدراسية وإشعاراتك عبر جميع أجهزتك."
+                ? portal.tagline
                 : mode === "register"
                   ? "أنشئ حسابًا مستقلاً للطالب أو المعلم أو ولي الأمر في ثوانٍ."
                   : "أدخل بريدك الإلكتروني لتلقي رمز الاستعادة وتعيين كلمة مرور جديدة."}
@@ -532,4 +566,24 @@ const styles = StyleSheet.create({
   primaryBtnText: { color: "#fff", fontSize: 13, fontWeight: "900" },
   privacyLink: { alignItems: "center", marginTop: 16, paddingVertical: 8 },
   privacyLinkText: { color: sky, fontSize: 11, fontWeight: "700", textDecorationLine: "underline" },
+  portalSelectorRow: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 8,
+    marginBottom: 14,
+  },
+  portalChip: {
+    flexGrow: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 6,
+    backgroundColor: "#FFFFFF",
+    borderWidth: 1,
+    borderColor: "#D7E1EC",
+    borderRadius: 12,
+    paddingHorizontal: 10,
+    paddingVertical: 9,
+  },
+  portalChipText: { color: ink, fontSize: 12, fontWeight: "800" },
 });
