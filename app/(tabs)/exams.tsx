@@ -1,4 +1,5 @@
 import { MaterialIcons } from "@expo/vector-icons";
+import { useRouter, type Href } from "expo-router";
 import { useEffect, useRef, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 
@@ -18,6 +19,7 @@ const orange = "#B54708";
 const red = "#B42318";
 
 export default function WeeklyExamsScreen() {
+  const router = useRouter();
   const { role, dataState } = useStudy();
   const serverRole = role === "admin" ? "school_admin" : role;
   const examsQuery = trpc.exams.list.useQuery(
@@ -44,6 +46,21 @@ export default function WeeklyExamsScreen() {
         </View>
 
         <StudyDataStateCard dataState={dataState} />
+
+        {(dataState === "ready" || dataState === "demo") && role === "student" ? (
+          <View style={{ flexDirection: "row", gap: 8, marginBottom: 14 }}>
+            <View style={{ flex: 1, backgroundColor: navy, borderRadius: 12, paddingVertical: 10, alignItems: "center" }}>
+              <Text style={{ color: "#FFFFFF", fontSize: 12, fontWeight: "900" }}>اختباراتي الأسبوعية</Text>
+            </View>
+            <Pressable
+              onPress={() => router.push("/progress" as Href)}
+              style={{ flex: 1, backgroundColor: "#FFFFFF", borderWidth: 1, borderColor: "#D7E1EC", borderRadius: 12, paddingVertical: 10, alignItems: "center" }}
+              accessibilityRole="button"
+            >
+              <Text style={{ color: navy, fontSize: 12, fontWeight: "800" }}>تقدمي وإنجازاتي</Text>
+            </Pressable>
+          </View>
+        ) : null}
 
         {DEMO_MODE ? (
           <View style={styles.card}>

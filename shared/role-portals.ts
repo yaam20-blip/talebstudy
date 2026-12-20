@@ -74,7 +74,8 @@ export const ROLE_PORTALS: Record<UserRole, RolePortalConfig> = {
     icon: "school",
     avatarLetter: "ط",
     highlights: ["التقويم والمهام اليومية", "المعلم الذكي AI والاختبارات", "الفصول المباشرة والسبورة"],
-    allowedTabs: ["index", "planner", "subjects", "ai-tutor", "live", "exams", "progress", "settings"],
+    // 5 تبويبات أساسية مريحة للهاتف (مع بقاء الأقسام التسعة الكاملة في الشريط الجانبي لسطح المكتب)
+    allowedTabs: ["index", "subjects", "ai-tutor", "live", "exams"],
     sidebarGroups: [
       {
         title: "مسار الطالب اليومي",

@@ -1,7 +1,7 @@
 import { MaterialIcons } from "@expo/vector-icons";
 import { useRouter, type Href } from "expo-router";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { Pressable, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from "react-native";
 
 import { AdminCommandCenter } from "@/components/admin-command-center";
 import { SlotAttendancePanel } from "@/components/attendance-panel";
@@ -12,6 +12,11 @@ import { SmartDailyPlanCard } from "@/components/smart-daily-plan-card";
 import { ParentSmartWorkspace } from "@/components/parent-smart-dashboard";
 import { RescheduleTaskModal, SmartStudentAssistantCard } from "@/components/smart-student-assistant";
 import { StudyDataStateCard } from "@/components/study-data-state";
+import {
+  StudentMistakeNotebookCard,
+  StudentPomodoroModal,
+  StudentStreakAndReadinessCard,
+} from "@/components/student-focus-widgets";
 import { TeacherSmartDashboard } from "@/components/teacher-smart-dashboard";
 import {
   LessonApprovalPanel,
@@ -38,6 +43,11 @@ import {
   formatLessonMetaLabel,
 } from "@/shared/learning";
 import { ROLE_PORTALS } from "@/shared/role-portals";
+import {
+  computeStudentBadges,
+  computeStudyStreak,
+  computeUpcomingExamReadiness,
+} from "@/shared/student-focus";
 import {
   DEFAULT_STUDENT_TASK_FILTERS,
   computeDaySummaryMetrics,
@@ -171,19 +181,29 @@ export default function HomeScreen() {
                   : `${activePortal.homeSubtitle} · ${todayLabel}`}
               </Text>
             </View>
-            <Pressable
-              onPress={() => router.push("/notifications" as Href)}
-              style={styles.bell}
-              accessibilityRole="button"
-              accessibilityLabel={unreadCount > 0 ? `صندوق الإشعارات، ${unreadCount} غير مقروءة` : "فتح صندوق الإشعارات"}
-            >
-              <MaterialIcons name={notificationsEnabled || unreadCount > 0 ? "notifications-active" : "notifications-none"} size={23} color={navy} />
-              {unreadCount > 0 ? (
-                <View style={styles.bellBadge} accessible={false}>
-                  <Text style={styles.bellBadgeText}>{unreadCount > 9 ? "9+" : unreadCount}</Text>
-                </View>
-              ) : null}
-            </Pressable>
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+              <Pressable
+                onPress={() => router.push("/settings" as Href)}
+                style={styles.bell}
+                accessibilityRole="button"
+                accessibilityLabel="فتح الإعدادات والحساب"
+              >
+                <MaterialIcons name="settings" size={21} color={navy} />
+              </Pressable>
+              <Pressable
+                onPress={() => router.push("/notifications" as Href)}
+                style={styles.bell}
+                accessibilityRole="button"
+                accessibilityLabel={unreadCount > 0 ? `صندوق الإشعارات، ${unreadCount} غير مقروءة` : "فتح صندوق الإشعارات"}
+              >
+                <MaterialIcons name={notificationsEnabled || unreadCount > 0 ? "notifications-active" : "notifications-none"} size={23} color={navy} />
+                {unreadCount > 0 ? (
+                  <View style={styles.bellBadge} accessible={false}>
+                    <Text style={styles.bellBadgeText}>{unreadCount > 9 ? "9+" : unreadCount}</Text>
+                  </View>
+                ) : null}
+              </Pressable>
+            </View>
           </View>
         ) : null}
 
@@ -212,11 +232,11 @@ export default function HomeScreen() {
           </>
         ) : null}
 
-        {isAuthenticatedView && role === "student" ? (
+        {isAuthenticatedView && role === "student" && !notificationsEnabled ? (
           <View style={styles.notificationCard}>
-            <View style={styles.notificationIcon}><MaterialIcons name={notificationsEnabled ? "notifications-active" : "notifications-none"} size={22} color={skyText} /></View>
+            <View style={styles.notificationIcon}><MaterialIcons name="notifications-none" size={22} color={skyText} /></View>
             <View style={styles.notificationCopy}><Text style={styles.notificationTitle}>التنبيهات اليومية</Text><Text style={styles.notificationText}>{notificationMessage}</Text></View>
-            <Pressable disabled={notificationBusy} onPress={enableNotifications} style={styles.notificationButton}><Text style={styles.notificationButtonText}>{notificationBusy ? "جارٍ..." : notificationsEnabled ? "تحديث" : "تفعيل"}</Text></Pressable>
+            <Pressable disabled={notificationBusy} onPress={enableNotifications} style={styles.notificationButton}><Text style={styles.notificationButtonText}>{notificationBusy ? "جارٍ..." : "تفعيل"}</Text></Pressable>
           </View>
         ) : null}
 
@@ -297,6 +317,8 @@ function fallbackSessionStart(elapsedSeconds: number) {
 function StudentPanel({ allTasks, subjects, getSubject, toggleTask, logTaskMinutes }: TaskViewProps) {
   const router = useRouter();
   const utils = trpc.useUtils();
+  const { width } = useWindowDimensions();
+  const isWideDesktop = width >= 1024;
   const todayKey = useMemo(() => toLocalDateKey(new Date()), []);
   const [selectedDate, setSelectedDate] = useState<string>(todayKey);
   const [filters, setFilters] = useState<StudentTaskFilters>(DEFAULT_STUDENT_TASK_FILTERS);
@@ -307,6 +329,8 @@ function StudentPanel({ allTasks, subjects, getSubject, toggleTask, logTaskMinut
   const [running, setRunning] = useState(false);
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
   const [sessionStartedAt, setSessionStartedAt] = useState<Date | null>(null);
+  const [pomodoroTask, setPomodoroTask] = useState<ReturnType<typeof useStudy>["tasks"][number] | null>(null);
+  const [secondaryTab, setSecondaryTab] = useState<"timetable" | "plan" | "mistakes">("timetable");
   const timerHydratedRef = useRef(false);
 
   const selectedDayOfWeek = useMemo(() => dayOfWeekFromDateKey(selectedDate), [selectedDate]);
@@ -318,6 +342,10 @@ function StudentPanel({ allTasks, subjects, getSubject, toggleTask, logTaskMinut
     { enabled: !DEMO_MODE, retry: false },
   );
   const studentLiveQuery = trpc.liveClassroom.listForStudent.useQuery(undefined, {
+    enabled: !DEMO_MODE,
+    retry: false,
+  });
+  const weaknessQuery = trpc.aiTutor.weaknessReport.useQuery(undefined, {
     enabled: !DEMO_MODE,
     retry: false,
   });
@@ -571,6 +599,521 @@ function StudentPanel({ allTasks, subjects, getSubject, toggleTask, logTaskMinut
     });
   }, [selectedDate, studentExamsQuery.data]);
 
+  const streak = useMemo(() => computeStudyStreak(allTasks, todayKey), [allTasks, todayKey]);
+  const studentBadges = useMemo(
+    () =>
+      computeStudentBadges({
+        streak,
+        todayCompletionPercent: dayMetrics.completionPercent,
+        studiedMinutesToday: displayLoggedMinutes,
+        liveSessionsAttended: (studentLiveQuery.data ?? []).filter((s) => s.status === "ended" || s.status === "live").length,
+        masteredLessonsCount: weaknessQuery.data?.masteredLessons.length ?? 0,
+      }),
+    [dayMetrics.completionPercent, displayLoggedMinutes, streak, studentLiveQuery.data, weaknessQuery.data?.masteredLessons.length],
+  );
+  const examReadiness = useMemo(
+    () =>
+      computeUpcomingExamReadiness(
+        (studentExamsQuery.data ?? []) as {
+          id: string;
+          title?: string | null;
+          subjectName?: string | null;
+          opensAt?: string | Date | null;
+          scheduledAt?: string | Date | null;
+          weekEnd?: string | null;
+          attemptStatus?: string | null;
+        }[],
+        allTasks,
+        (subId) => getSubject(subId).name,
+        todayKey,
+      ),
+    [allTasks, getSubject, studentExamsQuery.data, todayKey],
+  );
+
+  const savePomodoroSession = async (taskId: string, focusedSeconds: number, markCompleted: boolean) => {
+    const minutes = Math.max(focusedSeconds > 0 ? 1 : 0, Math.round(focusedSeconds / 60));
+    if (!DEMO_MODE && (focusedSeconds > 0 || markCompleted)) {
+      try {
+        await recordSessionMutation.mutateAsync({
+          taskId,
+          startedAt: new Date(Date.now() - Math.max(focusedSeconds, 60) * 1000),
+          durationSeconds: Math.max(focusedSeconds, markCompleted ? 60 : 0),
+          markCompleted,
+        });
+        await Promise.all([
+          utils.tasks.myTasks.invalidate(),
+          utils.learning.studentSummary.invalidate(),
+          utils.learning.dailyStudyPlan.invalidate(),
+        ]);
+        return;
+      } catch {
+        // fallback below
+      }
+    }
+    if (minutes > 0 || markCompleted) {
+      logTaskMinutes(taskId, minutes, markCompleted ? "completed" : undefined);
+    }
+  };
+
+  const openTaskInAiTutor = (task: ReturnType<typeof useStudy>["tasks"][number]) => {
+    const sub = getSubject(task.subjectId);
+    const lessonQ = encodeURIComponent(task.lessonTitle || task.title);
+    const subQ = encodeURIComponent(sub.name);
+    router.push(`/ai-tutor?service=explain&subjectName=${subQ}&lessonTitle=${lessonQ}` as Href);
+  };
+
+  const summaryAndGoalBlock = (
+    <>
+      <View style={styles.heroCard}>
+        <View style={styles.heroText}>
+          <Text style={styles.eyebrow}>
+            {isTodaySelected ? "ملخص إنجازك اليوم" : `ملخص مهام تاريخ ${selectedDate}`}
+          </Text>
+          <Text style={styles.heroTitle}>
+            {dayMetrics.totalCount === 0
+              ? "لا توجد مهام مجدولة\nفي هذا التاريخ"
+              : dayMetrics.completionPercent === 100
+                ? "أحسنت! أنجزت\nجميع مهام هذا اليوم"
+                : "خطوة منظمة اليوم،\nفرق كبير غدًا"}
+          </Text>
+          <Text style={styles.heroCaption}>
+            مسجّل {displayLoggedMinutes} د · متبقٍ {dayMetrics.remainingScheduledMinutes} د مذاكرة
+            {isTodaySelected && summary ? ` · واجبات ${summary.homeworkPercent}%` : ""}
+          </Text>
+        </View>
+        <View style={styles.ring} accessible={false}>
+          <Text style={styles.ringNumber}>{dayMetrics.completionPercent}%</Text>
+          <Text style={styles.ringLabel}>إنجاز</Text>
+        </View>
+      </View>
+      <View style={styles.progressTrack} accessible={false}>
+        <View style={[styles.progressFill, { width: `${dayMetrics.totalCount ? Math.max(dayMetrics.completionPercent, 4) : 0}%` }]} />
+      </View>
+      <View style={styles.summaryGrid}>
+        <View style={styles.summaryPill}>
+          <Text style={[styles.summaryPillNum, { color: "#16865A" }]}>{dayMetrics.completedCount}</Text>
+          <Text style={styles.summaryPillLabel}>مكتملة</Text>
+        </View>
+        <View style={styles.summaryPill}>
+          <Text style={[styles.summaryPillNum, { color: skyText }]}>{dayMetrics.inProgressCount}</Text>
+          <Text style={styles.summaryPillLabel}>قيد التنفيذ</Text>
+        </View>
+        <View style={styles.summaryPill}>
+          <Text style={[styles.summaryPillNum, { color: ink }]}>{dayMetrics.remainingCount}</Text>
+          <Text style={styles.summaryPillLabel}>متبقية</Text>
+        </View>
+        <View style={styles.summaryPill}>
+          <Text style={[styles.summaryPillNum, { color: dayMetrics.overdueCount > 0 ? "#B42318" : muted }]}>
+            {dayMetrics.overdueCount}
+          </Text>
+          <Text style={styles.summaryPillLabel}>متأخرة</Text>
+        </View>
+      </View>
+
+      {summary && isTodaySelected ? (
+        <View style={styles.goalCard}>
+          <View style={styles.progressMeta}>
+            <Text style={styles.timerTitle}>هدف المذاكرة اليومي</Text>
+            <Text style={styles.metaText}>
+              {summary.studiedMinutesToday} / {summary.dailyStudyGoalMinutes} دقيقة ({summary.goalPercent}%)
+            </Text>
+          </View>
+          <View style={styles.progressTrack}>
+            <View style={[styles.progressFill, { width: `${Math.max(summary.goalPercent, 4)}%`, backgroundColor: "#16865A" }]} />
+          </View>
+          <View style={styles.goalChipsRow}>
+            {[60, 90, 120, 150].map((goal) => (
+              <Pressable
+                key={goal}
+                onPress={() =>
+                  setGoalMutation.mutate(
+                    { dailyGoalMinutes: goal },
+                    { onSuccess: () => void summaryQuery.refetch() },
+                  )
+                }
+                style={[styles.selectorChip, summary.dailyStudyGoalMinutes === goal && styles.selectorChipActive]}
+              >
+                <Text style={[styles.selectorText, summary.dailyStudyGoalMinutes === goal && styles.selectorTextActive]}>
+                  {goal} د
+                </Text>
+              </Pressable>
+            ))}
+          </View>
+        </View>
+      ) : null}
+    </>
+  );
+
+  const timerAndFocusBlock = activeTimerTask ? (
+    <View style={styles.timerCard}>
+      <View style={styles.timerHeader}>
+        <View style={styles.timerCopy}>
+          <Text style={styles.timerTitle}>
+            مؤقت المذاكرة {running ? "· يعمل الآن (محفوظ تلقائياً)" : "· جاهز للتركيز"}
+          </Text>
+          <Text style={styles.timerTaskName} numberOfLines={1}>
+            {activeTimerTask.title} · الهدف {activeTimerTask.duration} د
+          </Text>
+        </View>
+        <Text style={styles.timerClock}>{formatTimer(elapsedSeconds)}</Text>
+      </View>
+      {openTasks.length > 1 ? (
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.timerTasksRow}>
+          {openTasks.map((task) => (
+            <Pressable
+              key={task.id}
+              onPress={() => {
+                setTimerTaskId(task.id);
+                setRunning(false);
+                setElapsedSeconds(0);
+                setSessionStartedAt(null);
+                void clearPersistedTimerState();
+              }}
+              style={[styles.selectorChip, activeTimerTask.id === task.id && styles.selectorChipActive]}
+            >
+              <Text style={[styles.selectorText, activeTimerTask.id === task.id && styles.selectorTextActive]}>{task.title}</Text>
+            </Pressable>
+          ))}
+        </ScrollView>
+      ) : null}
+      <View style={styles.timerActions}>
+        <Pressable onPress={toggleTimerRunning} style={styles.timerPrimaryBtn} accessibilityRole="button">
+          <MaterialIcons name={running ? "pause" : "play-arrow"} size={17} color="#fff" />
+          <Text style={styles.timerPrimaryText}>{running ? "إيقاف مؤقت" : elapsedSeconds > 0 ? "استئناف" : "بدء المذاكرة"}</Text>
+        </Pressable>
+        <Pressable
+          onPress={() => setPomodoroTask(activeTimerTask)}
+          style={styles.pomodoroLaunchBtn}
+          accessibilityRole="button"
+        >
+          <MaterialIcons name="center-focus-strong" size={16} color={navy} />
+          <Text style={styles.pomodoroLaunchText}>وضع التركيز</Text>
+        </Pressable>
+        {elapsedSeconds > 0 ? (
+          <>
+            <Pressable onPress={() => void finishTimer(false)} disabled={recordSessionMutation.isPending} style={styles.timerSecondaryBtn} accessibilityRole="button">
+              <Text style={styles.timerSecondaryText}>حفظ</Text>
+            </Pressable>
+            <Pressable onPress={() => void finishTimer(true)} disabled={recordSessionMutation.isPending} style={styles.timerCompleteBtn} accessibilityRole="button">
+              <Text style={styles.timerCompleteText}>إنهاء</Text>
+            </Pressable>
+          </>
+        ) : null}
+      </View>
+    </View>
+  ) : null;
+
+  const tasksSectionBlock = (
+    <>
+      <View style={[styles.sectionHeader, { marginTop: 8 }]}>
+        <View>
+          <Text style={styles.sectionTitle}>
+            {isTodaySelected ? `مهامي اليوم (${dayMetrics.totalCount})` : `مهام ${selectedDate} (${dayMetrics.totalCount})`}
+          </Text>
+          <Text style={styles.sectionSubtitle}>مرتبطة بالتاريخ المختار والدروس المعتمدة من المعلم</Text>
+        </View>
+        <View style={styles.countPill} accessible={false}><Text style={styles.countPillText}>{filteredTasks.length}</Text></View>
+      </View>
+
+      {/* شريط البحث + التصفية الذكية */}
+      <View style={styles.filterBox}>
+        <View style={styles.searchRow}>
+          <TextInput
+            value={filters.search}
+            onChangeText={(text) => setFilters((prev) => ({ ...prev, search: text }))}
+            placeholder="ابحث عن مهمة أو اسم درس أو مادة..."
+            placeholderTextColor={muted}
+            style={styles.searchInput}
+            textAlign="right"
+            accessibilityLabel="البحث عن مهمة أو درس"
+          />
+          <Pressable
+            onPress={() => setShowAdvancedFilters((v) => !v)}
+            style={[styles.filterToggleBtn, (showAdvancedFilters || activeFilterCount > 0) && styles.filterToggleBtnActive]}
+            accessibilityRole="button"
+            accessibilityLabel="تصفية متقدمة حسب المادة والأولوية والنوع"
+          >
+            <MaterialIcons
+              name="filter-list"
+              size={18}
+              color={showAdvancedFilters || activeFilterCount > 0 ? "#fff" : navy}
+            />
+            <Text
+              style={[
+                styles.filterToggleText,
+                (showAdvancedFilters || activeFilterCount > 0) && styles.filterToggleTextActive,
+              ]}
+            >
+              {activeFilterCount > 0 ? `تصفية (${activeFilterCount})` : "تصفية"}
+            </Text>
+          </Pressable>
+        </View>
+
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.statusTabsRow}>
+          {STATUS_FILTER_OPTIONS.map((opt) => (
+            <Pressable
+              key={opt.value}
+              onPress={() => setFilters((prev) => ({ ...prev, status: opt.value }))}
+              style={[styles.selectorChip, filters.status === opt.value && styles.selectorChipActive]}
+              accessibilityRole="tab"
+              accessibilityState={{ selected: filters.status === opt.value }}
+            >
+              <Text style={[styles.selectorText, filters.status === opt.value && styles.selectorTextActive]}>
+                {opt.label}
+              </Text>
+            </Pressable>
+          ))}
+        </ScrollView>
+
+        {showAdvancedFilters ? (
+          <View style={styles.advancedFilterCard}>
+            <SelectDropdown
+              label="تصفية حسب المادة الدراسية"
+              placeholder="كل المواد الدراسية"
+              searchable
+              value={filters.subjectId ?? "__all__"}
+              onChange={(val) => setFilters((prev) => ({ ...prev, subjectId: val === "__all__" ? null : val }))}
+              options={[
+                { value: "__all__", label: "كل المواد الدراسية" },
+                ...subjects.map((sub) => ({
+                  value: sub.id,
+                  label: sub.name,
+                  color: sub.color,
+                })),
+              ]}
+            />
+            <Text style={styles.formLabel}>الأولوية</Text>
+            <View style={styles.selectorRow}>
+              {(["all", "عالية", "متوسطة", "منخفضة"] as const).map((p) => (
+                <Pressable
+                  key={p}
+                  onPress={() => setFilters((prev) => ({ ...prev, priority: p }))}
+                  style={[styles.selectorChip, filters.priority === p && styles.selectorChipActive]}
+                >
+                  <Text style={[styles.selectorText, filters.priority === p && styles.selectorTextActive]}>
+                    {p === "all" ? "الكل" : p}
+                  </Text>
+                </Pressable>
+              ))}
+            </View>
+            <Text style={styles.formLabel}>نوع المهمة</Text>
+            <View style={styles.selectorRow}>
+              {(["all", "درس", "واجب", "امتحان"] as const).map((tp) => (
+                <Pressable
+                  key={tp}
+                  onPress={() => setFilters((prev) => ({ ...prev, type: tp }))}
+                  style={[styles.selectorChip, filters.type === tp && styles.selectorChipActive]}
+                >
+                  <Text style={[styles.selectorText, filters.type === tp && styles.selectorTextActive]}>
+                    {tp === "all" ? "الكل" : tp}
+                  </Text>
+                </Pressable>
+              ))}
+            </View>
+            <Text style={styles.formLabel}>التصنيف التعليمي</Text>
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.statusTabsRow}>
+              {["الكل", ...HOMEWORK_CATEGORIES].map((cat) => (
+                <Pressable
+                  key={cat}
+                  onPress={() => setFilters((prev) => ({ ...prev, category: cat }))}
+                  style={[styles.selectorChip, filters.category === cat && styles.selectorChipActive]}
+                >
+                  <Text style={[styles.selectorText, filters.category === cat && styles.selectorTextActive]}>
+                    {cat}
+                  </Text>
+                </Pressable>
+              ))}
+            </ScrollView>
+            {activeFilterCount > 0 ? (
+              <Pressable
+                onPress={() => setFilters(DEFAULT_STUDENT_TASK_FILTERS)}
+                style={styles.resetFilterBtn}
+                accessibilityRole="button"
+              >
+                <Text style={styles.resetFilterText}>إعادة ضبط جميع الفلاتر</Text>
+              </Pressable>
+            ) : null}
+          </View>
+        ) : null}
+      </View>
+
+      <View style={styles.taskList}>
+        {filteredTasks.length ? (
+          filteredTasks.map((task) => {
+            const isExpanded = expandedTaskId === task.id;
+            return (
+              <View key={task.id}>
+                <TaskCard task={task} subject={getSubject(task.subjectId)} onPress={() => toggleTask(task.id)} />
+                <View style={styles.taskManageRow}>
+                  <Pressable
+                    onPress={() => openTaskInAiTutor(task)}
+                    style={styles.taskAiBtn}
+                    accessibilityRole="button"
+                  >
+                    <MaterialIcons name="auto-awesome" size={14} color="#7A4F00" />
+                    <Text style={styles.taskAiBtnText}>اشرح لي</Text>
+                  </Pressable>
+                  <Pressable
+                    onPress={() => setExpandedTaskId(isExpanded ? null : task.id)}
+                    style={styles.timerSecondaryBtn}
+                    accessibilityRole="button"
+                  >
+                    <Text style={styles.timerSecondaryText}>
+                      {isExpanded ? "إخفاء التفاصيل" : "التفاصيل"}
+                    </Text>
+                  </Pressable>
+                  {task.status !== "completed" ? (
+                    <>
+                      <Pressable
+                        onPress={() => setPomodoroTask(task)}
+                        style={styles.pomodoroMiniBtn}
+                        accessibilityRole="button"
+                      >
+                        <Text style={styles.pomodoroMiniText}>تركيز</Text>
+                      </Pressable>
+                      <Pressable
+                        onPress={() => setRescheduleTarget(task)}
+                        style={styles.timerSecondaryBtn}
+                        accessibilityRole="button"
+                      >
+                        <Text style={styles.timerSecondaryText}>تأجيل</Text>
+                      </Pressable>
+                      <Pressable
+                        onPress={() => void completeTaskQuick(task.id)}
+                        style={styles.timerCompleteBtn}
+                        accessibilityRole="button"
+                      >
+                        <Text style={styles.timerCompleteText}>إنهاء</Text>
+                      </Pressable>
+                    </>
+                  ) : null}
+                </View>
+                {isExpanded ? (
+                  <TaskDetailAndReviewCard
+                    task={task}
+                    onSaveAttachment={!DEMO_MODE ? (id, url) => void saveAttachment(id, url) : undefined}
+                  />
+                ) : null}
+              </View>
+            );
+          })
+        ) : (
+          <View style={styles.emptyTasksCard}>
+            <MaterialIcons name="event-available" size={28} color={skyText} />
+            <Text style={styles.emptyTasksTitle}>
+              {activeFilterCount > 0
+                ? "لا توجد مهام مطابقة للتصفية الحالية"
+                : `لا توجد مهام مجدولة في ${selectedDate}`}
+            </Text>
+            <Text style={styles.emptyTasksSub}>
+              {activeFilterCount > 0
+                ? "جرّب مسح بعض الفلاتر أو البحث بكلمة أخرى."
+                : "اختر تاريخاً آخر من التقويم أو راجع دروسك السابقة."}
+            </Text>
+            {activeFilterCount > 0 ? (
+              <Pressable onPress={() => setFilters(DEFAULT_STUDENT_TASK_FILTERS)} style={styles.timerPrimaryBtn}>
+                <Text style={styles.timerPrimaryText}>عرض كل مهام اليوم</Text>
+              </Pressable>
+            ) : !isTodaySelected ? (
+              <Pressable onPress={() => setSelectedDate(todayKey)} style={styles.timerPrimaryBtn}>
+                <Text style={styles.timerPrimaryText}>العودة إلى اليوم الحالي</Text>
+              </Pressable>
+            ) : null}
+          </View>
+        )}
+      </View>
+    </>
+  );
+
+  const secondaryTabsBlock = (
+    <View style={styles.secondaryTabsShell}>
+      <View style={styles.secondaryTabsBar} accessibilityRole="tablist">
+        {(
+          [
+            { id: "timetable", label: "جدولي المدرسي", icon: "schedule" },
+            { id: "plan", label: "خطتي المنزلية", icon: "event-note" },
+            { id: "mistakes", label: "دفتر أخطائي", icon: "menu-book" },
+          ] as const
+        ).map((tab) => {
+          const active = secondaryTab === tab.id;
+          return (
+            <Pressable
+              key={tab.id}
+              onPress={() => setSecondaryTab(tab.id)}
+              style={[styles.secondaryTabPill, active && styles.secondaryTabPillActive]}
+              accessibilityRole="tab"
+              accessibilityState={{ selected: active }}
+            >
+              <MaterialIcons name={tab.icon} size={15} color={active ? "#FFFFFF" : navy} />
+              <Text style={[styles.secondaryTabText, active && { color: "#FFFFFF" }]}>{tab.label}</Text>
+            </Pressable>
+          );
+        })}
+      </View>
+
+      {secondaryTab === "timetable" && !DEMO_MODE ? (
+        <TodayTimetableCard
+          title={isTodaySelected ? "جدولي المدرسي اليوم" : `جدول الحصص (${selectedDate})`}
+          selectedDay={selectedDayOfWeek}
+          onSelectDay={(targetDow) => {
+            const delta = targetDow - selectedDayOfWeek;
+            setSelectedDate(shiftDateKey(selectedDate, delta));
+          }}
+          slots={(timetableQuery.data?.slots ?? []) as TimetableSlotView[]}
+          loading={timetableQuery.isLoading}
+        />
+      ) : null}
+
+      {secondaryTab === "plan" ? (
+        <SmartDailyPlanCard
+          compact
+          selectedDate={selectedDate}
+          onStartTaskTimer={(id) => startTaskInTimer(id)}
+        />
+      ) : null}
+
+      {secondaryTab === "mistakes" ? (
+        <StudentMistakeNotebookCard
+          confirmedWeakTopics={weaknessQuery.data?.confirmedWeakTopics ?? []}
+          watchTopics={weaknessQuery.data?.watchTopics ?? []}
+          masteredCount={weaknessQuery.data?.masteredLessons.length ?? 0}
+        />
+      ) : null}
+    </View>
+  );
+
+  const aiQuickCard = (
+    <View style={styles.aiShortcutCard}>
+      <View style={styles.aiShortcutHeader}>
+        <View style={styles.aiShortcutCopy}>
+          <Text style={styles.aiShortcutTitle}>المعلم الذكي AI — معلمك الخصوصي</Text>
+          <Text style={styles.aiShortcutSub}>
+            اشرح دروسك، ارفع صورة مسألة، أو اختبر نفسك حتى الإتقان.
+          </Text>
+        </View>
+        <View style={styles.aiShortcutIcon} accessible={false}>
+          <MaterialIcons name="auto-awesome" size={22} color="#fff" />
+        </View>
+      </View>
+      <View style={styles.aiShortcutBtns}>
+        <Pressable
+          onPress={() => router.push("/ai-tutor?service=explain" as Href)}
+          style={[styles.timerPrimaryBtn, { flex: 1 }]}
+          accessibilityRole="button"
+        >
+          <Text style={styles.timerPrimaryText}>اشرح لي الدرس</Text>
+        </Pressable>
+        <Pressable
+          onPress={() => router.push("/ai-tutor?service=mastery_loop" as Href)}
+          style={[styles.timerCompleteBtn, { flex: 1 }]}
+          accessibilityRole="button"
+        >
+          <Text style={styles.timerCompleteText}>اختبرني حتى أتقن</Text>
+        </Pressable>
+      </View>
+    </View>
+  );
+
   return <>
     <SmartCalendarBar
       selectedDate={selectedDate}
@@ -638,404 +1181,53 @@ function StudentPanel({ allTasks, subjects, getSubject, toggleTask, logTaskMinut
       </Pressable>
     ) : null}
 
-    <View style={styles.heroCard}>
-      <View style={styles.heroText}>
-        <Text style={styles.eyebrow}>
-          {isTodaySelected ? "ملخص إنجازك اليوم" : `ملخص مهام تاريخ ${selectedDate}`}
-        </Text>
-        <Text style={styles.heroTitle}>
-          {dayMetrics.totalCount === 0
-            ? "لا توجد مهام مجدولة\nفي هذا التاريخ"
-            : dayMetrics.completionPercent === 100
-              ? "أحسنت! أنجزت\nجميع مهام هذا اليوم"
-              : "خطوة منظمة اليوم،\nفرق كبير غدًا"}
-        </Text>
-        <Text style={styles.heroCaption}>
-          مسجّل {displayLoggedMinutes} د · متبقٍ {dayMetrics.remainingScheduledMinutes} د مذاكرة
-          {isTodaySelected && summary ? ` · واجبات ${summary.homeworkPercent}%` : ""}
-        </Text>
-      </View>
-      <View style={styles.ring} accessible={false}>
-        <Text style={styles.ringNumber}>{dayMetrics.completionPercent}%</Text>
-        <Text style={styles.ringLabel}>إنجاز</Text>
-      </View>
-    </View>
-    <View style={styles.progressTrack} accessible={false}>
-      <View style={[styles.progressFill, { width: `${dayMetrics.totalCount ? Math.max(dayMetrics.completionPercent, 4) : 0}%` }]} />
-    </View>
-    <View style={styles.summaryGrid}>
-      <View style={styles.summaryPill}>
-        <Text style={[styles.summaryPillNum, { color: "#16865A" }]}>{dayMetrics.completedCount}</Text>
-        <Text style={styles.summaryPillLabel}>مكتملة</Text>
-      </View>
-      <View style={styles.summaryPill}>
-        <Text style={[styles.summaryPillNum, { color: skyText }]}>{dayMetrics.inProgressCount}</Text>
-        <Text style={styles.summaryPillLabel}>قيد التنفيذ</Text>
-      </View>
-      <View style={styles.summaryPill}>
-        <Text style={[styles.summaryPillNum, { color: ink }]}>{dayMetrics.remainingCount}</Text>
-        <Text style={styles.summaryPillLabel}>متبقية</Text>
-      </View>
-      <View style={styles.summaryPill}>
-        <Text style={[styles.summaryPillNum, { color: dayMetrics.overdueCount > 0 ? "#B42318" : muted }]}>
-          {dayMetrics.overdueCount}
-        </Text>
-        <Text style={styles.summaryPillLabel}>متأخرة</Text>
-      </View>
-    </View>
+    {isWideDesktop ? (
+      <View style={styles.desktopSplitGrid}>
+        {/* العمود الرئيسي: مهام اليوم فوراً ثم التبويبات المدمجة (الجدول / الخطة / دفتر الأخطاء) */}
+        <View style={styles.desktopMainCol}>
+          {tasksSectionBlock}
+          {secondaryTabsBlock}
+        </View>
 
-    {summary && isTodaySelected ? (
-      <View style={styles.goalCard}>
-        <View style={styles.progressMeta}>
-          <Text style={styles.timerTitle}>هدف المذاكرة اليومي</Text>
-          <Text style={styles.metaText}>
-            {summary.studiedMinutesToday} / {summary.dailyStudyGoalMinutes} دقيقة ({summary.goalPercent}%)
-          </Text>
-        </View>
-        <View style={styles.progressTrack}>
-          <View style={[styles.progressFill, { width: `${Math.max(summary.goalPercent, 4)}%`, backgroundColor: "#16865A" }]} />
-        </View>
-        <View style={styles.goalChipsRow}>
-          {[60, 90, 120, 150].map((goal) => (
-            <Pressable
-              key={goal}
-              onPress={() =>
-                setGoalMutation.mutate(
-                  { dailyGoalMinutes: goal },
-                  { onSuccess: () => void summaryQuery.refetch() },
-                )
-              }
-              style={[styles.selectorChip, summary.dailyStudyGoalMinutes === goal && styles.selectorChipActive]}
-            >
-              <Text style={[styles.selectorText, summary.dailyStudyGoalMinutes === goal && styles.selectorTextActive]}>
-                {goal} د
-              </Text>
-            </Pressable>
-          ))}
+        {/* العمود المساعد: الإنجاز + المؤقت + سلسلة الالتزام والاختبار القادم + المساعد الذكي */}
+        <View style={styles.desktopSideCol}>
+          {summaryAndGoalBlock}
+          {timerAndFocusBlock}
+          <StudentStreakAndReadinessCard
+            streak={streak}
+            badges={studentBadges}
+            examReadiness={examReadiness}
+          />
+          <SmartStudentAssistantCard
+            tasks={allTasks}
+            todayKey={todayKey}
+            onStartTaskTimer={(id) => startTaskInTimer(id)}
+            onJumpToDate={(dateKey) => setSelectedDate(dateKey)}
+          />
+          {aiQuickCard}
         </View>
       </View>
-    ) : null}
-
-    <SmartStudentAssistantCard
-      tasks={allTasks}
-      todayKey={todayKey}
-      onStartTaskTimer={(id) => startTaskInTimer(id)}
-      onJumpToDate={(dateKey) => setSelectedDate(dateKey)}
-    />
-
-    <View style={styles.aiShortcutCard}>
-      <View style={styles.aiShortcutHeader}>
-        <View style={styles.aiShortcutCopy}>
-          <Text style={styles.aiShortcutTitle}>المعلم الذكي AI — معلمك الخصوصي</Text>
-          <Text style={styles.aiShortcutSub}>
-            اشرح دروسك، راجع بالبطاقات، أو اختبر نفسك حتى تتقن الدرس.
-          </Text>
-        </View>
-        <View style={styles.aiShortcutIcon} accessible={false}>
-          <MaterialIcons name="auto-awesome" size={22} color="#fff" />
-        </View>
-      </View>
-      <View style={styles.aiShortcutBtns}>
-        <Pressable
-          onPress={() => router.push("/ai-tutor?service=explain" as Href)}
-          style={[styles.timerPrimaryBtn, { flex: 1 }]}
-          accessibilityRole="button"
-        >
-          <Text style={styles.timerPrimaryText}>اشرح لي الدرس</Text>
-        </Pressable>
-        <Pressable
-          onPress={() => router.push("/ai-tutor?service=mastery_loop" as Href)}
-          style={[styles.timerCompleteBtn, { flex: 1 }]}
-          accessibilityRole="button"
-        >
-          <Text style={styles.timerCompleteText}>اختبرني حتى أتقن</Text>
-        </Pressable>
-      </View>
-    </View>
-
-    {!DEMO_MODE ? (
-      <TodayTimetableCard
-        title={isTodaySelected ? "جدولي المدرسي اليوم" : `جدول الحصص (${selectedDate})`}
-        selectedDay={selectedDayOfWeek}
-        onSelectDay={(targetDow) => {
-          const delta = targetDow - selectedDayOfWeek;
-          setSelectedDate(shiftDateKey(selectedDate, delta));
-        }}
-        slots={(timetableQuery.data?.slots ?? []) as TimetableSlotView[]}
-        loading={timetableQuery.isLoading}
-      />
-    ) : null}
-
-    <SmartDailyPlanCard
-      compact
-      selectedDate={selectedDate}
-      onStartTaskTimer={(id) => startTaskInTimer(id)}
-    />
-
-    {activeTimerTask ? (
-      <View style={styles.timerCard}>
-        <View style={styles.timerHeader}>
-          <View style={styles.timerCopy}>
-            <Text style={styles.timerTitle}>
-              مؤقت المذاكرة {running ? "· يعمل الآن (محفوظ تلقائياً)" : "· مرتبط بالمهام"}
-            </Text>
-            <Text style={styles.timerTaskName} numberOfLines={1}>
-              {activeTimerTask.title} · الهدف {activeTimerTask.duration} د
-            </Text>
-          </View>
-          <Text style={styles.timerClock}>{formatTimer(elapsedSeconds)}</Text>
-        </View>
-        {openTasks.length > 1 ? (
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.timerTasksRow}>
-            {openTasks.map((task) => (
-              <Pressable
-                key={task.id}
-                onPress={() => {
-                  setTimerTaskId(task.id);
-                  setRunning(false);
-                  setElapsedSeconds(0);
-                  setSessionStartedAt(null);
-                  void clearPersistedTimerState();
-                }}
-                style={[styles.selectorChip, activeTimerTask.id === task.id && styles.selectorChipActive]}
-              >
-                <Text style={[styles.selectorText, activeTimerTask.id === task.id && styles.selectorTextActive]}>{task.title}</Text>
-              </Pressable>
-            ))}
-          </ScrollView>
-        ) : null}
-        <View style={styles.timerActions}>
-          <Pressable
-            onPress={toggleTimerRunning}
-            style={styles.timerPrimaryBtn}
-            accessibilityRole="button"
-          >
-            <MaterialIcons name={running ? "pause" : "play-arrow"} size={17} color="#fff" />
-            <Text style={styles.timerPrimaryText}>{running ? "إيقاف مؤقت" : elapsedSeconds > 0 ? "استئناف" : "بدء المذاكرة"}</Text>
-          </Pressable>
-          {elapsedSeconds > 0 ? (
-            <>
-              <Pressable onPress={() => void finishTimer(false)} disabled={recordSessionMutation.isPending} style={styles.timerSecondaryBtn} accessibilityRole="button">
-                <Text style={styles.timerSecondaryText}>حفظ الوقت</Text>
-              </Pressable>
-              <Pressable onPress={() => void finishTimer(true)} disabled={recordSessionMutation.isPending} style={styles.timerCompleteBtn} accessibilityRole="button">
-                <Text style={styles.timerCompleteText}>إنهاء المهمة</Text>
-              </Pressable>
-            </>
-          ) : null}
-        </View>
-      </View>
-    ) : null}
-
-    <View style={styles.sectionHeader}>
-      <View>
-        <Text style={styles.sectionTitle}>
-          {isTodaySelected ? `مهامي المنزلية (${dayMetrics.totalCount})` : `مهام ${selectedDate} (${dayMetrics.totalCount})`}
-        </Text>
-        <Text style={styles.sectionSubtitle}>مرتبطة بالتاريخ المختار والدروس المعتمدة من المعلم</Text>
-      </View>
-      <View style={styles.countPill} accessible={false}><Text style={styles.countPillText}>{filteredTasks.length}</Text></View>
-    </View>
-
-    {/* شريط البحث + التصفية الذكية */}
-    <View style={styles.filterBox}>
-      <View style={styles.searchRow}>
-        <TextInput
-          value={filters.search}
-          onChangeText={(text) => setFilters((prev) => ({ ...prev, search: text }))}
-          placeholder="ابحث عن مهمة أو اسم درس أو مادة..."
-          placeholderTextColor={muted}
-          style={styles.searchInput}
-          textAlign="right"
-          accessibilityLabel="البحث عن مهمة أو درس"
+    ) : (
+      <>
+        {summaryAndGoalBlock}
+        {timerAndFocusBlock}
+        {tasksSectionBlock}
+        {secondaryTabsBlock}
+        <StudentStreakAndReadinessCard
+          streak={streak}
+          badges={studentBadges}
+          examReadiness={examReadiness}
         />
-        <Pressable
-          onPress={() => setShowAdvancedFilters((v) => !v)}
-          style={[styles.filterToggleBtn, (showAdvancedFilters || activeFilterCount > 0) && styles.filterToggleBtnActive]}
-          accessibilityRole="button"
-          accessibilityLabel="تصفية متقدمة حسب المادة والأولوية والنوع"
-        >
-          <MaterialIcons
-            name="filter-list"
-            size={18}
-            color={showAdvancedFilters || activeFilterCount > 0 ? "#fff" : navy}
-          />
-          <Text
-            style={[
-              styles.filterToggleText,
-              (showAdvancedFilters || activeFilterCount > 0) && styles.filterToggleTextActive,
-            ]}
-          >
-            {activeFilterCount > 0 ? `تصفية (${activeFilterCount})` : "تصفية"}
-          </Text>
-        </Pressable>
-      </View>
+        <SmartStudentAssistantCard
+          tasks={allTasks}
+          todayKey={todayKey}
+          onStartTaskTimer={(id) => startTaskInTimer(id)}
+          onJumpToDate={(dateKey) => setSelectedDate(dateKey)}
+        />
+        {aiQuickCard}
+      </>
+    )}
 
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.statusTabsRow}>
-        {STATUS_FILTER_OPTIONS.map((opt) => (
-          <Pressable
-            key={opt.value}
-            onPress={() => setFilters((prev) => ({ ...prev, status: opt.value }))}
-            style={[styles.selectorChip, filters.status === opt.value && styles.selectorChipActive]}
-            accessibilityRole="tab"
-            accessibilityState={{ selected: filters.status === opt.value }}
-          >
-            <Text style={[styles.selectorText, filters.status === opt.value && styles.selectorTextActive]}>
-              {opt.label}
-            </Text>
-          </Pressable>
-        ))}
-      </ScrollView>
-
-      {showAdvancedFilters ? (
-        <View style={styles.advancedFilterCard}>
-          <SelectDropdown
-            label="تصفية حسب المادة الدراسية"
-            placeholder="كل المواد الدراسية"
-            searchable
-            value={filters.subjectId ?? "__all__"}
-            onChange={(val) => setFilters((prev) => ({ ...prev, subjectId: val === "__all__" ? null : val }))}
-            options={[
-              { value: "__all__", label: "كل المواد الدراسية" },
-              ...subjects.map((sub) => ({
-                value: sub.id,
-                label: sub.name,
-                color: sub.color,
-              })),
-            ]}
-          />
-          <Text style={styles.formLabel}>الأولوية</Text>
-          <View style={styles.selectorRow}>
-            {(["all", "عالية", "متوسطة", "منخفضة"] as const).map((p) => (
-              <Pressable
-                key={p}
-                onPress={() => setFilters((prev) => ({ ...prev, priority: p }))}
-                style={[styles.selectorChip, filters.priority === p && styles.selectorChipActive]}
-              >
-                <Text style={[styles.selectorText, filters.priority === p && styles.selectorTextActive]}>
-                  {p === "all" ? "الكل" : p}
-                </Text>
-              </Pressable>
-            ))}
-          </View>
-          <Text style={styles.formLabel}>نوع المهمة</Text>
-          <View style={styles.selectorRow}>
-            {(["all", "درس", "واجب", "امتحان"] as const).map((tp) => (
-              <Pressable
-                key={tp}
-                onPress={() => setFilters((prev) => ({ ...prev, type: tp }))}
-                style={[styles.selectorChip, filters.type === tp && styles.selectorChipActive]}
-              >
-                <Text style={[styles.selectorText, filters.type === tp && styles.selectorTextActive]}>
-                  {tp === "all" ? "الكل" : tp}
-                </Text>
-              </Pressable>
-            ))}
-          </View>
-          <Text style={styles.formLabel}>التصنيف التعليمي</Text>
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.statusTabsRow}>
-            {["الكل", ...HOMEWORK_CATEGORIES].map((cat) => (
-              <Pressable
-                key={cat}
-                onPress={() => setFilters((prev) => ({ ...prev, category: cat }))}
-                style={[styles.selectorChip, filters.category === cat && styles.selectorChipActive]}
-              >
-                <Text style={[styles.selectorText, filters.category === cat && styles.selectorTextActive]}>
-                  {cat}
-                </Text>
-              </Pressable>
-            ))}
-          </ScrollView>
-          {activeFilterCount > 0 ? (
-            <Pressable
-              onPress={() => setFilters(DEFAULT_STUDENT_TASK_FILTERS)}
-              style={styles.resetFilterBtn}
-              accessibilityRole="button"
-            >
-              <Text style={styles.resetFilterText}>إعادة ضبط جميع الفلاتر</Text>
-            </Pressable>
-          ) : null}
-        </View>
-      ) : null}
-    </View>
-
-    <View style={styles.taskList}>
-      {filteredTasks.length ? (
-        filteredTasks.map((task) => {
-          const isExpanded = expandedTaskId === task.id;
-          return (
-            <View key={task.id}>
-              <TaskCard task={task} subject={getSubject(task.subjectId)} onPress={() => toggleTask(task.id)} />
-              <View style={styles.taskManageRow}>
-                <Pressable
-                  onPress={() => setExpandedTaskId(isExpanded ? null : task.id)}
-                  style={styles.timerSecondaryBtn}
-                  accessibilityRole="button"
-                >
-                  <Text style={styles.timerSecondaryText}>
-                    {isExpanded ? "إخفاء التفاصيل" : "عرض التفاصيل"}
-                  </Text>
-                </Pressable>
-                {task.status !== "completed" ? (
-                  <>
-                    <Pressable
-                      onPress={() => startTaskInTimer(task.id)}
-                      style={styles.timerPrimaryBtn}
-                      accessibilityRole="button"
-                    >
-                      <Text style={styles.timerPrimaryText}>بدء المهمة</Text>
-                    </Pressable>
-                    <Pressable
-                      onPress={() => setRescheduleTarget(task)}
-                      style={styles.timerSecondaryBtn}
-                      accessibilityRole="button"
-                    >
-                      <Text style={styles.timerSecondaryText}>إعادة جدولة</Text>
-                    </Pressable>
-                    <Pressable
-                      onPress={() => void completeTaskQuick(task.id)}
-                      style={styles.timerCompleteBtn}
-                      accessibilityRole="button"
-                    >
-                      <Text style={styles.timerCompleteText}>إنهاء</Text>
-                    </Pressable>
-                  </>
-                ) : null}
-              </View>
-              {isExpanded ? (
-                <TaskDetailAndReviewCard
-                  task={task}
-                  onSaveAttachment={!DEMO_MODE ? (id, url) => void saveAttachment(id, url) : undefined}
-                />
-              ) : null}
-            </View>
-          );
-        })
-      ) : (
-        <View style={styles.emptyTasksCard}>
-          <MaterialIcons name="event-available" size={28} color={skyText} />
-          <Text style={styles.emptyTasksTitle}>
-            {activeFilterCount > 0
-              ? "لا توجد مهام مطابقة للتصفية الحالية"
-              : `لا توجد مهام مجدولة في ${selectedDate}`}
-          </Text>
-          <Text style={styles.emptyTasksSub}>
-            {activeFilterCount > 0
-              ? "جرّب مسح بعض الفلاتر أو البحث بكلمة أخرى."
-              : "اختر تاريخاً آخر من التقويم أو راجع دروسك السابقة."}
-          </Text>
-          {activeFilterCount > 0 ? (
-            <Pressable onPress={() => setFilters(DEFAULT_STUDENT_TASK_FILTERS)} style={styles.timerPrimaryBtn}>
-              <Text style={styles.timerPrimaryText}>عرض كل مهام اليوم</Text>
-            </Pressable>
-          ) : !isTodaySelected ? (
-            <Pressable onPress={() => setSelectedDate(todayKey)} style={styles.timerPrimaryBtn}>
-              <Text style={styles.timerPrimaryText}>العودة إلى اليوم الحالي</Text>
-            </Pressable>
-          ) : null}
-        </View>
-      )}
-    </View>
     <RescheduleTaskModal
       task={rescheduleTarget}
       allTasks={allTasks}
@@ -1043,10 +1235,18 @@ function StudentPanel({ allTasks, subjects, getSubject, toggleTask, logTaskMinut
       onClose={() => setRescheduleTarget(null)}
       onSaved={(plannedDate) => setSelectedDate(plannedDate)}
     />
-    <View style={styles.tipCard}>
-      <View style={styles.tipIcon} accessible={false}><MaterialIcons accessible={false} name="lightbulb" size={22} color="#946200" /></View>
-      <View style={styles.tipCopy}><Text style={styles.tipTitle}>نصيحة اليوم</Text><Text style={styles.tipText}>ابدأ بمراجعة دروس اليوم أولاً لتثبيت المعلومات ثم انتقل للواجبات التراكمية.</Text></View>
-    </View>
+
+    {pomodoroTask ? (
+      <StudentPomodoroModal
+        visible={Boolean(pomodoroTask)}
+        taskTitle={pomodoroTask.title}
+        subjectName={getSubject(pomodoroTask.subjectId).name}
+        onClose={() => setPomodoroTask(null)}
+        onCompleteSession={(focusedSec, markCompleted) => {
+          void savePomodoroSession(pomodoroTask.id, focusedSec, markCompleted);
+        }}
+      />
+    ) : null}
   </>;
 }
 
@@ -1769,9 +1969,23 @@ const styles = StyleSheet.create({
   timerSecondaryText: { color: skyText, fontSize: 11, fontWeight: "800" },
   timerCompleteBtn: { backgroundColor: "#E7F8F0", borderRadius: 10, paddingHorizontal: 12, paddingVertical: 8 },
   timerCompleteText: { color: "#126844", fontSize: 11, fontWeight: "800" },
-  taskManageRow: { flexDirection: "row", gap: 8, marginTop: 6, justifyContent: "flex-end" },
+  taskManageRow: { flexDirection: "row", flexWrap: "wrap", gap: 7, marginTop: 6, justifyContent: "flex-end" },
   inlineEditRow: { flexDirection: "row", alignItems: "center", gap: 7, marginTop: 6 },
   inlineEditInput: { flex: 1, height: 38, borderWidth: 1, borderColor: "#AEBCCD", borderRadius: 10, paddingHorizontal: 10, color: ink, fontSize: 12, backgroundColor: "#fff" },
   deleteTaskBtn: { backgroundColor: "#FFF5F5", borderRadius: 10, paddingHorizontal: 12, paddingVertical: 8, borderWidth: 1, borderColor: "#F2C6C2" },
   deleteTaskText: { color: "#B42318", fontSize: 11, fontWeight: "800" },
+  desktopSplitGrid: { flexDirection: "row", alignItems: "flex-start", gap: 18, marginTop: 6 },
+  desktopMainCol: { flex: 1.75, minWidth: 0 },
+  desktopSideCol: { flex: 1, minWidth: 310, maxWidth: 390 },
+  pomodoroLaunchBtn: { flexDirection: "row", alignItems: "center", gap: 5, backgroundColor: "#FFF8E1", borderWidth: 1, borderColor: "#F5C451", borderRadius: 10, paddingHorizontal: 11, paddingVertical: 8 },
+  pomodoroLaunchText: { color: navy, fontSize: 11, fontWeight: "900" },
+  taskAiBtn: { flexDirection: "row", alignItems: "center", gap: 4, backgroundColor: "#FFF8E1", borderWidth: 1, borderColor: "#F5C451", borderRadius: 10, paddingHorizontal: 10, paddingVertical: 8 },
+  taskAiBtnText: { color: "#7A4F00", fontSize: 11, fontWeight: "900" },
+  pomodoroMiniBtn: { backgroundColor: "#0D2747", borderRadius: 10, paddingHorizontal: 10, paddingVertical: 8 },
+  pomodoroMiniText: { color: "#F5C451", fontSize: 11, fontWeight: "900" },
+  secondaryTabsShell: { marginTop: 18, marginBottom: 12 },
+  secondaryTabsBar: { flexDirection: "row", gap: 8, marginBottom: 12, backgroundColor: "#EAF1FA", borderRadius: 14, padding: 5 },
+  secondaryTabPill: { flex: 1, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 5, borderRadius: 10, paddingVertical: 9, paddingHorizontal: 8 },
+  secondaryTabPillActive: { backgroundColor: navy },
+  secondaryTabText: { color: navy, fontSize: 12, fontWeight: "800" },
 });

@@ -10,10 +10,13 @@ describe("phase 36: Dedicated Independent Portals (Student, Teacher, Parent, Sch
     expect(names.size).toBe(4);
     expect(accents.size).toBe(4);
 
-    // بوابة الطالب تضم أدوات الطالب (الخطة، المعلم الذكي، التقدم، الفصول المباشرة) بدون لوحة إدارة المدرسة
-    expect(ROLE_PORTALS.student.allowedTabs).toContain("ai-tutor");
-    expect(ROLE_PORTALS.student.allowedTabs).toContain("planner");
-    expect(ROLE_PORTALS.student.allowedTabs).toContain("live");
+    // بوابة الطالب تضم 5 تبويبات أساسية مريحة للهاتف وكافة أقسامها في القائمة الجانبية بدون لوحة إدارة المدرسة
+    expect(ROLE_PORTALS.student.allowedTabs).toEqual(["index", "subjects", "ai-tutor", "live", "exams"]);
+    const studentHrefs = ROLE_PORTALS.student.sidebarGroups.flatMap((g) => g.items.map((i) => i.href));
+    expect(studentHrefs).toContain("/planner");
+    expect(studentHrefs).toContain("/progress");
+    expect(studentHrefs).toContain("/ai-tutor");
+    expect(studentHrefs).toContain("/live");
     expect(ROLE_PORTALS.student.allowedTabs).not.toContain("admin");
 
     // بوابة المعلم مستقلة: تضم الفصول المباشرة والاختبارات والمواد بدون خطة الطالب أو المعلم الذكي للطالب

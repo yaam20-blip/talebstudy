@@ -56,6 +56,20 @@ export default function SubjectsScreen() {
           </View>
         </View>
         <StudyDataStateCard dataState={dataState} />
+        {canShowContent && role === "student" ? (
+          <View style={{ flexDirection: "row", gap: 8, marginBottom: 14 }}>
+            <View style={{ flex: 1, backgroundColor: navy, borderRadius: 12, paddingVertical: 10, alignItems: "center" }}>
+              <Text style={{ color: "#FFFFFF", fontSize: 12, fontWeight: "900" }}>موادي ومكتبتي</Text>
+            </View>
+            <Pressable
+              onPress={() => router.push("/planner" as Href)}
+              style={{ flex: 1, backgroundColor: "#FFFFFF", borderWidth: 1, borderColor: "#D7E1EC", borderRadius: 12, paddingVertical: 10, alignItems: "center" }}
+              accessibilityRole="button"
+            >
+              <Text style={{ color: navy, fontSize: 12, fontWeight: "800" }}>خطتي الأسبوعية</Text>
+            </Pressable>
+          </View>
+        ) : null}
         {canShowContent && (
           <>
             <View style={styles.summary}>
