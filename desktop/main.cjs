@@ -1,6 +1,7 @@
 const { app, BrowserWindow, Menu, desktopCapturer, ipcMain, session, shell } = require("electron");
 const fs = require("node:fs");
 const http = require("node:http");
+const https = require("node:https");
 const path = require("node:path");
 
 const DEFAULT_SERVER_URL = process.env.MASARI_SERVER_URL || "http://localhost:8081";
@@ -73,6 +74,57 @@ function getEmbeddedDistDir() {
   return null;
 }
 
+function probeServerReady(serverUrl, timeoutMs = 2200) {
+  return new Promise((resolve) => {
+    try {
+      const target = new URL("/api/ready", serverUrl);
+      const client = target.protocol === "https:" ? https : http;
+      const req = client.get(target, { timeout: timeoutMs }, (res) => {
+        res.resume();
+        resolve(res.statusCode >= 200 && res.statusCode < 400);
+      });
+      req.on("timeout", () => {
+        req.destroy();
+        resolve(false);
+      });
+      req.on("error", () => resolve(false));
+    } catch {
+      resolve(false);
+    }
+  });
+}
+
+function proxyApiToServer(req, res, targetBaseUrl) {
+  try {
+    const target = new URL(req.url || "/", targetBaseUrl);
+    const client = target.protocol === "https:" ? https : http;
+    const headers = { ...req.headers, host: target.host };
+    delete headers.origin;
+    delete headers.referer;
+    const proxyReq = client.request(
+      target,
+      { method: req.method, headers },
+      (proxyRes) => {
+        res.writeHead(proxyRes.statusCode || 502, proxyRes.headers);
+        proxyRes.pipe(res);
+      },
+    );
+    proxyReq.on("error", () => {
+      res.writeHead(502, { "Content-Type": "application/json; charset=utf-8" });
+      res.end(
+        JSON.stringify({
+          error: "server_unreachable",
+          message: `تعذر الاتصال بخادم المنصة (${targetBaseUrl}). تأكد من تشغيل الخادم ثم أعد المحاولة.`,
+        }),
+      );
+    });
+    req.pipe(proxyReq);
+  } catch {
+    res.writeHead(500);
+    res.end("Proxy Error");
+  }
+}
+
 function ensureEmbeddedServer() {
   if (embeddedBaseUrl) return Promise.resolve(embeddedBaseUrl);
   const distDir = getEmbeddedDistDir();
@@ -81,7 +133,14 @@ function ensureEmbeddedServer() {
   return new Promise((resolve) => {
     const server = http.createServer((req, res) => {
       try {
-        const reqPath = decodeURIComponent((req.url || "/").split("?")[0]);
+        const rawUrl = req.url || "/";
+        // تمرير جميع طلبات /api/* إلى الخادم الحقيقي تلقائياً حتى يعمل تسجيل الدخول والبيانات حتى في الوضع المدمج
+        if (rawUrl.startsWith("/api/")) {
+          const cfg = loadConfig();
+          proxyApiToServer(req, res, cfg.serverUrl || DEFAULT_SERVER_URL);
+          return;
+        }
+        const reqPath = decodeURIComponent(rawUrl.split("?")[0]);
         const safeRel = path.normalize(reqPath).replace(/^(\.\.(\/|\\|$))+/, "").replace(/^[/\\]+/, "");
         const candidates = [
           path.join(distDir, safeRel),
@@ -149,7 +208,16 @@ async function openServerSelector(lastError = "") {
 
 async function navigateToAppPath(routePath = "/") {
   if (!mainWindow) return;
-  const cfg = loadConfig();
+  let cfg = loadConfig();
+
+  // إذا كان المستخدم عالقاً في الوضع المدمج بينما الخادم الحقيقي يعمل الآن، نعيد ربطه تلقائياً بالخادم الحي
+  if (cfg.mode === "embedded") {
+    const serverUp = await probeServerReady(cfg.serverUrl || DEFAULT_SERVER_URL);
+    if (serverUp) {
+      cfg = saveConfig({ mode: "server" });
+    }
+  }
+
   if (cfg.mode === "embedded") {
     const localUrl = await ensureEmbeddedServer();
     if (!localUrl) {
