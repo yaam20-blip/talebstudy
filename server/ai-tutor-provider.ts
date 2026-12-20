@@ -320,10 +320,12 @@ export async function generateAiTutorReply(input: {
   const geminiKey = process.env.GEMINI_API_KEY?.trim() || "";
   const openaiKey = process.env.OPENAI_API_KEY?.trim() || "";
 
-  // 1) Gemini REST API (آمن على الخادم فقط — يدعم النص والصور عبر Gemini Vision)
+  // 1) Gemini REST API (آمن على الخادم فقط عبر ترويسة x-goog-api-key — يدعم النص والصور عبر Gemini Vision)
   if (geminiKey) {
-    const model = process.env.AI_TUTOR_MODEL?.trim() || "gemini-2.5-flash";
-    const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(geminiKey)}`;
+    const primaryModel = process.env.AI_TUTOR_MODEL?.trim() || "gemini-3.5-flash-lite";
+    const modelCandidates = Array.from(
+      new Set([primaryModel, "gemini-3.5-flash-lite", "gemini-3.1-flash-lite"]),
+    );
     const userParts: ({ text: string } | { inlineData: { mimeType: string; data: string } })[] = [
       {
         text:
@@ -348,36 +350,47 @@ export async function generateAiTutorReply(input: {
       })),
       { role: "user", parts: userParts },
     ];
-    try {
-      const controller = new AbortController();
-      const timeout = setTimeout(() => controller.abort(), 25_000);
-      const res = await fetch(endpoint, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        signal: controller.signal,
-        body: JSON.stringify({
-          systemInstruction: { parts: [{ text: systemInstruction }] },
-          contents,
-          generationConfig: { temperature: 0.4, maxOutputTokens: 1024 },
-        }),
-      });
-      clearTimeout(timeout);
-      if (res.ok) {
-        const data = (await res.json()) as {
-          candidates?: { content?: { parts?: { text?: string }[] } }[];
-        };
-        const text = data.candidates?.[0]?.content?.parts?.map((p) => p.text ?? "").join("").trim();
-        if (text) {
-          return {
-            content: text,
-            sourceBasis: "curriculum_plus_ai",
-            citations,
-            provider: "gemini",
+    const requestBody = JSON.stringify({
+      systemInstruction: { parts: [{ text: systemInstruction }] },
+      contents,
+      generationConfig: { temperature: 0.4, maxOutputTokens: 1024 },
+    });
+
+    for (const model of modelCandidates) {
+      const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
+      try {
+        const controller = new AbortController();
+        const timeout = setTimeout(() => controller.abort(), 25_000);
+        const res = await fetch(endpoint, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "x-goog-api-key": geminiKey,
+          },
+          signal: controller.signal,
+          body: requestBody,
+        });
+        clearTimeout(timeout);
+        if (res.ok) {
+          const data = (await res.json()) as {
+            candidates?: { content?: { parts?: { text?: string }[] } }[];
           };
+          const text = data.candidates?.[0]?.content?.parts?.map((p) => p.text ?? "").join("").trim();
+          if (text) {
+            return {
+              content: text,
+              sourceBasis: "curriculum_plus_ai",
+              citations,
+              provider: "gemini",
+            };
+          }
         }
+        if (res.status === 401 || res.status === 403) {
+          break;
+        }
+      } catch {
+        // نجرب النموذج الاحتياطي أو نهبط بأمان لمحرك المنهج
       }
-    } catch {
-      // هبوط آمن لمحرك المنهج عند انقطاع مزود AI الخارجي
     }
   }
 
