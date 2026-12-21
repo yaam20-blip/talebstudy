@@ -1,7 +1,7 @@
 import { MaterialIcons } from "@expo/vector-icons";
 import { useRouter, type Href } from "expo-router";
 import { useMemo, useState } from "react";
-import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { Pressable, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from "react-native";
 
 import { SlotAttendancePanel } from "@/components/attendance-panel";
 import { SmartCalendarBar } from "@/components/smart-calendar-bar";
@@ -60,6 +60,8 @@ export function TeacherSmartDashboard({
 }) {
   const router = useRouter();
   const utils = trpc.useUtils();
+  const { width } = useWindowDimensions();
+  const isWideDesktop = width >= 1024;
   const todayKey = useMemo(() => toLocalDateKey(new Date()), []);
   const [selectedDate, setSelectedDate] = useState<string>(todayKey);
   const [schoolId, setSchoolId] = useState<string | null>(null);
@@ -281,8 +283,11 @@ export function TeacherSmartDashboard({
         </ScrollView>
       ) : null}
 
-      {/* لوحة التحكم الرئيسية التفاعلية للمعلم (KPI Cards) */}
-      <View style={styles.heroCard}>
+      {/* تخطيط عمودين احترافي على سطح المكتب (العمود الأيمن: الحصص والمهام والتبويبات · العمود الأيسر: الملخص وإضافة مهمة سريعة) */}
+      <View style={isWideDesktop ? styles.desktopSplitGrid : styles.mobileStack}>
+        <View style={isWideDesktop ? styles.desktopSideCol : styles.mobileStack}>
+          {/* لوحة التحكم الرئيسية التفاعلية للمعلم (KPI Cards) */}
+          <View style={[styles.heroCard, { borderTopWidth: 4, borderTopColor: "#0F766E" }]}>
         <View style={styles.heroTop}>
           <View style={{ flex: 1 }}>
             <Text style={styles.heroEyebrow}>مركز إدارة العملية التعليمية اليومية</Text>
@@ -335,36 +340,8 @@ export function TeacherSmartDashboard({
         </View>
       </View>
 
-      {/* تبويبات مساحة عمل المعلم */}
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.tabsRow}>
-        {(
-          [
-            { id: "schedule", label: "جدول الحصص", icon: "schedule" },
-            { id: "tasks", label: `المهام والواجبات (${tasks.length})`, icon: "assignment" },
-            { id: "prep", label: "دفتر التحضير", icon: "menu-book" },
-            { id: "curriculum", label: "المنهج والتقارير", icon: "insights" },
-            { id: "ai", label: "مساعد المعلم AI", icon: "auto-awesome" },
-          ] as const
-        ).map((tab) => (
-          <Pressable
-            key={tab.id}
-            onPress={() => setActiveTab(tab.id)}
-            style={[styles.tabChip, activeTab === tab.id && styles.tabChipActive]}
-          >
-            <MaterialIcons
-              name={tab.icon}
-              size={16}
-              color={activeTab === tab.id ? "#fff" : navy}
-            />
-            <Text style={[styles.tabChipText, activeTab === tab.id && styles.tabChipTextActive]}>
-              {tab.label}
-            </Text>
-          </Pressable>
-        ))}
-      </ScrollView>
-
-      {/* بطاقة إضافة مهمة منظمة تظهر في تبويب الحصص والمهام */}
-      {(activeTab === "schedule" || activeTab === "tasks") && activeSchoolId ? (
+      {/* بطاقة إضافة مهمة منظمة تظهر في العمود الجانبي على سطح المكتب أو في تبويب الحصص والمهام على الهاتف */}
+      {(isWideDesktop || activeTab === "schedule" || activeTab === "tasks") && activeSchoolId ? (
         <TeacherTaskComposer
           schoolId={activeSchoolId}
           selectedDate={selectedDate}
@@ -374,6 +351,36 @@ export function TeacherSmartDashboard({
           recentLessons={dashboardQuery.data?.recentLessons}
         />
       ) : null}
+        </View>
+
+        <View style={isWideDesktop ? styles.desktopMainCol : styles.mobileStack}>
+          {/* تبويبات مساحة عمل المعلم */}
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.tabsRow}>
+            {(
+              [
+                { id: "schedule", label: "جدول الحصص", icon: "schedule" },
+                { id: "tasks", label: `المهام والواجبات (${tasks.length})`, icon: "assignment" },
+                { id: "prep", label: "دفتر التحضير", icon: "menu-book" },
+                { id: "curriculum", label: "المنهج والتقارير", icon: "insights" },
+                { id: "ai", label: "مساعد المعلم AI", icon: "auto-awesome" },
+              ] as const
+            ).map((tab) => (
+              <Pressable
+                key={tab.id}
+                onPress={() => setActiveTab(tab.id)}
+                style={[styles.tabChip, activeTab === tab.id && styles.tabChipActive]}
+              >
+                <MaterialIcons
+                  name={tab.icon}
+                  size={16}
+                  color={activeTab === tab.id ? "#fff" : navy}
+                />
+                <Text style={[styles.tabChipText, activeTab === tab.id && styles.tabChipTextActive]}>
+                  {tab.label}
+                </Text>
+              </Pressable>
+            ))}
+          </ScrollView>
 
       {/* 1) تبويب الجدول الدراسي اليومي والأسبوعي + تسجيل تنفيذ الدروس */}
       {activeTab === "schedule" ? (
@@ -741,12 +748,18 @@ export function TeacherSmartDashboard({
           }}
         />
       ) : null}
+        </View>
+      </View>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
   container: { gap: 12 },
+  mobileStack: { gap: 12 },
+  desktopSplitGrid: { flexDirection: "row-reverse", alignItems: "flex-start", gap: 18 },
+  desktopMainCol: { flex: 1.65, minWidth: 0, gap: 12 },
+  desktopSideCol: { flex: 1, minWidth: 330, maxWidth: 420, gap: 12 },
   schoolRow: { flexDirection: "row-reverse", gap: 8, paddingBottom: 2 },
   schoolChip: {
     paddingHorizontal: 12,

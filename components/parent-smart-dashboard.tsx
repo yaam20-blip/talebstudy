@@ -1,6 +1,6 @@
 import { MaterialIcons } from "@expo/vector-icons";
 import { useMemo, useState } from "react";
-import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from "react-native";
 
 import { ReportPrintButton } from "@/components/report-print-button";
 import { SmartCalendarBar } from "@/components/smart-calendar-bar";
@@ -35,6 +35,8 @@ function attendanceColor(status: AttendanceStatus) {
 }
 
 export function ParentSmartWorkspace() {
+  const { width } = useWindowDimensions();
+  const isWideDesktop = width >= 1024;
   const todayKey = useMemo(() => toLocalDateKey(new Date()), []);
   const [selectedDate, setSelectedDate] = useState<string>(todayKey);
   const [selectedChildId, setSelectedChildId] = useState<string | null>(null);
@@ -158,8 +160,11 @@ export function ParentSmartWorkspace() {
         onSelectDate={(nextDate) => setSelectedDate(nextDate)}
       />
 
-      {/* البطاقة الرئيسية لملخص أداء الطالب */}
-      <View style={styles.heroCard}>
+      {/* تخطيط عمودين احترافي لولي الأمر على سطح المكتب */}
+      <View style={isWideDesktop ? styles.desktopSplitGrid : styles.mobileStack}>
+        <View style={isWideDesktop ? styles.desktopSideCol : styles.mobileStack}>
+          {/* البطاقة الرئيسية لملخص أداء الطالب */}
+          <View style={[styles.heroCard, { borderTopWidth: 4, borderTopColor: "#6D28D9" }]}>
         <View style={styles.heroTop}>
           <View style={{ flex: 1 }}>
             <Text style={styles.heroEyebrow}>متابعة ولي الأمر · {selectedDate === todayKey ? "اليوم" : selectedDate}</Text>
@@ -298,9 +303,11 @@ export function ParentSmartWorkspace() {
           ))}
         </View>
       ) : null}
+        </View>
 
-      {/* تبويبات مساحة ولي الأمر */}
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.rowGap}>
+        <View style={isWideDesktop ? styles.desktopMainCol : styles.mobileStack}>
+          {/* تبويبات مساحة ولي الأمر */}
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.rowGap}>
         {(
           [
             { id: "today", label: "اليوم والدروس", icon: "today" },
@@ -650,12 +657,18 @@ export function ParentSmartWorkspace() {
           )}
         </View>
       ) : null}
+        </View>
+      </View>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
   container: { gap: 12 },
+  mobileStack: { gap: 12 },
+  desktopSplitGrid: { flexDirection: "row-reverse", alignItems: "flex-start", gap: 18 },
+  desktopMainCol: { flex: 1.65, minWidth: 0, gap: 12 },
+  desktopSideCol: { flex: 1, minWidth: 320, maxWidth: 410, gap: 12 },
   rowGap: { flexDirection: "row-reverse", gap: 8, paddingVertical: 2 },
   childChip: {
     backgroundColor: "#fff",

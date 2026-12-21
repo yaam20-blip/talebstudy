@@ -1,7 +1,7 @@
 import { MaterialIcons } from "@expo/vector-icons";
 import { useRouter, type Href } from "expo-router";
 import { useMemo, useState } from "react";
-import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from "react-native";
 
 import {
   AdminActionsAndAnnouncementsPanel,
@@ -35,6 +35,8 @@ type CommandTab = "overview" | "users" | "teachers" | "students" | "tasks_exams"
 
 export function AdminCommandCenter() {
   const router = useRouter();
+  const { width } = useWindowDimensions();
+  const isWideDesktop = width >= 1024;
   const todayKey = useMemo(() => toLocalDateKey(new Date()), []);
   const [selectedDate, setSelectedDate] = useState<string>(todayKey);
   const [schoolId, setSchoolId] = useState<string | null>(null);
@@ -166,6 +168,7 @@ export function AdminCommandCenter() {
     ADMIN_SUB_ROLE_LABEL_MAP[(ov?.subRole as AdminSubRole) ?? "principal"] ?? "مدير المدرسة";
   const activeFilterCount =
     (filterClassId ? 1 : 0) + (filterSubjectId ? 1 : 0) + (filterTeacherId ? 1 : 0);
+  const useDesktopSplit = isWideDesktop && activeTab !== "users";
 
   return (
     <View style={styles.container}>
@@ -199,8 +202,11 @@ export function AdminCommandCenter() {
         onSelectDate={(d) => setSelectedDate(d)}
       />
 
-      {/* لوحة القيادة الإدارية الرئيسية (12 مؤشراً تفاعلياً حقيقياً) */}
-      <View style={styles.heroCard}>
+      {/* تخطيط عمودين احترافي لإدارة المدرسة على سطح المكتب (يتوسع لعرض كامل تلقائياً عند فتح جداول المستخدمين) */}
+      <View style={useDesktopSplit ? styles.desktopSplitGrid : styles.mobileStack}>
+        <View style={useDesktopSplit ? styles.desktopSideCol : styles.mobileStack}>
+          {/* لوحة القيادة الإدارية الرئيسية (12 مؤشراً تفاعلياً حقيقياً) */}
+          <View style={[styles.heroCard, { borderTopWidth: 4, borderTopColor: "#F5C451" }]}>
         <View style={styles.heroTop}>
           <View style={{ flex: 1 }}>
             <Text style={styles.heroEyebrow}>مركز قيادة إدارة المدرسة · {subRoleLabel}</Text>
@@ -361,9 +367,11 @@ export function AdminCommandCenter() {
           ) : null}
         </View>
       ) : null}
+        </View>
 
-      {/* تبويبات مركز القيادة */}
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.rowGap}>
+        <View style={useDesktopSplit ? styles.desktopMainCol : styles.mobileStack}>
+          {/* تبويبات مركز القيادة */}
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.rowGap}>
         {(
           [
             { id: "overview", label: "اليوم والتنبيهات", icon: "dashboard" },
@@ -747,12 +755,18 @@ export function AdminCommandCenter() {
       {activeTab === "ai" ? (
         <AdminSmartAiAssistantPanel schoolId={activeSchoolId} selectedDate={selectedDate} />
       ) : null}
+        </View>
+      </View>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
   container: { gap: 12 },
+  mobileStack: { gap: 12 },
+  desktopSplitGrid: { flexDirection: "row-reverse", alignItems: "flex-start", gap: 18 },
+  desktopMainCol: { flex: 1.7, minWidth: 0, gap: 12 },
+  desktopSideCol: { flex: 1, minWidth: 330, maxWidth: 420, gap: 12 },
   rowGap: { flexDirection: "row-reverse", gap: 8, paddingVertical: 2 },
   schoolChip: {
     backgroundColor: "#fff",
