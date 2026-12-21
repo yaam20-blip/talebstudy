@@ -3,6 +3,7 @@ import { useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 
 import { AdminUserManagementCenter } from "@/components/admin-user-management";
+import { SchoolBrandingPanel } from "@/components/school-branding-panel";
 import { ScreenContainer } from "@/components/screen-container";
 import { SchoolReportsPanel } from "@/components/school-reports-panel";
 import { SelectDropdown } from "@/components/select-dropdown";
@@ -23,10 +24,11 @@ const border = "#D7E1EC";
 const emptySchoolId = "00000000-0000-0000-0000-000000000000";
 const PAGE_SIZE = 20;
 
-type AdminTab = "users" | "members" | "structure" | "timetable" | "assignments" | "reports" | "audit";
+type AdminTab = "users" | "branding" | "members" | "structure" | "timetable" | "assignments" | "reports" | "audit";
 
 const ADMIN_TABS: { id: AdminTab; label: string; icon: keyof typeof MaterialIcons.glyphMap }[] = [
   { id: "users", label: "المستخدمون والصلاحيات", icon: "manage-accounts" },
+  { id: "branding", label: "الهوية البصرية", icon: "palette" },
   { id: "members", label: "العضويات والدعوات", icon: "group-add" },
   { id: "structure", label: "الصفوف والمواد", icon: "class" },
   { id: "timetable", label: "الجداول والحصص", icon: "schedule" },
@@ -444,6 +446,10 @@ export default function SchoolAdminScreen() {
 
         {activeTab === "users" && activeSchoolId ? (
           <AdminUserManagementCenter schoolId={activeSchoolId} />
+        ) : null}
+
+        {activeTab === "branding" && activeSchoolId ? (
+          <SchoolBrandingPanel schoolId={activeSchoolId} />
         ) : null}
 
         {activeTab === "members" ? (

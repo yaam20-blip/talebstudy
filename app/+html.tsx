@@ -15,12 +15,12 @@ export default function RootHtml({ children }: PropsWithChildren) {
         <meta charSet="utf-8" />
         <meta httpEquiv="X-UA-Compatible" content="IE=edge" />
         <meta name="viewport" content="width=device-width, initial-scale=1, shrink-to-fit=no" />
-        <title>مذاكرتي اليومية — مساري التعليمي | منصة المتابعة التعليمية الذكية</title>
+        <title>مدارس شام اليمن الحديثة — مساري التعليمي | منصة المتابعة التعليمية الذكية</title>
         <meta
           name="description"
-          content="منصة تعليمية ذكية تربط الجدول المدرسي اليومي والدروس المشروحة بالمهام المنزلية والمراجعة المتباعدة والفصول المباشرة والمعلم الذكي AI."
+          content="منصة تعليمية ذكية لمدارس شام اليمن الحديثة تربط الجدول المدرسي اليومي والدروس المشروحة بالمهام المنزلية والمراجعة المتباعدة والفصول المباشرة والمعلم الذكي AI."
         />
-        <meta name="theme-color" content="#0A1E38" />
+        <meta name="theme-color" content="#064E3B" />
         <meta name="apple-mobile-web-app-capable" content="yes" />
         <meta name="apple-mobile-web-app-status-bar-style" content="default" />
         <link rel="icon" type="image/png" href="/icons/icon-192.png" />
@@ -40,8 +40,8 @@ export default function RootHtml({ children }: PropsWithChildren) {
                 height: 100%;
                 margin: 0;
                 padding: 0;
-                background-color: #F2F6FC;
-                color: #12233B;
+                background-color: #F3F8F5;
+                color: #0E241E;
                 direction: rtl;
                 font-family: "Cairo", "Segoe UI", Tahoma, "Noto Sans Arabic", Arial, sans-serif;
                 -webkit-font-smoothing: antialiased;
@@ -60,14 +60,14 @@ export default function RootHtml({ children }: PropsWithChildren) {
                 height: 8px;
               }
               ::-webkit-scrollbar-track {
-                background: #EAF1FA;
+                background: #E8F3EE;
               }
               ::-webkit-scrollbar-thumb {
-                background: #B8CBE3;
+                background: #9CC7B7;
                 border-radius: 999px;
               }
               ::-webkit-scrollbar-thumb:hover {
-                background: #87A8D1;
+                background: #0F766E;
               }
               html[data-theme="dark"] {
                 background-color: #091322;

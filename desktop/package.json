@@ -1,7 +1,7 @@
 {
   "name": "talebstudy-desktop",
-  "version": "1.4.0",
-  "description": "مذاكرتي اليومية — مساري التعليمي (تطبيق سطح المكتب لنظام Windows)",
+  "version": "1.5.0",
+  "description": "مدارس شام اليمن الحديثة — مساري التعليمي (تطبيق سطح المكتب لنظام Windows)",
   "author": "Masari Edu / TalebStudy",
   "main": "main.cjs",
   "private": true,

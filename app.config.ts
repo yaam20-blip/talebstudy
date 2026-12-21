@@ -21,7 +21,7 @@ const bundleId =
 
 const env = {
   // App branding - update these values directly (do not use env vars)
-  appName: "مذاكرتي اليومية",
+  appName: "مدارس شام اليمن الحديثة",
   appSlug: "talebstudy",
   scheme: "talebstudy",
   iosBundleId: bundleId,
@@ -76,7 +76,7 @@ const config: ExpoConfig = {
   android: {
     versionCode: 3,
     adaptiveIcon: {
-      backgroundColor: "#E6F4FE",
+      backgroundColor: "#064E3B",
       foregroundImage: "./assets/images/android-icon-foreground.png",
       backgroundImage: "./assets/images/android-icon-background.png",
       monochromeImage: "./assets/images/android-icon-monochrome.png",
@@ -114,7 +114,7 @@ const config: ExpoConfig = {
       "expo-notifications",
       {
         icon: "./assets/images/icon.png",
-        color: "#0D2747",
+        color: "#064E3B",
       },
     ],
     [

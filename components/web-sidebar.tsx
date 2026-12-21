@@ -1,16 +1,17 @@
 import { MaterialIcons } from "@expo/vector-icons";
 import { usePathname, useRouter, type Href } from "expo-router";
-import { Platform, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Image, Platform, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 
 import { DEMO_MODE } from "@/constants/app-mode";
+import { useBrand } from "@/lib/branding-provider";
 import { useStudy, type UserRole } from "@/lib/study-store";
 import { trpc } from "@/lib/trpc";
 import { ROLE_PORTALS, ROLE_PORTAL_ORDER } from "@/shared/role-portals";
 
-const deepNavy = "#0A1E38";
-const cardNavy = "#112B4E";
-const gold = "#F5C451";
-const softBlue = "#9EC0E8";
+const deepNavy = "#04372A";
+const cardNavy = "#064E3B";
+const gold = "#EAB308";
+const softBlue = "#A7D7C5";
 
 export function WebSidebar({
   canAccessAdmin,
@@ -23,6 +24,7 @@ export function WebSidebar({
 }) {
   const router = useRouter();
   const pathname = usePathname();
+  const { brand, logoSource } = useBrand();
   const { role, setRole, dataState } = useStudy();
   const meQuery = trpc.auth.me.useQuery(undefined, { enabled: !DEMO_MODE, retry: false });
   const inboxQuery = trpc.notifications.inbox.useQuery(
@@ -61,22 +63,18 @@ export function WebSidebar({
   });
 
   return (
-    <View style={styles.sidebar} accessibilityRole="navigation" accessibilityLabel="القائمة الرئيسية">
-      {/* الهوية البصرية للبوابة المستقلة */}
-      <View style={[styles.brandBox, { borderColor: isSignedIn ? `${portal.accent}88` : "rgba(245, 196, 81, 0.35)" }]}>
-        <View style={[styles.brandIcon, { backgroundColor: isSignedIn ? portal.accent : gold }]}>
-          <MaterialIcons
-            name={(isSignedIn ? portal.icon : "school") as keyof typeof MaterialIcons.glyphMap}
-            size={22}
-            color={isSignedIn ? "#FFFFFF" : deepNavy}
-          />
+    <View style={[styles.sidebar, { backgroundColor: brand.primaryDark }]} accessibilityRole="navigation" accessibilityLabel="القائمة الرئيسية">
+      {/* الهوية البصرية الرسمية للمدرسة والمنصة */}
+      <View style={[styles.brandBox, { backgroundColor: brand.primaryColor, borderColor: `${brand.accentColor}66` }]}>
+        <View style={[styles.brandLogoWrap, { borderColor: brand.accentColor }]}>
+          <Image source={logoSource} style={styles.brandLogoImg} resizeMode="cover" />
         </View>
         <View style={styles.brandCopy}>
           <Text style={styles.brandName} numberOfLines={1}>
-            {isSignedIn ? portal.portalName : "مذاكرتي اليومية"}
+            {brand.displayName}
           </Text>
-          <Text style={styles.brandTag} numberOfLines={1}>
-            مساري التعليمي · Masari Edu
+          <Text style={[styles.brandTag, { color: brand.accentColor }]} numberOfLines={1}>
+            {isSignedIn ? portal.portalName : brand.platformTag}
           </Text>
         </View>
       </View>
@@ -257,7 +255,7 @@ export function WebSidebar({
           <MaterialIcons name="verified-user" size={15} color={softBlue} />
           <Text style={styles.footerText}>الخصوصية والأمان</Text>
         </Pressable>
-        <Text style={styles.versionTag}>v1.4.0</Text>
+        <Text style={styles.versionTag}>v1.5.0</Text>
       </View>
     </View>
   );
@@ -294,6 +292,18 @@ const styles = StyleSheet.create({
     borderRadius: 13,
     alignItems: "center",
     justifyContent: "center",
+  },
+  brandLogoWrap: {
+    width: 46,
+    height: 46,
+    borderRadius: 12,
+    borderWidth: 1.5,
+    overflow: "hidden",
+    backgroundColor: "#064E3B",
+  },
+  brandLogoImg: {
+    width: "100%",
+    height: "100%",
   },
   brandCopy: { flex: 1 },
   brandName: { color: "#FFFFFF", fontSize: 14, fontWeight: "900", textAlign: "right" },

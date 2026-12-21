@@ -17,6 +17,7 @@ import {
 import type { EdgeInsets, Metrics, Rect } from "react-native-safe-area-context";
 
 import { AppErrorBoundary } from "@/components/error-boundary";
+import { BrandingProvider } from "@/lib/branding-provider";
 import { trpc, createTRPCClient } from "@/lib/trpc";
 import { initManusRuntime, subscribeSafeAreaInsets } from "@/lib/_core/manus-runtime";
 import { configureLocalNotifications } from "@/lib/local-notifications";
@@ -106,16 +107,18 @@ export default function RootLayout() {
       <GestureHandlerRootView style={{ flex: 1 }}>
         <trpc.Provider client={trpcClient} queryClient={queryClient}>
           <QueryClientProvider client={queryClient}>
-            <StudyProvider>
-              <Stack screenOptions={{ headerShown: false }}>
-                <Stack.Screen name="(tabs)" />
-                <Stack.Screen name="login" />
-                <Stack.Screen name="oauth/callback" />
-                <Stack.Screen name="privacy" />
-                <Stack.Screen name="notifications" />
-              </Stack>
-              <StatusBar style="auto" />
-            </StudyProvider>
+            <BrandingProvider>
+              <StudyProvider>
+                <Stack screenOptions={{ headerShown: false }}>
+                  <Stack.Screen name="(tabs)" />
+                  <Stack.Screen name="login" />
+                  <Stack.Screen name="oauth/callback" />
+                  <Stack.Screen name="privacy" />
+                  <Stack.Screen name="notifications" />
+                </Stack>
+                <StatusBar style="auto" />
+              </StudyProvider>
+            </BrandingProvider>
           </QueryClientProvider>
         </trpc.Provider>
       </GestureHandlerRootView>

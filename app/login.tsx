@@ -2,6 +2,7 @@ import { MaterialIcons } from "@expo/vector-icons";
 import { useLocalSearchParams, useRouter, type Href } from "expo-router";
 import { useState } from "react";
 import {
+  Image,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -15,20 +16,22 @@ import {
 import { ScreenContainer } from "@/components/screen-container";
 import * as Api from "@/lib/_core/api";
 import * as Auth from "@/lib/_core/auth";
+import { useBrand } from "@/lib/branding-provider";
 import { trpc } from "@/lib/trpc";
 import { isValidUserRole, ROLE_PORTALS, ROLE_PORTAL_ORDER } from "@/shared/role-portals";
 import type { UserRole } from "@/lib/study-store";
 
-const ink = "#12233B";
-const muted = "#4F6075";
-const navy = "#0D2747";
-const sky = "#1D5FAF";
+const ink = "#0E241E";
+const muted = "#4A635B";
+const navy = "#064E3B";
+const sky = "#0F766E";
 const danger = "#B42318";
 
 type AuthMode = "login" | "register" | "reset";
 
 export default function LoginScreen() {
   const router = useRouter();
+  const { brand, logoSource } = useBrand();
   const params = useLocalSearchParams<{ portal?: string }>();
   const utils = trpc.useUtils();
   const [selectedPortal, setSelectedPortal] = useState<UserRole>(() =>
@@ -176,7 +179,7 @@ export default function LoginScreen() {
             >
               <MaterialIcons name="arrow-forward" size={22} color={ink} />
             </Pressable>
-            <Text style={styles.brand}>مذاكرتي اليومية</Text>
+            <Text style={styles.brand}>{brand.displayName}</Text>
             <View style={{ width: 40 }} />
           </View>
 
@@ -207,24 +210,29 @@ export default function LoginScreen() {
             })}
           </View>
 
-          <View style={[styles.heroCard, { backgroundColor: portal.accent }]}>
-            <View style={styles.heroIcon}>
-              <MaterialIcons name={portal.icon as keyof typeof MaterialIcons.glyphMap} size={28} color="#fff" />
+          <View style={[styles.heroCard, { backgroundColor: brand.primaryColor, borderColor: `${brand.accentColor}66`, borderWidth: 1.5 }]}>
+            <View style={styles.heroBrandRow}>
+              <View style={[styles.crestWrap, { borderColor: brand.accentColor }]}>
+                <Image source={logoSource} style={styles.crestImg} resizeMode="cover" />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={[styles.schoolEyebrow, { color: brand.accentColor }]}>{brand.displayName}</Text>
+                <Text style={styles.title}>
+                  {mode === "login"
+                    ? `دخول ${portal.portalName}`
+                    : mode === "register"
+                      ? `إنشاء حساب جديد — ${portal.shortName}`
+                      : "استعادة كلمة المرور"}
+                </Text>
+                <Text style={styles.subtitle}>
+                  {mode === "login"
+                    ? `${portal.tagline} · ${brand.slogan}`
+                    : mode === "register"
+                      ? "أنشئ حسابًا مستقلاً للطالب أو المعلم أو ولي الأمر في ثوانٍ."
+                      : "أدخل بريدك الإلكتروني لتلقي رمز الاستعادة وتعيين كلمة مرور جديدة."}
+                </Text>
+              </View>
             </View>
-            <Text style={styles.title}>
-              {mode === "login"
-                ? `دخول ${portal.portalName}`
-                : mode === "register"
-                  ? `إنشاء حساب جديد — ${portal.shortName}`
-                  : "استعادة كلمة المرور"}
-            </Text>
-            <Text style={styles.subtitle}>
-              {mode === "login"
-                ? portal.tagline
-                : mode === "register"
-                  ? "أنشئ حسابًا مستقلاً للطالب أو المعلم أو ولي الأمر في ثوانٍ."
-                  : "أدخل بريدك الإلكتروني لتلقي رمز الاستعادة وتعيين كلمة مرور جديدة."}
-            </Text>
           </View>
 
           <View style={styles.modeSwitch}>
@@ -473,7 +481,29 @@ const styles = StyleSheet.create({
     borderRadius: 20,
     padding: 20,
     marginBottom: 16,
-    alignItems: "flex-end",
+  },
+  heroBrandRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 14,
+  },
+  crestWrap: {
+    width: 74,
+    height: 74,
+    borderRadius: 18,
+    borderWidth: 2,
+    overflow: "hidden",
+    backgroundColor: "#064E3B",
+  },
+  crestImg: {
+    width: "100%",
+    height: "100%",
+  },
+  schoolEyebrow: {
+    fontSize: 12,
+    fontWeight: "900",
+    textAlign: "right",
+    marginBottom: 2,
   },
   heroIcon: {
     width: 48,

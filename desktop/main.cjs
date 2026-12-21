@@ -337,12 +337,12 @@ function createWindow() {
   const windowIcon = fs.existsSync(iconIco) ? iconIco : fs.existsSync(iconPng) ? iconPng : undefined;
 
   mainWindow = new BrowserWindow({
-    title: "مذاكرتي اليومية — مساري التعليمي (Masari Edu)",
+    title: "مدارس شام اليمن الحديثة — مساري التعليمي (Masari Edu)",
     width: cfg.bounds?.width || 1320,
     height: cfg.bounds?.height || 860,
     minWidth: 960,
     minHeight: 640,
-    backgroundColor: "#0D2747",
+    backgroundColor: "#064E3B",
     icon: windowIcon,
     show: false,
     webPreferences: {

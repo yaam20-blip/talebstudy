@@ -15,6 +15,7 @@ import {
   listSchoolClasses,
   listSchoolSubjects,
 } from "./school-db";
+import { getActiveSchoolBranding, updateSchoolBranding } from "./school-branding-db";
 
 const schoolIdInput = z.object({ schoolId: z.string().uuid() });
 const classInput = schoolIdInput.extend({
@@ -56,4 +57,21 @@ export const schoolRouter = router({
   redeemInviteCode: protectedProcedure
     .input(z.object({ code: z.string().trim().min(6).max(32) }))
     .mutation(({ ctx, input }) => redeemSchoolInviteCode(ctx.user, input.code)),
+  getBranding: protectedProcedure
+    .input(z.object({ schoolId: z.string().uuid().optional() }).optional())
+    .query(({ ctx, input }) => getActiveSchoolBranding(ctx.user, input?.schoolId)),
+  updateBranding: protectedProcedure
+    .input(
+      z.object({
+        schoolId: z.string().uuid(),
+        displayName: z.string().trim().max(200).optional().nullable(),
+        slogan: z.string().trim().max(280).optional().nullable(),
+        primaryColor: z.string().regex(/^#[0-9A-Fa-f]{6}$/).optional().nullable(),
+        secondaryColor: z.string().regex(/^#[0-9A-Fa-f]{6}$/).optional().nullable(),
+        accentColor: z.string().regex(/^#[0-9A-Fa-f]{6}$/).optional().nullable(),
+        logoDataUrl: z.string().max(2_200_000).optional().nullable(),
+        clearLogo: z.boolean().optional(),
+      }),
+    )
+    .mutation(({ ctx, input }) => updateSchoolBranding(ctx.user, input)),
 });

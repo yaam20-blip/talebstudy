@@ -10,6 +10,7 @@ import { registerOAuthRoutes } from "./oauth";
 import { registerStorageProxy } from "./storageProxy";
 import { registerUploadsRoutes } from "../uploads-route";
 import { registerLiveRecordingsRoutes } from "../live-recordings-route";
+import { registerBrandingLogoRoute } from "../school-branding-db";
 import { appRouter } from "../routers";
 import { createContext } from "./context";
 import { createCorsMiddleware } from "./cors";
@@ -99,6 +100,7 @@ async function startServer() {
   // تسجيل مسار رفع الملفات (حد 8MB للـ base64) ومسار رفع تسجيلات الفصول المباشرة (حد 50MB ثنائي) قبل محلل JSON العام.
   registerUploadsRoutes(app, apiLimiter);
   registerLiveRecordingsRoutes(app, apiLimiter);
+  registerBrandingLogoRoute(app, apiLimiter);
 
   app.use(express.json({ limit: BODY_LIMIT }));
   app.use(express.urlencoded({ limit: BODY_LIMIT, extended: true }));

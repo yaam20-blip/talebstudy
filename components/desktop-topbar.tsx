@@ -4,6 +4,7 @@ import { useMemo } from "react";
 import { Platform, Pressable, StyleSheet, Text, View } from "react-native";
 
 import { DEMO_MODE } from "@/constants/app-mode";
+import { useBrand } from "@/lib/branding-provider";
 import { useStudy } from "@/lib/study-store";
 import { useThemeContext, type FontScaleMode } from "@/lib/theme-provider";
 import { trpc } from "@/lib/trpc";
@@ -16,10 +17,10 @@ const FONT_SCALE_LABELS: Record<FontScaleMode, string> = {
   large: "أ++",
 };
 
-const navy = "#0D2747";
-const sky = "#1D5FAF";
-const muted = "#52657D";
-const gold = "#F5C451";
+const navy = "#064E3B";
+const sky = "#0F766E";
+const muted = "#4A635B";
+const gold = "#EAB308";
 
 const SECONDARY_ROUTE_TITLES: Record<string, { title: string; subtitle: string }> = {
   "/planner": { title: "الخطة الدراسية الذكية", subtitle: "تنظيم المذاكرة والمراجعة المتباعدة" },
@@ -36,6 +37,7 @@ const SECONDARY_ROUTE_TITLES: Record<string, { title: string; subtitle: string }
 export function DesktopTopbar() {
   const pathname = usePathname();
   const router = useRouter();
+  const { brand } = useBrand();
   const { role, dataState } = useStudy();
   const { colorScheme, toggleColorScheme, fontScale, setFontScale } = useThemeContext();
   const cycleFontScale = () => {
@@ -55,7 +57,7 @@ export function DesktopTopbar() {
   const meta = isHome
     ? isSignedIn
       ? { title: portal.homeTitle, subtitle: portal.homeSubtitle }
-      : { title: "منصة مساري التعليمي", subtitle: "بوابات مستقلة للطالب والمعلم وولي الأمر وإدارة المدرسة" }
+      : { title: brand.displayName, subtitle: brand.slogan }
     : (SECONDARY_ROUTE_TITLES[pathname] ?? { title: portal.homeTitle, subtitle: portal.homeSubtitle });
 
   const unreadCount = inboxQuery.data?.unreadCount ?? 0;
@@ -87,7 +89,7 @@ export function DesktopTopbar() {
               <Text style={[styles.portalPillText, { color: portal.accentText }]}>{portal.portalName}</Text>
             </View>
           ) : null}
-          <Text style={styles.title} numberOfLines={1}>
+          <Text style={[styles.title, { color: brand.primaryColor }]} numberOfLines={1}>
             {meta.title}
           </Text>
         </View>
@@ -105,10 +107,10 @@ export function DesktopTopbar() {
                 style={({ pressed }) => [
                   styles.actionBtn,
                   act.variant === "gold"
-                    ? styles.goldBtn
+                    ? [styles.goldBtn, { borderColor: brand.accentColor }]
                     : act.variant === "emerald"
-                      ? styles.emeraldBtn
-                      : styles.primaryBtn,
+                      ? [styles.emeraldBtn, { backgroundColor: brand.secondaryColor }]
+                      : [styles.primaryBtn, { backgroundColor: brand.primaryColor }],
                   pressed && { opacity: 0.85 },
                 ]}
                 accessibilityRole="button"
