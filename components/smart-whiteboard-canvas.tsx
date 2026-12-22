@@ -41,11 +41,11 @@ import {
   type WhiteboardTool,
 } from "@/shared/live-classroom";
 
-const navy = "#0D2747";
-const sky = "#1D5FAF";
-const gold = "#F5C451";
-const ink = "#12233B";
-const muted = "#4F6075";
+const navy = "#064E3B";
+const sky = "#0F766E";
+const gold = "#EAB308";
+const ink = "#0E241E";
+const muted = "#4A635B";
 const danger = "#B42318";
 
 function genOpId(): string {
@@ -75,8 +75,11 @@ export type SmartWhiteboardCanvasProps = {
   backgroundType: BoardBackgroundType;
   backgroundUrl: string | null;
   pdfPageNumber?: number;
+  sessionTitle?: string;
+  remotePointer?: { x: number; y: number; active: boolean; senderName?: string } | null;
   ops: WhiteboardOpRecord[];
   onEmitOp: (opId: string, opType: WhiteboardOpType, payload: WhiteboardOpPayload) => void;
+  onEmitPointer?: (x: number, y: number, active: boolean) => void;
   onSwitchPage: (pageIndex: number) => void;
   onAddPage: (bgType: BoardBackgroundType) => void;
   compact?: boolean;
@@ -85,6 +88,7 @@ export type SmartWhiteboardCanvasProps = {
 const TOOL_BUTTONS: { id: WhiteboardTool; icon: keyof typeof MaterialIcons.glyphMap; label: string }[] = [
   { id: "pen", icon: "edit", label: "قلم" },
   { id: "highlighter", icon: "border-color", label: "تحديد" },
+  { id: "pointer", icon: "my-location", label: "مؤشر المعلم" },
   { id: "eraser", icon: "auto-fix-normal", label: "ممحاة" },
   { id: "select", icon: "open-with", label: "تحريك عنصر" },
   { id: "line", icon: "show-chart", label: "خط" },
@@ -106,8 +110,11 @@ export function SmartWhiteboardCanvas({
   backgroundType,
   backgroundUrl,
   pdfPageNumber = 1,
+  sessionTitle = "السبورة الذكية",
+  remotePointer = null,
   ops,
   onEmitOp,
+  onEmitPointer,
   onSwitchPage,
   onAddPage,
   compact = false,
@@ -126,6 +133,46 @@ export function SmartWhiteboardCanvas({
   const dragStartRef = useRef<{ x: number; y: number; panX: number; panY: number } | null>(null);
   const activeStrokeOpIdRef = useRef<string | null>(null);
   const lastStreamEmitRef = useRef<number>(0);
+  const lastPointerEmitRef = useRef<number>(0);
+  const boardContainerRef = useRef<View | null>(null);
+
+  // تصدير السبورة الحالية كصورة PNG أو ملف PDF جاهز للطباعة
+  const exportBoard = (format: "png" | "pdf") => {
+    if (Platform.OS !== "web" || typeof document === "undefined") return;
+    const hostNode = boardContainerRef.current as unknown as HTMLElement | null;
+    const svgEl = hostNode?.querySelector?.("svg") ?? document.querySelector("svg[viewBox='0 0 1000 600']");
+    if (!svgEl) return;
+    const serializer = new XMLSerializer();
+    const svgString = serializer.serializeToString(svgEl);
+    if (format === "pdf") {
+      const w = window.open("", "_blank", "width=1100,height=780");
+      if (!w) return;
+      w.document.write(`<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"/><title>${sessionTitle} - صفحة ${activePageIndex + 1}</title><style>body{font-family:Cairo,Tahoma,sans-serif;margin:20px;background:#fff;color:#064E3B}header{display:flex;justify-content:space-between;align-items:center;border-bottom:2px solid #EAB308;padding-bottom:10px;margin-bottom:14px}svg{width:100%;height:auto;border:1px solid #CDE0D8;border-radius:12px}</style></head><body><header><div><strong>مدارس شام اليمن الحديثة — مساري التعليمي</strong><div>${sessionTitle} · الصفحة ${activePageIndex + 1}</div></div><div>${new Date().toLocaleDateString("ar-SA")}</div></header>${svgString}</body></html>`);
+      w.document.close();
+      setTimeout(() => w.print(), 300);
+      return;
+    }
+    const svgBlob = new Blob([svgString], { type: "image/svg+xml;charset=utf-8" });
+    const url = URL.createObjectURL(svgBlob);
+    const img = new window.Image();
+    img.onload = () => {
+      const canvas = document.createElement("canvas");
+      canvas.width = BOARD_WIDTH * 2;
+      canvas.height = BOARD_HEIGHT * 2;
+      const ctx = canvas.getContext("2d");
+      if (ctx) {
+        ctx.fillStyle = "#FFFFFF";
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        const link = document.createElement("a");
+        link.download = `whiteboard-page-${activePageIndex + 1}.png`;
+        link.href = canvas.toDataURL("image/png");
+        link.click();
+      }
+      URL.revokeObjectURL(url);
+    };
+    img.src = url;
+  };
 
   // نوافذ إدراج النص / المعادلة / الصورة
   const [modalMode, setModalMode] = useState<"text" | "equation" | "image" | null>(null);
@@ -161,6 +208,11 @@ export function SmartWhiteboardCanvas({
 
     if (!canDraw || tool === "pan") {
       dragStartRef.current = { x: localX, y: localY, panX: pan.x, panY: pan.y };
+      return;
+    }
+
+    if (tool === "pointer" && isHost) {
+      onEmitPointer?.(bx, by, true);
       return;
     }
 
@@ -220,6 +272,15 @@ export function SmartWhiteboardCanvas({
 
     const [bx, by] = toBoardCoords(localX, localY);
 
+    if (tool === "pointer" && isHost) {
+      const now = Date.now();
+      if (now - lastPointerEmitRef.current >= 45) {
+        lastPointerEmitRef.current = now;
+        onEmitPointer?.(bx, by, true);
+      }
+      return;
+    }
+
     if (tool === "pen" || tool === "highlighter") {
       setDraftPoints((prev) => {
         if (!prev.length) return [[bx, by]];
@@ -253,6 +314,11 @@ export function SmartWhiteboardCanvas({
     }
 
     const [bx, by] = toBoardCoords(localX, localY);
+
+    if (tool === "pointer" && isHost) {
+      onEmitPointer?.(bx, by, false);
+      return;
+    }
 
     if (tool === "select" && selectedElId && dragStartRef.current) {
       const dx = Math.round((bx - dragStartRef.current.x) * 10) / 10;
@@ -555,6 +621,16 @@ export function SmartWhiteboardCanvas({
             >
               <MaterialIcons name="center-focus-strong" size={16} color={navy} />
             </Pressable>
+            {Platform.OS === "web" ? (
+              <>
+                <Pressable onPress={() => exportBoard("png")} style={styles.miniBtn} accessibilityLabel="تصدير PNG">
+                  <MaterialIcons name="image" size={15} color={navy} />
+                </Pressable>
+                <Pressable onPress={() => exportBoard("pdf")} style={styles.miniBtn} accessibilityLabel="تصدير PDF">
+                  <MaterialIcons name="picture-as-pdf" size={15} color={danger} />
+                </Pressable>
+              </>
+            ) : null}
 
             <View style={styles.divider} />
 
@@ -637,6 +713,7 @@ export function SmartWhiteboardCanvas({
 
       {/* سطح السبورة المتجه SVG (سلس مع الفأرة واللمس والأقلام الرقمية) */}
       <View
+        ref={boardContainerRef}
         style={[
           styles.boardFrame,
           Platform.OS === "web" ? ({ touchAction: "none", userSelect: "none" } as never) : null,
@@ -712,6 +789,14 @@ export function SmartWhiteboardCanvas({
             ) : null}
 
             {elements.map(renderElement)}
+
+            {/* مؤشر المعلم الليزري اللحظي */}
+            {remotePointer?.active ? (
+              <G>
+                <Circle cx={remotePointer.x} cy={remotePointer.y} r={14} fill="rgba(234, 179, 8, 0.28)" />
+                <Circle cx={remotePointer.x} cy={remotePointer.y} r={6} fill="#DC2626" stroke="#FFFFFF" strokeWidth={2} />
+              </G>
+            ) : null}
 
             {/* معاينة الرسم الحي */}
             {draftPoints.length > 0 ? (

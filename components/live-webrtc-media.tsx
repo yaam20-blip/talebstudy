@@ -4,11 +4,13 @@ import { Platform, Pressable, StyleSheet, Text, View } from "react-native";
 
 import type { LiveWsClientMessage } from "@/shared/live-classroom";
 
-const navy = "#0D2747";
-const sky = "#1D5FAF";
-const gold = "#F5C451";
+const navy = "#064E3B";
+const sky = "#0F766E";
+const gold = "#EAB308";
 const danger = "#B42318";
-const okGreen = "#16865A";
+const okGreen = "#15803D";
+
+type VideoQualityPreset = "auto" | "medium" | "low";
 
 export type IncomingRtcSignal =
   | { type: "rtc.offer"; fromUserId: string; sdp: unknown }
@@ -26,6 +28,7 @@ export function LiveWebRtcMediaPanel({
   connectedStudentIds,
   remoteMediaState,
   recordingStatus,
+  recordingAllowed = true,
   savedRecordingUrl,
   incomingSignal,
   onRequestLiveKitToken,
@@ -41,6 +44,7 @@ export function LiveWebRtcMediaPanel({
   connectedStudentIds: string[];
   remoteMediaState: { cameraOn: boolean; micOn: boolean; screenSharing: boolean; audioOnly: boolean };
   recordingStatus: "none" | "recording" | "available";
+  recordingAllowed?: boolean;
   savedRecordingUrl?: string | null;
   incomingSignal: IncomingRtcSignal | null;
   onRequestLiveKitToken?: () => Promise<{
@@ -59,6 +63,8 @@ export function LiveWebRtcMediaPanel({
   const [mediaNotice, setMediaNotice] = useState<string | null>(null);
   const [remoteConnected, setRemoteConnected] = useState(false);
   const [sfuConnected, setSfuConnected] = useState(false);
+  const [sfuConnQuality, setSfuConnQuality] = useState<"excellent" | "good" | "poor" | "reconnecting">("good");
+  const [videoQuality, setVideoQuality] = useState<VideoQualityPreset>("auto");
   const [showRecordConsent, setShowRecordConsent] = useState(false);
   const [uploadingRecording, setUploadingRecording] = useState(false);
   const [uploadedRecordingUrl, setUploadedRecordingUrl] = useState<string | null>(null);
@@ -228,6 +234,24 @@ export function LiveWebRtcMediaPanel({
 
         room.on(lk.RoomEvent.Disconnected, () => {
           setSfuConnected(false);
+          setSfuConnQuality("reconnecting");
+        });
+
+        room.on(lk.RoomEvent.Reconnecting, () => {
+          setSfuConnQuality("reconnecting");
+        });
+
+        room.on(lk.RoomEvent.Reconnected, () => {
+          setSfuConnected(true);
+          setSfuConnQuality("good");
+        });
+
+        room.on(lk.RoomEvent.ConnectionQualityChanged, (quality, participant) => {
+          if (participant?.isLocal) {
+            if (quality === lk.ConnectionQuality.Excellent) setSfuConnQuality("excellent");
+            else if (quality === lk.ConnectionQuality.Poor || quality === lk.ConnectionQuality.Lost) setSfuConnQuality("poor");
+            else setSfuConnQuality("good");
+          }
         });
 
         await room.connect(res.livekitUrl, res.token);
@@ -294,9 +318,15 @@ export function LiveWebRtcMediaPanel({
           audio: opts.audio,
         });
       } else {
+        const videoConstraints =
+          videoQuality === "low"
+            ? { width: { ideal: 320 }, height: { ideal: 180 }, frameRate: 12 }
+            : videoQuality === "medium"
+              ? { width: { ideal: 640 }, height: { ideal: 360 }, frameRate: 18 }
+              : { width: { ideal: 960 }, height: { ideal: 540 }, frameRate: 24 };
         stream = await navigator.mediaDevices.getUserMedia({
-          video: opts.video ? { width: { ideal: 640 }, height: { ideal: 360 }, frameRate: 18 } : false,
-          audio: opts.audio ? { echoCancellation: true, noiseSuppression: true } : false,
+          video: opts.video ? videoConstraints : false,
+          audio: opts.audio ? { echoCancellation: true, noiseSuppression: true, autoGainControl: true } : false,
         });
       }
       localStreamRef.current = stream;
@@ -480,6 +510,19 @@ export function LiveWebRtcMediaPanel({
         ) : null}
       </View>
 
+      {sfuConnected ? (
+        <Text style={styles.sfuQualityLine}>
+          LiveKit SFU · جودة الاتصال:{" "}
+          {sfuConnQuality === "excellent"
+            ? "ممتازة"
+            : sfuConnQuality === "poor"
+              ? "ضعيفة (يُنصح بوضع الصوت فقط)"
+              : sfuConnQuality === "reconnecting"
+                ? "جارٍ إعادة الاتصال تلقائياً..."
+                : "مستقرة"}
+        </Text>
+      ) : null}
+
       {mediaNotice ? <Text style={styles.notice}>{mediaNotice}</Text> : null}
 
       {isHost ? (
@@ -510,12 +553,23 @@ export function LiveWebRtcMediaPanel({
               <MaterialIcons name="stop-circle" size={16} color="#fff" />
               <Text style={styles.ctrlText}>إيقاف التسجيل</Text>
             </Pressable>
-          ) : (
+          ) : recordingAllowed ? (
             <Pressable onPress={() => setShowRecordConsent(true)} style={[styles.ctrlBtn, { backgroundColor: "#8A5A00" }]}>
               <MaterialIcons name="radio-button-checked" size={16} color={gold} />
               <Text style={styles.ctrlText}>تسجيل</Text>
             </Pressable>
-          )}
+          ) : null}
+          <Pressable
+            onPress={() =>
+              setVideoQuality((q) => (q === "auto" ? "medium" : q === "medium" ? "low" : "auto"))
+            }
+            style={styles.ctrlBtn}
+          >
+            <MaterialIcons name="hd" size={15} color={gold} />
+            <Text style={styles.ctrlText}>
+              {videoQuality === "auto" ? "جودة تلقائية" : videoQuality === "medium" ? "480p" : "توفير 240p"}
+            </Text>
+          </Pressable>
         </View>
       ) : (
         <View style={styles.controlsRow}>
@@ -625,7 +679,7 @@ const styles = StyleSheet.create({
   ctrlBtnActive: { backgroundColor: sky },
   ctrlText: { color: "#fff", fontSize: 11, fontWeight: "800" },
   consentBox: {
-    backgroundColor: "#14355E",
+    backgroundColor: "#04372A",
     borderRadius: 10,
     borderWidth: 1,
     borderColor: gold,
@@ -633,11 +687,17 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   consentTitle: { color: gold, fontSize: 12, fontWeight: "900", textAlign: "right" },
-  consentText: { color: "#E4F0FD", fontSize: 11, lineHeight: 17, textAlign: "right" },
+  consentText: { color: "#D1FAE5", fontSize: 11, lineHeight: 17, textAlign: "right" },
   savedRecBox: {
-    backgroundColor: "#14355E",
+    backgroundColor: "#04372A",
     borderRadius: 10,
     padding: 8,
     gap: 6,
+  },
+  sfuQualityLine: {
+    color: "#A7F3D0",
+    fontSize: 10,
+    fontWeight: "800",
+    textAlign: "right",
   },
 });

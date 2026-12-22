@@ -37,6 +37,22 @@ export function computeEffectiveSessionStatus(
   return "scheduled";
 }
 
+export function formatCountdownToStart(scheduledStartIso: string, nowMs = Date.now()): string | null {
+  const targetMs = Date.parse(scheduledStartIso);
+  if (!Number.isFinite(targetMs)) return null;
+  const diffSec = Math.floor((targetMs - nowMs) / 1000);
+  if (diffSec <= 0) return "حان موعد البداية";
+  const days = Math.floor(diffSec / 86400);
+  const hours = Math.floor((diffSec % 86400) / 3600);
+  const mins = Math.floor((diffSec % 3600) / 60);
+  const secs = diffSec % 60;
+  if (days > 0) return `تبدأ بعد ${days} يوم و${hours} ساعة`;
+  const hh = String(hours).padStart(2, "0");
+  const mm = String(mins).padStart(2, "0");
+  const ss = String(secs).padStart(2, "0");
+  return `تبدأ بعد ${hh}:${mm}:${ss}`;
+}
+
 export type WhiteboardTool =
   | "pen"
   | "highlighter"
@@ -50,6 +66,7 @@ export type WhiteboardTool =
   | "text"
   | "equation"
   | "image"
+  | "pointer"
   | "pan";
 
 export type BoardBackgroundType = "blank" | "grid" | "lined" | "image" | "pdf_page";
@@ -280,10 +297,12 @@ export type LiveParticipantSummary = {
   connectedSeconds: number;
   engagedSeconds: number;
   interactionCount: number;
+  reconnectCount?: number;
 };
 
 export type LiveWsClientMessage =
   | { type: "wb.op"; pageIndex: number; opId: string; opType: WhiteboardOpType; payload: WhiteboardOpPayload }
+  | { type: "wb.pointer"; x: number; y: number; active: boolean }
   | { type: "wb.page_change"; pageIndex: number }
   | { type: "wb.add_page"; title?: string; backgroundType?: BoardBackgroundType; backgroundUrl?: string }
   | { type: "wb.grant_draw"; studentUserId: string | null; durationMinutes?: number }
@@ -327,6 +346,7 @@ export type LiveWsServerMessage =
       };
     }
   | { type: "wb.op"; op: WhiteboardOpRecord }
+  | { type: "wb.pointer"; x: number; y: number; active: boolean; senderName: string }
   | { type: "wb.page_change"; activePageIndex: number; pageCount: number }
   | { type: "wb.permissions"; studentDrawUserId: string | null; studentDrawExpiresAt: string | null }
   | { type: "presence.update"; participants: LiveParticipantSummary[] }

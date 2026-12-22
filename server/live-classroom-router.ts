@@ -27,6 +27,15 @@ import {
   verifySessionAccess,
   voteLivePoll,
 } from "./live-classroom-db";
+import {
+  cancelLiveSession,
+  createHomeworkFromLiveSession,
+  generatePostClassAiSummary,
+  getAdminLiveOverview,
+  getLiveSessionReport,
+  listLiveSessionsForParent,
+  updateLiveSessionPolicy,
+} from "./live-classroom-enterprise-db";
 
 const uuid = z.string().uuid();
 
@@ -58,6 +67,7 @@ export const liveClassroomRouter = router({
         schoolId: uuid,
         classId: uuid,
         subjectId: uuid,
+        timetableSlotId: uuid.nullable().optional(),
         lessonRecordId: uuid.nullable().optional(),
         unitNumber: z.string().max(32).optional(),
         lessonNumber: z.string().max(32).optional(),
@@ -282,4 +292,48 @@ export const liveClassroomRouter = router({
       const userId = await ensureNotificationUser(ctx.user);
       return updateRecordingStateByUserId(userId, input);
     }),
+
+  cancelSession: protectedProcedure
+    .input(z.object({ sessionId: uuid, reason: z.string().max(400).optional() }))
+    .mutation(({ ctx, input }) => cancelLiveSession(ctx.user, input)),
+
+  adminOverview: protectedProcedure
+    .input(z.object({ schoolId: uuid.optional() }).optional())
+    .query(({ ctx, input }) => getAdminLiveOverview(ctx.user, input)),
+
+  updatePolicy: protectedProcedure
+    .input(
+      z.object({
+        sessionId: uuid,
+        recordingAllowed: z.boolean().optional(),
+        studentInteractionAllowed: z.boolean().optional(),
+      }),
+    )
+    .mutation(({ ctx, input }) => updateLiveSessionPolicy(ctx.user, input)),
+
+  sessionReport: protectedProcedure
+    .input(z.object({ sessionId: uuid }))
+    .query(({ ctx, input }) => getLiveSessionReport(ctx.user, input)),
+
+  listForParent: protectedProcedure
+    .input(z.object({ studentId: uuid.optional() }).optional())
+    .query(({ ctx, input }) => listLiveSessionsForParent(ctx.user, input)),
+
+  generateAiSummary: protectedProcedure
+    .input(z.object({ sessionId: uuid }))
+    .mutation(({ ctx, input }) => generatePostClassAiSummary(ctx.user, input)),
+
+  createHomeworkFromSession: protectedProcedure
+    .input(
+      z.object({
+        sessionId: uuid,
+        title: z.string().trim().min(2).max(200),
+        description: z.string().max(2000).optional(),
+        executionDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+        durationMinutes: z.number().int().min(10).max(240).optional(),
+        priority: z.enum(["عالية", "متوسطة", "منخفضة"]).optional(),
+        publishStatus: z.enum(["draft", "published"]).optional(),
+      }),
+    )
+    .mutation(({ ctx, input }) => createHomeworkFromLiveSession(ctx.user, input)),
 });

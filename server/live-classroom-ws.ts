@@ -143,6 +143,20 @@ export function attachLiveClassroomWebSocket(server: Server) {
         return;
       }
 
+      // مؤشر الليزر اللحظي للمعلم (Ephemeral — بدون كتابة في قاعدة البيانات لضمان زمن استجابة < 3ms)
+      if (msg.type === "wb.pointer") {
+        if (peer.role !== "student") {
+          broadcastToLiveRoom(sessionId, {
+            type: "wb.pointer",
+            x: Math.max(0, Math.min(1000, Number(msg.x) || 0)),
+            y: Math.max(0, Math.min(600, Number(msg.y) || 0)),
+            active: Boolean(msg.active),
+            senderName: peer.name,
+          });
+        }
+        return;
+      }
+
       // المسار فائق السرعة لعمليات السبورة (AUD-04): فحص الصلاحية من ذاكرة الغرفة وبث فوري < 5ms ثم حفظ متزامن في DB
       if (msg.type === "wb.op") {
         const allowedDraw =
@@ -347,17 +361,36 @@ export function attachLiveClassroomWebSocket(server: Server) {
       mediaState: room.mediaState,
     });
 
-    // تحديث الحضور بالخلفية + تجميع بث قائمة المشاركين كل 350ms لمنع عاصفة الاستعلامات (AUD-04)
+    // تحديث الحضور بالخلفية مع احتساب مرات إعادة الاتصال وتسجيل حدث الدخول
     void getNotificationPool()
-      .query(
-        `INSERT INTO live_session_attendance (session_id, user_id, role, joined_at, last_heartbeat_at, connection_state)
-         VALUES ($1, $2, $3, now(), now(), 'connected')
+      .query<{ reconnected: boolean }>(
+        `INSERT INTO live_session_attendance (session_id, user_id, role, joined_at, last_heartbeat_at, connection_state, reconnect_count)
+         VALUES ($1, $2, $3, now(), now(), 'connected', 0)
          ON CONFLICT (session_id, user_id) DO UPDATE SET
+           reconnect_count = CASE
+             WHEN live_session_attendance.connection_state = 'disconnected'
+             THEN live_session_attendance.reconnect_count + 1
+             ELSE live_session_attendance.reconnect_count
+           END,
            connection_state = 'connected',
-           left_at = NULL`,
+           left_at = NULL
+         RETURNING (reconnect_count > 0) AS reconnected`,
         [sessionId, access.userId, access.role],
       )
-      .then(() => {
+      .then((res) => {
+        const reconnected = Boolean(res.rows[0]?.reconnected);
+        void getNotificationPool()
+          .query(
+            `INSERT INTO live_session_events (session_id, actor_user_id, event_type, payload)
+             VALUES ($1, $2, $3, $4::jsonb)`,
+            [
+              sessionId,
+              access.userId,
+              reconnected ? "participant_reconnected" : "participant_joined",
+              JSON.stringify({ role: access.role, name: access.userName }),
+            ],
+          )
+          .catch(() => undefined);
         schedulePresenceBroadcast(sessionId, () => broadcastPresenceSnapshot(sessionId), 350);
       })
       .catch(() => undefined);

@@ -244,6 +244,7 @@ export async function createLiveSession(
     schoolId: string;
     classId: string;
     subjectId: string;
+    timetableSlotId?: string | null;
     lessonRecordId?: string | null;
     unitNumber?: string;
     lessonNumber?: string;
@@ -291,9 +292,9 @@ export async function createLiveSession(
          school_id, class_id, subject_id, teacher_id, lesson_record_id,
          unit_number, lesson_number, lesson_title, title, description,
          room_code, join_secret, scheduled_start, duration_minutes,
-         status, started_at, allowed_student_ids
+         status, started_at, allowed_student_ids, timetable_slot_id
        )
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17::jsonb)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17::jsonb, $18)
        RETURNING id, room_code AS "roomCode", status`,
       [
         input.schoolId,
@@ -315,6 +316,7 @@ export async function createLiveSession(
         input.allowedStudentIds && input.allowedStudentIds.length > 0
           ? JSON.stringify(input.allowedStudentIds)
           : null,
+        input.timetableSlotId ?? null,
       ],
     );
     const session = inserted.rows[0];

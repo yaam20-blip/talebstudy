@@ -1,26 +1,32 @@
 import { MaterialIcons } from "@expo/vector-icons";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 
+import {
+  AdminLiveSupervisionPanel,
+  LiveSessionReportAndAiModal,
+} from "@/components/live-classroom-enterprise-panels";
 import { LiveClassroomRoom } from "@/components/live-classroom-room";
 import { trpc } from "@/lib/trpc";
-import { LIVE_STATUS_META } from "@/shared/live-classroom";
+import { formatCountdownToStart, LIVE_STATUS_META } from "@/shared/live-classroom";
 import { formatClassDisplayName } from "@/shared/learning";
+import { dayOfWeekFromDateKey, toLocalDateKey } from "@/shared/student-calendar";
 
-const navy = "#0D2747";
-const sky = "#1D5FAF";
-const gold = "#F5C451";
-const ink = "#12233B";
-const muted = "#4F6075";
-const okGreen = "#16865A";
+const navy = "#064E3B";
+const sky = "#0F766E";
+const gold = "#EAB308";
+const ink = "#0E241E";
+const muted = "#4A635B";
+const okGreen = "#15803D";
 const danger = "#B42318";
 
-type FilterTab = "live" | "scheduled" | "ended" | "recordings";
+type FilterTab = "live" | "scheduled" | "ended" | "recordings" | "attendance" | "admin_supervision";
 
 export function LiveClassroomHub() {
   const roleProfile = trpc.roles.profile.useQuery(undefined, { retry: false });
   const roles = roleProfile.data?.roles ?? [];
-  const isTeacherOrAdmin = roles.includes("teacher") || roles.includes("admin");
+  const isAdmin = roles.includes("admin");
+  const isTeacherOrAdmin = roles.includes("teacher") || isAdmin;
 
   const teacherSessionsQuery = trpc.liveClassroom.listForTeacher.useQuery(undefined, {
     enabled: isTeacherOrAdmin,
@@ -37,10 +43,24 @@ export function LiveClassroomHub() {
 
   const createSessionMut = trpc.liveClassroom.createSession.useMutation();
   const startSessionMut = trpc.liveClassroom.startSession.useMutation();
+  const cancelSessionMut = trpc.liveClassroom.cancelSession.useMutation();
 
   const [activeSessionId, setActiveSessionId] = useState<string | null>(null);
+  const [reportSessionId, setReportSessionId] = useState<string | null>(null);
   const [filter, setFilter] = useState<FilterTab>("live");
   const [showComposer, setShowComposer] = useState(false);
+  const [nowTickMs, setNowTickMs] = useState(() => Date.now());
+
+  useEffect(() => {
+    const id = setInterval(() => setNowTickMs(Date.now()), 1000);
+    return () => clearInterval(id);
+  }, []);
+
+  const todayDow = useMemo(() => dayOfWeekFromDateKey(toLocalDateKey(new Date())), []);
+  const todayTimetableSlots = useMemo(
+    () => (teacherWorkspaceQuery.data?.weeklySlots ?? []).filter((s) => s.dayOfWeek === todayDow),
+    [teacherWorkspaceQuery.data?.weeklySlots, todayDow],
+  );
 
   // حقول إنشاء حصة مباشرة جديدة
   const [selectedAssignmentKey, setSelectedAssignmentKey] = useState("");
@@ -293,6 +313,53 @@ export function LiveClassroomHub() {
         </View>
       ) : null}
 
+      {/* حصص جدول اليوم للمعلم: بدء فصل مباشر بضغطة واحدة مرتبط بالجدول الدراسي */}
+      {isTeacherOrAdmin && todayTimetableSlots.length > 0 ? (
+        <View style={styles.card}>
+          <Text style={styles.sectionTitle}>حصص جدولك اليوم — ابدأ البث المباشر بضغطة واحدة</Text>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.tabBar}>
+            {todayTimetableSlots.map((slot) => (
+              <Pressable
+                key={slot.slotId}
+                onPress={async () => {
+                  setFeedback(null);
+                  try {
+                    const res = await createSessionMut.mutateAsync({
+                      schoolId: slot.schoolId,
+                      classId: slot.classId,
+                      subjectId: slot.subjectId,
+                      timetableSlotId: slot.slotId,
+                      lessonTitle: slot.lessonTitle || undefined,
+                      unitNumber: slot.unitNumber || undefined,
+                      lessonNumber: slot.lessonNumber || undefined,
+                      title: slot.lessonTitle
+                        ? `${slot.subjectName}: ${slot.lessonTitle}`
+                        : `حصة ${slot.subjectName} — ح${slot.periodNumber}`,
+                      durationMinutes: 45,
+                      scheduledStart: new Date().toISOString(),
+                      startNow: true,
+                    });
+                    await teacherSessionsQuery.refetch();
+                    setActiveSessionId(res.sessionId);
+                  } catch (err) {
+                    setFeedback({ type: "err", text: err instanceof Error ? err.message : "تعذر بدء الحصة." });
+                  }
+                }}
+                style={styles.slotQuickCard}
+              >
+                <Text style={styles.slotQuickTitle}>
+                  ح{slot.periodNumber} · {slot.subjectName}
+                </Text>
+                <Text style={styles.slotQuickMeta}>
+                  {formatClassDisplayName(slot.className, slot.section)} · {slot.startTime}–{slot.endTime}
+                </Text>
+                <Text style={styles.slotQuickCta}>▶ بدء البث والسبورة الآن</Text>
+              </Pressable>
+            ))}
+          </ScrollView>
+        </View>
+      ) : null}
+
       {/* فلاتر الحصص */}
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.tabBar}>
         {(
@@ -301,6 +368,8 @@ export function LiveClassroomHub() {
             { id: "scheduled", label: `المجدولة (${scheduledCount})` },
             { id: "ended", label: `السابقة (${endedCount})` },
             { id: "recordings", label: "التسجيلات والمحتوى" },
+            ...(!isTeacherOrAdmin ? [{ id: "attendance" as const, label: "سجل حضوري" }] : []),
+            ...(isAdmin ? [{ id: "admin_supervision" as const, label: "مركز إشراف الإدارة" }] : []),
           ] as { id: FilterTab; label: string }[]
         ).map((t) => (
           <Pressable
@@ -313,8 +382,38 @@ export function LiveClassroomHub() {
         ))}
       </ScrollView>
 
-      {/* قائمة بطاقات الحصص */}
-      {filteredSessions.length === 0 ? (
+      {/* مركز إشراف إدارة المدرسة */}
+      {filter === "admin_supervision" && isAdmin ? (
+        <AdminLiveSupervisionPanel
+          onEnterSession={(sid) => setActiveSessionId(sid)}
+          onOpenReport={(sid) => setReportSessionId(sid)}
+        />
+      ) : filter === "attendance" && !isTeacherOrAdmin ? (
+        <View style={styles.card}>
+          <Text style={styles.sectionTitle}>سجل حضوري في الفصول المباشرة ({allSessions.length})</Text>
+          {allSessions.length === 0 ? (
+            <Text style={styles.emptyText}>لا توجد حصص مباشرة مسجلة لصفك بعد.</Text>
+          ) : (
+            allSessions.map((s) => {
+              const stMeta = LIVE_STATUS_META[s.status] ?? LIVE_STATUS_META.scheduled;
+              return (
+                <View key={s.id} style={styles.attLine}>
+                  <View style={[styles.badge, { backgroundColor: stMeta.bg }]}>
+                    <Text style={[styles.badgeText, { color: stMeta.color }]}>{stMeta.label}</Text>
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.sessionTitle}>{s.title}</Text>
+                    <Text style={styles.meta}>
+                      {s.subjectName} · المعلم: {s.teacherName} · {s.scheduledStart.slice(0, 16).replace("T", " ")} · الصفحات المحفوظة: {s.pageCount}
+                    </Text>
+                  </View>
+                </View>
+              );
+            })
+          )}
+        </View>
+      ) : /* قائمة بطاقات الحصص */
+      filteredSessions.length === 0 ? (
         <View style={styles.card}>
           <Text style={styles.emptyText}>
             لا توجد حصص ضمن هذا التصنيف حالياً.
@@ -324,6 +423,10 @@ export function LiveClassroomHub() {
       ) : (
         filteredSessions.map((s) => {
           const stMeta = LIVE_STATUS_META[s.status] ?? LIVE_STATUS_META.scheduled;
+          const countdown =
+            s.status === "scheduled" || s.status === "starting_soon"
+              ? formatCountdownToStart(s.scheduledStart, nowTickMs)
+              : null;
           return (
             <View key={s.id} style={styles.card}>
               <View style={styles.rowBetween}>
@@ -338,20 +441,41 @@ export function LiveClassroomHub() {
                   <Text style={styles.meta}>
                     الموعد: {s.scheduledStart.slice(0, 16).replace("T", " ")} • المدة: {s.durationMinutes} دقيقة • الصفحات: {s.pageCount} • الحضور: {s.attendeesCount}
                   </Text>
+                  {countdown ? <Text style={styles.countdownText}>⏱ {countdown}</Text> : null}
                 </View>
               </View>
 
               <View style={styles.actionsRow}>
-                {isTeacherOrAdmin && s.status !== "live" && s.status !== "ended" ? (
+                {isTeacherOrAdmin && s.status !== "live" && s.status !== "ended" && s.status !== "cancelled" ? (
+                  <>
+                    <Pressable
+                      onPress={async () => {
+                        await startSessionMut.mutateAsync({ sessionId: s.id });
+                        setActiveSessionId(s.id);
+                      }}
+                      style={styles.goldBtn}
+                    >
+                      <MaterialIcons name="play-arrow" size={16} color={navy} />
+                      <Text style={styles.goldBtnText}>بدء البث والدخول</Text>
+                    </Pressable>
+                    <Pressable
+                      onPress={async () => {
+                        await cancelSessionMut.mutateAsync({ sessionId: s.id });
+                        await teacherSessionsQuery.refetch();
+                      }}
+                      style={styles.cancelMiniBtn}
+                    >
+                      <Text style={styles.cancelMiniText}>إلغاء</Text>
+                    </Pressable>
+                  </>
+                ) : null}
+                {isTeacherOrAdmin ? (
                   <Pressable
-                    onPress={async () => {
-                      await startSessionMut.mutateAsync({ sessionId: s.id });
-                      setActiveSessionId(s.id);
-                    }}
-                    style={styles.goldBtn}
+                    onPress={() => setReportSessionId(s.id)}
+                    style={styles.reportMiniBtn}
                   >
-                    <MaterialIcons name="play-arrow" size={16} color={navy} />
-                    <Text style={styles.goldBtnText}>بدء البث والدخول</Text>
+                    <MaterialIcons name="auto-awesome" size={14} color={navy} />
+                    <Text style={styles.reportMiniText}>التقرير + AI + واجب</Text>
                   </Pressable>
                 ) : null}
                 <Pressable
@@ -371,6 +495,14 @@ export function LiveClassroomHub() {
           );
         })
       )}
+
+      {isTeacherOrAdmin ? (
+        <LiveSessionReportAndAiModal
+          sessionId={reportSessionId}
+          visible={Boolean(reportSessionId)}
+          onClose={() => setReportSessionId(null)}
+        />
+      ) : null}
     </ScrollView>
   );
 }
@@ -466,4 +598,49 @@ const styles = StyleSheet.create({
   meta: { color: muted, fontSize: 11, fontWeight: "600", textAlign: "right", marginTop: 2 },
   actionsRow: { flexDirection: "row", gap: 8, justifyContent: "flex-start", flexWrap: "wrap", marginTop: 4 },
   emptyText: { color: muted, fontSize: 12, textAlign: "center", paddingVertical: 16, fontWeight: "700" },
+  slotQuickCard: {
+    width: 215,
+    backgroundColor: "#F3F8F5",
+    borderRadius: 14,
+    borderWidth: 1.5,
+    borderColor: "#A7D7C5",
+    padding: 11,
+    gap: 3,
+  },
+  slotQuickTitle: { color: navy, fontSize: 13, fontWeight: "900", textAlign: "right" },
+  slotQuickMeta: { color: muted, fontSize: 11, textAlign: "right" },
+  slotQuickCta: { color: okGreen, fontSize: 11, fontWeight: "900", textAlign: "right", marginTop: 4 },
+  attLine: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    backgroundColor: "#F8FCFA",
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: "#DCEAE4",
+    padding: 10,
+  },
+  countdownText: { color: "#B45309", fontSize: 11, fontWeight: "900", textAlign: "right", marginTop: 3 },
+  cancelMiniBtn: {
+    backgroundColor: "#FEF2F2",
+    borderWidth: 1,
+    borderColor: "#FECACA",
+    borderRadius: 10,
+    paddingHorizontal: 11,
+    paddingVertical: 8,
+    justifyContent: "center",
+  },
+  cancelMiniText: { color: danger, fontSize: 11, fontWeight: "900" },
+  reportMiniBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    backgroundColor: "#FEF9C3",
+    borderWidth: 1,
+    borderColor: gold,
+    borderRadius: 10,
+    paddingHorizontal: 11,
+    paddingVertical: 8,
+  },
+  reportMiniText: { color: navy, fontSize: 11, fontWeight: "900" },
 });

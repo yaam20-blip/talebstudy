@@ -11,10 +11,12 @@ import {
   View,
 } from "react-native";
 
+import { LiveSessionReportAndAiModal } from "@/components/live-classroom-enterprise-panels";
 import { LiveWebRtcMediaPanel, type IncomingRtcSignal } from "@/components/live-webrtc-media";
 import { SmartWhiteboardCanvas } from "@/components/smart-whiteboard-canvas";
 import { getApiBaseUrl } from "@/constants/oauth";
 import { trpc } from "@/lib/trpc";
+import { resolveAttachmentHref } from "@/lib/uploads";
 import {
   LIVE_STATUS_META,
   type BoardBackgroundType,
@@ -26,12 +28,12 @@ import {
   type WhiteboardOpType,
 } from "@/shared/live-classroom";
 
-const navy = "#0D2747";
-const sky = "#1D5FAF";
-const gold = "#F5C451";
-const ink = "#12233B";
-const muted = "#4F6075";
-const okGreen = "#16865A";
+const navy = "#064E3B";
+const sky = "#0F766E";
+const gold = "#EAB308";
+const ink = "#0E241E";
+const muted = "#4A635B";
+const okGreen = "#15803D";
 const danger = "#B42318";
 
 type SideTab = "chat" | "participants" | "polls" | "files" | "notes";
@@ -104,7 +106,14 @@ export function LiveClassroomRoom({
     audioOnly: boolean;
   } | null>(null);
   const [incomingSignal, setIncomingSignal] = useState<IncomingRtcSignal | null>(null);
+  const [remotePointer, setRemotePointer] = useState<{ x: number; y: number; active: boolean; senderName?: string } | null>(null);
+  const [showReportModal, setShowReportModal] = useState(false);
   const [handRaised, setHandRaised] = useState(false);
+
+  const subjectLibraryQuery = trpc.library.list.useQuery(
+    roomQuery.data?.session.subjectId ? { subjectId: roomQuery.data.session.subjectId } : undefined,
+    { enabled: Boolean(roomQuery.data?.session.subjectId) && sideTab === "files", retry: false },
+  );
 
   const [sideTab, setSideTab] = useState<SideTab>("chat");
   const [boardFocusMode, setBoardFocusMode] = useState(false);
@@ -238,6 +247,9 @@ export function LiveClassroomRoom({
                 }
                 return [...prev, msg.op];
               });
+              break;
+            case "wb.pointer":
+              setRemotePointer({ x: msg.x, y: msg.y, active: msg.active, senderName: msg.senderName });
               break;
             case "wb.page_change":
               setLivePageIndex(msg.activePageIndex);
@@ -824,6 +836,42 @@ export function LiveClassroomRoom({
                 </View>
               ))
             )}
+
+            {/* فتح ملفات ومراجع مكتبة المادة / الكتاب المدرسي مباشرة على السبورة */}
+            {isHost && (subjectLibraryQuery.data?.length ?? 0) > 0 ? (
+              <View style={styles.miniForm}>
+                <Text style={styles.miniFormTitle}>فتح من مكتبة المادة / الكتاب المدرسي</Text>
+                {(subjectLibraryQuery.data ?? []).slice(0, 6).map((res) => {
+                  const href = res.externalUrl || (res.attachmentUrl ? resolveAttachmentHref(res.attachmentUrl) : null);
+                  if (!href) return null;
+                  const isPdf = href.toLowerCase().includes(".pdf") || res.resourceType === "reference";
+                  return (
+                    <View key={res.id} style={styles.pollCard}>
+                      <Text style={styles.pollQ} numberOfLines={1}>{res.title}</Text>
+                      <Pressable
+                        onPress={() => {
+                          void shareFileMut
+                            .mutateAsync({
+                              sessionId,
+                              title: res.title,
+                              fileType: isPdf ? "pdf" : "image",
+                              fileUrl: href,
+                              setAsBoardPage: true,
+                            })
+                            .then(() => {
+                              setRoomBanner(`تم تحميل «${res.title}» من المكتبة مباشرة على السبورة!`);
+                              void roomQuery.refetch();
+                            });
+                        }}
+                        style={styles.kindChip}
+                      >
+                        <Text style={styles.kindText}>عرض على السبورة</Text>
+                      </Pressable>
+                    </View>
+                  );
+                })}
+              </View>
+            ) : null}
           </>
         ) : null}
 
@@ -860,6 +908,15 @@ export function LiveClassroomRoom({
           >
             <MaterialIcons name={boardFocusMode ? "fullscreen-exit" : "fullscreen"} size={17} color={navy} />
           </Pressable>
+          {isHost ? (
+            <Pressable
+              onPress={() => setShowReportModal(true)}
+              style={[styles.handBtn, { backgroundColor: gold }]}
+            >
+              <MaterialIcons name="auto-awesome" size={15} color={navy} />
+              <Text style={[styles.handText, { color: navy }]}>التقرير + AI + واجب</Text>
+            </Pressable>
+          ) : null}
           {!isHost ? (
             <Pressable
               onPress={() => void handleToggleHand()}
@@ -928,8 +985,13 @@ export function LiveClassroomRoom({
             backgroundType={currentPageMeta?.backgroundType ?? "blank"}
             backgroundUrl={currentPageMeta?.backgroundUrl ?? null}
             pdfPageNumber={activePdfPageNumber}
+            sessionTitle={data.session.title}
+            remotePointer={remotePointer}
             ops={ops}
             onEmitOp={handleEmitOp}
+            onEmitPointer={(x, y, active) => {
+              sendWs({ type: "wb.pointer", x, y, active });
+            }}
             onSwitchPage={handleSwitchPage}
             onAddPage={handleAddPage}
             compact={!isWide}
@@ -938,6 +1000,14 @@ export function LiveClassroomRoom({
 
         {!boardFocusMode && !isLandscapePhone ? sidePanel : null}
       </View>
+
+      {isHost ? (
+        <LiveSessionReportAndAiModal
+          sessionId={sessionId}
+          visible={showReportModal}
+          onClose={() => setShowReportModal(false)}
+        />
+      ) : null}
     </View>
   );
 }

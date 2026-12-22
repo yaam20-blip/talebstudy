@@ -2,6 +2,7 @@ import { MaterialIcons } from "@expo/vector-icons";
 import { useMemo, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from "react-native";
 
+import { ParentLiveClassesPanel } from "@/components/live-classroom-enterprise-panels";
 import { ReportPrintButton } from "@/components/report-print-button";
 import { SmartCalendarBar } from "@/components/smart-calendar-bar";
 import { trpc } from "@/lib/trpc";
@@ -628,8 +629,8 @@ export function ParentSmartWorkspace() {
           <View style={styles.itemRow}>
             <View style={styles.itemTop}>
               <Text style={styles.itemTitle}>حضور الفصول الافتراضية المباشرة</Text>
-              <View style={[styles.badge, { backgroundColor: "#EAF3FF" }]}>
-                <Text style={[styles.badgeText, { color: skyText }]}>
+              <View style={[styles.badge, { backgroundColor: "#ECFDF5" }]}>
+                <Text style={[styles.badgeText, { color: green }]}>
                   {child.liveSessionsAttended ?? 0} حصة
                 </Text>
               </View>
@@ -638,6 +639,7 @@ export function ParentSmartWorkspace() {
               وقت التفاعل الفعلي: {child.liveEngagedMinutes ?? 0} دقيقة · عدد المشاركات (أسئلة / استطلاعات / سبورة): {child.liveInteractionCount ?? 0}
             </Text>
           </View>
+          <ParentLiveClassesPanel studentId={child.studentId} />
           {!child.attendanceSummary.recentRecords.length ? (
             <Text style={styles.emptyText}>لم تُرصد سجلات حضور خلال آخر 14 يوماً.</Text>
           ) : (
