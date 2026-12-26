@@ -6,11 +6,11 @@ import { trpc } from "@/lib/trpc";
 import { formatClassDisplayName } from "@/shared/learning";
 import { LIVE_STATUS_META } from "@/shared/live-classroom";
 
-const emerald = "#064E3B";
-const teal = "#0F766E";
-const gold = "#EAB308";
-const ink = "#0E241E";
-const muted = "#4A635B";
+const emerald = "#102A5C";
+const teal = "#102A5C";
+const gold = "#C69214";
+const ink = "#121C2D";
+const muted = "#4A586E";
 const okGreen = "#15803D";
 const amber = "#B45309";
 const danger = "#B42318";
@@ -192,7 +192,7 @@ export function LiveSessionReportAndAiModal({
                     value={hwTitle}
                     onChangeText={setHwTitle}
                     placeholder={`واجب مراجعة: ${report.session.lessonTitle || report.session.title}`}
-                    placeholderTextColor="#7D948C"
+                    placeholderTextColor="#738299"
                     style={styles.input}
                     textAlign="right"
                   />
@@ -200,7 +200,7 @@ export function LiveSessionReportAndAiModal({
                     value={hwDesc}
                     onChangeText={setHwDesc}
                     placeholder="تعليمات الواجب أو أسئلة المراجعة للطلاب..."
-                    placeholderTextColor="#7D948C"
+                    placeholderTextColor="#738299"
                     multiline
                     style={[styles.input, { minHeight: 62 }]}
                     textAlign="right"
@@ -488,7 +488,7 @@ const styles = StyleSheet.create({
     width: "100%",
     maxWidth: 760,
     maxHeight: "90%",
-    backgroundColor: "#F3F8F5",
+    backgroundColor: "#F6F9FD",
     borderRadius: 20,
     overflow: "hidden",
     borderWidth: 1.5,
@@ -511,7 +511,7 @@ const styles = StyleSheet.create({
   },
   sheetEyebrow: { color: gold, fontSize: 11, fontWeight: "800", textAlign: "right" },
   sheetTitle: { color: "#FFFFFF", fontSize: 16, fontWeight: "900", textAlign: "right" },
-  sheetSub: { color: "#D1FAE5", fontSize: 11, textAlign: "right", marginTop: 2 },
+  sheetSub: { color: "#DCEBFF", fontSize: 11, textAlign: "right", marginTop: 2 },
   sheetBody: { padding: 14, gap: 12 },
   kpiRow: { flexDirection: "row", gap: 8 },
   kpiBox: {
@@ -519,7 +519,7 @@ const styles = StyleSheet.create({
     backgroundColor: "#FFFFFF",
     borderRadius: 14,
     borderWidth: 1,
-    borderColor: "#CDE0D8",
+    borderColor: "#D5DFEC",
     padding: 11,
     alignItems: "center",
   },
@@ -530,7 +530,7 @@ const styles = StyleSheet.create({
     backgroundColor: "#FFFFFF",
     borderRadius: 14,
     borderWidth: 1,
-    borderColor: "#CDE0D8",
+    borderColor: "#D5DFEC",
     padding: 11,
     alignItems: "center",
   },
@@ -540,7 +540,7 @@ const styles = StyleSheet.create({
     backgroundColor: "#FFFFFF",
     borderRadius: 16,
     borderWidth: 1,
-    borderColor: "#CDE0D8",
+    borderColor: "#D5DFEC",
     padding: 14,
     gap: 9,
   },
@@ -572,7 +572,7 @@ const styles = StyleSheet.create({
   outlineBtn: {
     borderRadius: 10,
     borderWidth: 1,
-    borderColor: "#BFD6CC",
+    borderColor: "#D5DFEC",
     backgroundColor: "#FFFFFF",
     paddingHorizontal: 11,
     paddingVertical: 8,
@@ -581,17 +581,17 @@ const styles = StyleSheet.create({
   },
   outlineBtnText: { color: emerald, fontSize: 11, fontWeight: "800" },
   summaryBox: {
-    backgroundColor: "#F3F8F5",
+    backgroundColor: "#F6F9FD",
     borderRadius: 12,
     borderWidth: 1,
-    borderColor: "#CDE0D8",
+    borderColor: "#D5DFEC",
     padding: 11,
   },
   summaryText: { color: ink, fontSize: 12, lineHeight: 20, textAlign: "right" },
   input: {
-    backgroundColor: "#F6FBF8",
+    backgroundColor: "#F6F9FD",
     borderWidth: 1,
-    borderColor: "#C5DBD2",
+    borderColor: "#D5DFEC",
     borderRadius: 10,
     paddingHorizontal: 11,
     paddingVertical: 8,
@@ -611,7 +611,7 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: 10,
-    backgroundColor: "#F8FCFA",
+    backgroundColor: "#FFFFFF",
     borderRadius: 11,
     borderWidth: 1,
     borderColor: "#DCEAE4",
@@ -627,15 +627,15 @@ const styles = StyleSheet.create({
     gap: 8,
     paddingVertical: 5,
     borderTopWidth: 1,
-    borderTopColor: "#ECF3F0",
+    borderTopColor: "#D5DFEC",
   },
   eventTime: { color: muted, fontSize: 10, fontWeight: "700" },
   eventText: { flex: 1, color: ink, fontSize: 11, fontWeight: "700", textAlign: "right" },
   sessionCard: {
-    backgroundColor: "#F8FCFA",
+    backgroundColor: "#FFFFFF",
     borderRadius: 13,
     borderWidth: 1,
-    borderColor: "#D6E6DF",
+    borderColor: "#D5DFEC",
     padding: 11,
     gap: 8,
   },
@@ -643,7 +643,7 @@ const styles = StyleSheet.create({
   policyChip: {
     borderRadius: 9,
     borderWidth: 1,
-    borderColor: "#BFD6CC",
+    borderColor: "#D5DFEC",
     backgroundColor: "#FFFFFF",
     paddingHorizontal: 9,
     paddingVertical: 6,

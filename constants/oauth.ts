@@ -23,6 +23,7 @@ const env = {
 export const OAUTH_PORTAL_URL = env.portal;
 export const OAUTH_SERVER_URL = env.server;
 export const APP_ID = env.appId;
+export const isOAuthConfigured = Boolean(OAUTH_PORTAL_URL && APP_ID);
 export const OWNER_OPEN_ID = env.ownerId;
 export const OWNER_NAME = env.ownerName;
 export const API_BASE_URL = env.apiBaseUrl;
@@ -72,14 +73,14 @@ export const getRedirectUri = () => {
     return `${getApiBaseUrl()}/api/oauth/callback`;
   } else {
     return Linking.createURL("/oauth/callback", {
-      scheme: env.deepLinkScheme,
+      scheme: "talebstudy",
     });
   }
 };
 
 export const getLoginUrl = async () => {
-  if (!OAUTH_PORTAL_URL || !APP_ID) {
-    throw new Error("Manus login configuration is unavailable");
+  if (!isOAuthConfigured) {
+    throw new Error("إعدادات تسجيل الدخول الموحد غير متوفرة حاليًا.");
   }
   const redirectUri = getRedirectUri();
   // الـstate يوقّعه الخادم ويربطه بكوكي CSRF بدل base64 قابل للتلاعب.

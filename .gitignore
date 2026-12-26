@@ -77,3 +77,8 @@ Thumbs.db
 desktop/node_modules/
 desktop/release/
 desktop/web-dist/
+
+# Local design exports & temp web export checks
+.expo-font-check/
+design-import/
+stitch_sham_yemen_modern_schools (1)/

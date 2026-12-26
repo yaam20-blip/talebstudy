@@ -4,9 +4,9 @@ import { Platform, Pressable, StyleSheet, Text, View } from "react-native";
 
 import type { LiveWsClientMessage } from "@/shared/live-classroom";
 
-const navy = "#064E3B";
-const sky = "#0F766E";
-const gold = "#EAB308";
+const navy = "#102A5C";
+const sky = "#102A5C";
+const gold = "#C69214";
 const danger = "#B42318";
 const okGreen = "#15803D";
 
@@ -679,7 +679,7 @@ const styles = StyleSheet.create({
   ctrlBtnActive: { backgroundColor: sky },
   ctrlText: { color: "#fff", fontSize: 11, fontWeight: "800" },
   consentBox: {
-    backgroundColor: "#04372A",
+    backgroundColor: "#0B1E42",
     borderRadius: 10,
     borderWidth: 1,
     borderColor: gold,
@@ -687,9 +687,9 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   consentTitle: { color: gold, fontSize: 12, fontWeight: "900", textAlign: "right" },
-  consentText: { color: "#D1FAE5", fontSize: 11, lineHeight: 17, textAlign: "right" },
+  consentText: { color: "#DCEBFF", fontSize: 11, lineHeight: 17, textAlign: "right" },
   savedRecBox: {
-    backgroundColor: "#04372A",
+    backgroundColor: "#0B1E42",
     borderRadius: 10,
     padding: 8,
     gap: 6,

@@ -1,5 +1,5 @@
 import { MaterialIcons } from "@expo/vector-icons";
-import { useMemo, useRef, useState } from "react";
+import { useMemo, useRef, useState, type ComponentRef } from "react";
 import {
   Modal,
   Platform,
@@ -41,11 +41,11 @@ import {
   type WhiteboardTool,
 } from "@/shared/live-classroom";
 
-const navy = "#064E3B";
-const sky = "#0F766E";
-const gold = "#EAB308";
-const ink = "#0E241E";
-const muted = "#4A635B";
+const navy = "#102A5C";
+const sky = "#102A5C";
+const gold = "#C69214";
+const ink = "#121C2D";
+const muted = "#4A586E";
 const danger = "#B42318";
 
 function genOpId(): string {
@@ -134,7 +134,7 @@ export function SmartWhiteboardCanvas({
   const activeStrokeOpIdRef = useRef<string | null>(null);
   const lastStreamEmitRef = useRef<number>(0);
   const lastPointerEmitRef = useRef<number>(0);
-  const boardContainerRef = useRef<View | null>(null);
+  const boardContainerRef = useRef<ComponentRef<typeof View> | null>(null);
 
   // تصدير السبورة الحالية كصورة PNG أو ملف PDF جاهز للطباعة
   const exportBoard = (format: "png" | "pdf") => {
@@ -147,7 +147,7 @@ export function SmartWhiteboardCanvas({
     if (format === "pdf") {
       const w = window.open("", "_blank", "width=1100,height=780");
       if (!w) return;
-      w.document.write(`<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"/><title>${sessionTitle} - صفحة ${activePageIndex + 1}</title><style>body{font-family:Cairo,Tahoma,sans-serif;margin:20px;background:#fff;color:#064E3B}header{display:flex;justify-content:space-between;align-items:center;border-bottom:2px solid #EAB308;padding-bottom:10px;margin-bottom:14px}svg{width:100%;height:auto;border:1px solid #CDE0D8;border-radius:12px}</style></head><body><header><div><strong>مدارس شام اليمن الحديثة — مساري التعليمي</strong><div>${sessionTitle} · الصفحة ${activePageIndex + 1}</div></div><div>${new Date().toLocaleDateString("ar-SA")}</div></header>${svgString}</body></html>`);
+      w.document.write(`<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"/><title>${sessionTitle} - صفحة ${activePageIndex + 1}</title><style>body{font-family:Cairo,Tahoma,sans-serif;margin:20px;background:#fff;color:#102A5C}header{display:flex;justify-content:space-between;align-items:center;border-bottom:2px solid #C69214;padding-bottom:10px;margin-bottom:14px}svg{width:100%;height:auto;border:1px solid #D5DFEC;border-radius:12px}</style></head><body><header><div><strong>مدارس شام اليمن الحديثة — مساري التعليمي</strong><div>${sessionTitle} · الصفحة ${activePageIndex + 1}</div></div><div>${new Date().toLocaleDateString("ar-SA")}</div></header>${svgString}</body></html>`);
       w.document.close();
       setTimeout(() => w.print(), 300);
       return;
@@ -756,7 +756,7 @@ export function SmartWhiteboardCanvas({
               <Path d="M 32 0 L 0 0 0 32" fill="none" stroke="#E2ECF7" strokeWidth="1" />
             </Pattern>
             <Pattern id="linedPattern" width="1000" height="36" patternUnits="userSpaceOnUse">
-              <Line x1="0" y1="35" x2="1000" y2="35" stroke="#DCE8F8" strokeWidth="1.2" />
+              <Line x1="0" y1="35" x2="1000" y2="35" stroke="#D5DFEC" strokeWidth="1.2" />
             </Pattern>
           </Defs>
 
@@ -904,7 +904,7 @@ export function SmartWhiteboardCanvas({
                     ? "اكتب المعادلة أو اختر من القوالب أعلاه"
                     : "اكتب النص المطلوب عرضه على السبورة..."
               }
-              placeholderTextColor="#8B9BB0"
+              placeholderTextColor="#738299"
               style={styles.modalInput}
               textAlign="right"
               autoFocus
@@ -926,7 +926,7 @@ export function SmartWhiteboardCanvas({
 }
 
 const styles = StyleSheet.create({
-  wrap: { flex: 1, backgroundColor: "#FFFFFF", borderRadius: 16, overflow: "hidden", borderWidth: 1, borderColor: "#CBD8E8" },
+  wrap: { flex: 1, backgroundColor: "#FFFFFF", borderRadius: 16, overflow: "hidden", borderWidth: 1, borderColor: "#D5DFEC" },
   toolbar: { backgroundColor: navy, paddingHorizontal: 10, paddingTop: 8, paddingBottom: 8, gap: 6 },
   toolRow: { flexDirection: "row", gap: 6, alignItems: "center" },
   toolBtn: {
@@ -948,7 +948,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "space-between",
     gap: 8,
-    backgroundColor: "#F5F9FF",
+    backgroundColor: "#EFF4FA",
     borderRadius: 10,
     paddingHorizontal: 8,
     paddingVertical: 6,
@@ -962,7 +962,7 @@ const styles = StyleSheet.create({
     width: 24,
     height: 24,
     borderRadius: 7,
-    backgroundColor: "#E4EEF9",
+    backgroundColor: "#EFF4FA",
     alignItems: "center",
     justifyContent: "center",
   },
@@ -972,12 +972,12 @@ const styles = StyleSheet.create({
     width: 28,
     height: 28,
     borderRadius: 8,
-    backgroundColor: "#E6EFFA",
+    backgroundColor: "#EFF4FA",
     alignItems: "center",
     justifyContent: "center",
   },
   zoomText: { color: ink, fontSize: 11, fontWeight: "900", minWidth: 38, textAlign: "center" },
-  divider: { width: 1, height: 18, backgroundColor: "#CBD8E8", marginHorizontal: 2 },
+  divider: { width: 1, height: 18, backgroundColor: "#D5DFEC", marginHorizontal: 2 },
   pageBadge: { color: navy, fontSize: 11, fontWeight: "900", paddingHorizontal: 4 },
   addPageBtn: {
     flexDirection: "row",
@@ -1027,9 +1027,9 @@ const styles = StyleSheet.create({
   modalTitle: { color: navy, fontSize: 15, fontWeight: "900", textAlign: "right" },
   eqGrid: { flexDirection: "row", flexWrap: "wrap", gap: 6, justifyContent: "flex-end" },
   eqChip: {
-    backgroundColor: "#F5F9FF",
+    backgroundColor: "#EFF4FA",
     borderWidth: 1,
-    borderColor: "#CBD8E8",
+    borderColor: "#D5DFEC",
     borderRadius: 8,
     paddingHorizontal: 8,
     paddingVertical: 5,
@@ -1038,7 +1038,7 @@ const styles = StyleSheet.create({
   modalInput: {
     backgroundColor: "#F6F9FD",
     borderWidth: 1,
-    borderColor: "#CBD8E8",
+    borderColor: "#D5DFEC",
     borderRadius: 10,
     paddingHorizontal: 12,
     paddingVertical: 10,

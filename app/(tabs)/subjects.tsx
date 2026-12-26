@@ -12,9 +12,9 @@ import { trpc } from "@/lib/trpc";
 import { buildCurriculumProgressMap } from "@/shared/student-focus";
 import { groupSubjectUnitsAndLessons } from "@/shared/student-progress";
 
-const navy = "#0D2747";
-const ink = "#12233B";
-const muted = "#4F6075";
+const navy = "#102A5C";
+const ink = "#121C2D";
+const muted = "#4A586E";
 const skyText = "#1D5FAF";
 const green = "#16865A";
 const amber = "#B54708";
@@ -49,7 +49,7 @@ export default function SubjectsScreen() {
   }, [examsList]);
 
   return (
-    <ScreenContainer safeAreaClassName="bg-[#F8FBFF]" edges={["top", "left", "right"]}>
+    <ScreenContainer safeAreaClassName="bg-[#F6F9FD]" edges={["top", "left", "right"]}>
       <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
         <View style={styles.topRow}>
           <View>
@@ -486,7 +486,7 @@ const styles = StyleSheet.create({
   unitHeader: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingBottom: 4, borderBottomWidth: 1, borderBottomColor: "#EEF3F9" },
   unitTitle: { color: navy, fontSize: 13, fontWeight: "900", textAlign: "right" },
   unitCount: { color: skyText, fontSize: 11, fontWeight: "900" },
-  lessonCard: { borderRadius: 10, backgroundColor: "#F8FBFF", padding: 8 },
+  lessonCard: { borderRadius: 10, backgroundColor: "#F6F9FD", padding: 8 },
   lessonRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 },
   drawerCopy: { flex: 1 },
   drawerTitle: { color: ink, fontSize: 12, fontWeight: "800", textAlign: "right" },
@@ -522,7 +522,7 @@ const styles = StyleSheet.create({
   mapHeader: { flexDirection: "row-reverse", alignItems: "center", gap: 10 },
   mapTitle: { color: navy, fontSize: 15, fontWeight: "900", textAlign: "right" },
   mapSubtitle: { color: muted, fontSize: 11, marginTop: 2, textAlign: "right" },
-  trackBox: { backgroundColor: "#F8FBFF", borderRadius: 14, borderWidth: 1, borderColor: "#E3EDF8", padding: 11, gap: 9 },
+  trackBox: { backgroundColor: "#F6F9FD", borderRadius: 14, borderWidth: 1, borderColor: "#E3EDF8", padding: 11, gap: 9 },
   trackHead: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
   trackNameRow: { flexDirection: "row", alignItems: "center", gap: 7 },
   trackDot: { width: 9, height: 9, borderRadius: 5 },

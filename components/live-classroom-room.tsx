@@ -28,11 +28,11 @@ import {
   type WhiteboardOpType,
 } from "@/shared/live-classroom";
 
-const navy = "#064E3B";
-const sky = "#0F766E";
-const gold = "#EAB308";
-const ink = "#0E241E";
-const muted = "#4A635B";
+const navy = "#102A5C";
+const sky = "#102A5C";
+const gold = "#C69214";
+const ink = "#121C2D";
+const muted = "#4A586E";
 const okGreen = "#15803D";
 const danger = "#B42318";
 
@@ -110,12 +110,12 @@ export function LiveClassroomRoom({
   const [showReportModal, setShowReportModal] = useState(false);
   const [handRaised, setHandRaised] = useState(false);
 
+  const [sideTab, setSideTab] = useState<SideTab>("chat");
   const subjectLibraryQuery = trpc.library.list.useQuery(
     roomQuery.data?.session.subjectId ? { subjectId: roomQuery.data.session.subjectId } : undefined,
     { enabled: Boolean(roomQuery.data?.session.subjectId) && sideTab === "files", retry: false },
   );
 
-  const [sideTab, setSideTab] = useState<SideTab>("chat");
   const [boardFocusMode, setBoardFocusMode] = useState(false);
   const [chatInput, setChatInput] = useState("");
   const [chatKind, setChatKind] = useState<"chat" | "question">("chat");
@@ -657,7 +657,7 @@ export function LiveClassroomRoom({
                     value={chatInput}
                     onChangeText={setChatInput}
                     placeholder="اكتب رسالتك أو سؤالك هنا..."
-                    placeholderTextColor="#8B9BB0"
+                    placeholderTextColor="#738299"
                     style={styles.chatInput}
                     textAlign="right"
                     onSubmitEditing={() => void handleSendChat()}
@@ -842,7 +842,7 @@ export function LiveClassroomRoom({
               <View style={styles.miniForm}>
                 <Text style={styles.miniFormTitle}>فتح من مكتبة المادة / الكتاب المدرسي</Text>
                 {(subjectLibraryQuery.data ?? []).slice(0, 6).map((res) => {
-                  const href = res.externalUrl || (res.attachmentUrl ? resolveAttachmentHref(res.attachmentUrl) : null);
+                  const href = res.externalUrl || (res.url ? resolveAttachmentHref(res.url) : null);
                   if (!href) return null;
                   const isPdf = href.toLowerCase().includes(".pdf") || res.resourceType === "reference";
                   return (
@@ -1061,13 +1061,13 @@ const styles = StyleSheet.create({
   workspaceRow: { flexDirection: "row" },
   workspaceCol: { flexDirection: "column" },
   boardCol: { flex: 1, minHeight: 400 },
-  sidePanel: { backgroundColor: "#fff", borderRadius: 16, borderWidth: 1, borderColor: "#D7E1EC", padding: 10, gap: 8, maxHeight: 720 },
+  sidePanel: { backgroundColor: "#fff", borderRadius: 16, borderWidth: 1, borderColor: "#D5DFEC", padding: 10, gap: 8, maxHeight: 720 },
   sideTabs: { flexDirection: "row", flexWrap: "wrap", gap: 4, justifyContent: "flex-end" },
   sideTabBtn: {
     flexDirection: "row",
     alignItems: "center",
     gap: 4,
-    backgroundColor: "#F1F5FA",
+    backgroundColor: "#EFF4FA",
     borderRadius: 9,
     paddingHorizontal: 8,
     paddingVertical: 6,
@@ -1076,30 +1076,30 @@ const styles = StyleSheet.create({
   sideTabText: { color: muted, fontSize: 10, fontWeight: "800" },
   sideBody: { flex: 1, maxHeight: 380 },
   toggleRowBtn: {
-    backgroundColor: "#F5F9FF",
+    backgroundColor: "#EFF4FA",
     borderWidth: 1,
-    borderColor: "#CBD8E8",
+    borderColor: "#D5DFEC",
     borderRadius: 9,
     paddingVertical: 7,
     alignItems: "center",
   },
   toggleRowText: { color: navy, fontSize: 11, fontWeight: "800" },
   mutedCenter: { color: muted, fontSize: 11, textAlign: "center", paddingVertical: 14 },
-  msgBubble: { backgroundColor: "#F5F8FC", borderRadius: 10, padding: 8, borderWidth: 1, borderColor: "#E2EAF4" },
+  msgBubble: { backgroundColor: "#EFF4FA", borderRadius: 10, padding: 8, borderWidth: 1, borderColor: "#D5DFEC" },
   questionBubble: { backgroundColor: "#FFFBF0", borderColor: gold },
   msgSender: { color: sky, fontSize: 10, fontWeight: "900", textAlign: "right" },
   msgBody: { color: ink, fontSize: 12, fontWeight: "600", textAlign: "right", marginTop: 2 },
   chatComposer: { gap: 6, marginTop: 6 },
   chatKindRow: { flexDirection: "row", gap: 6, justifyContent: "flex-end" },
-  kindChip: { backgroundColor: "#EEF3F9", borderRadius: 8, paddingHorizontal: 9, paddingVertical: 5 },
+  kindChip: { backgroundColor: "#EFF4FA", borderRadius: 8, paddingHorizontal: 9, paddingVertical: 5 },
   kindChipActive: { backgroundColor: navy },
   kindText: { color: ink, fontSize: 10, fontWeight: "800" },
   chatInputRow: { flexDirection: "row", gap: 6, alignItems: "center" },
   chatInput: {
     flex: 1,
-    backgroundColor: "#F5F8FC",
+    backgroundColor: "#EFF4FA",
     borderWidth: 1,
-    borderColor: "#CBD8E8",
+    borderColor: "#D5DFEC",
     borderRadius: 10,
     paddingHorizontal: 10,
     paddingVertical: 8,
@@ -1112,7 +1112,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "space-between",
     gap: 8,
-    backgroundColor: "#F8FBFF",
+    backgroundColor: "#F6F9FD",
     borderRadius: 10,
     padding: 8,
     borderWidth: 1,
@@ -1123,12 +1123,12 @@ const styles = StyleSheet.create({
   permBtnOn: { backgroundColor: gold },
   partName: { color: ink, fontSize: 12, fontWeight: "800", textAlign: "right" },
   partMeta: { color: muted, fontSize: 10, fontWeight: "600", textAlign: "right", marginTop: 2 },
-  miniForm: { gap: 7, backgroundColor: "#F8FBFF", borderRadius: 12, padding: 10, borderWidth: 1, borderColor: "#DCE7F5" },
+  miniForm: { gap: 7, backgroundColor: "#F6F9FD", borderRadius: 12, padding: 10, borderWidth: 1, borderColor: "#D5DFEC" },
   miniFormTitle: { color: navy, fontSize: 12, fontWeight: "900", textAlign: "right" },
   input: {
     backgroundColor: "#fff",
     borderWidth: 1,
-    borderColor: "#CBD8E8",
+    borderColor: "#D5DFEC",
     borderRadius: 9,
     paddingHorizontal: 10,
     paddingVertical: 8,
@@ -1137,7 +1137,7 @@ const styles = StyleSheet.create({
   },
   navyBtn: { backgroundColor: navy, borderRadius: 10, paddingVertical: 9, alignItems: "center" },
   navyBtnText: { color: "#fff", fontSize: 11, fontWeight: "900" },
-  pollCard: { backgroundColor: "#F8FBFF", borderRadius: 12, padding: 10, borderWidth: 1, borderColor: "#DCE7F5", gap: 6 },
+  pollCard: { backgroundColor: "#F6F9FD", borderRadius: 12, padding: 10, borderWidth: 1, borderColor: "#D5DFEC", gap: 6 },
   pollQ: { color: navy, fontSize: 12, fontWeight: "900", textAlign: "right" },
   pollOpt: {
     flexDirection: "row",
@@ -1145,12 +1145,12 @@ const styles = StyleSheet.create({
     justifyContent: "space-between",
     backgroundColor: "#fff",
     borderWidth: 1,
-    borderColor: "#CBD8E8",
+    borderColor: "#D5DFEC",
     borderRadius: 8,
     paddingHorizontal: 10,
     paddingVertical: 7,
   },
-  pollOptMine: { borderColor: sky, backgroundColor: "#EAF3FF" },
+  pollOptMine: { borderColor: sky, backgroundColor: "#EBF1FC" },
   pollOptText: { color: ink, fontSize: 12, fontWeight: "700", textAlign: "right" },
   pollPct: { color: sky, fontSize: 11, fontWeight: "900" },
   centerBox: {
@@ -1161,7 +1161,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     gap: 10,
     borderWidth: 1,
-    borderColor: "#D7E1EC",
+    borderColor: "#D5DFEC",
   },
   centerTitle: { color: navy, fontSize: 16, fontWeight: "900", textAlign: "center" },
   centerSub: { color: muted, fontSize: 12, textAlign: "center", lineHeight: 19 },

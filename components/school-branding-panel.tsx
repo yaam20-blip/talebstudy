@@ -11,8 +11,8 @@ import {
   isValidHexColor,
 } from "@/shared/branding";
 
-const ink = "#0E241E";
-const muted = "#4A635B";
+const ink = "#121C2D";
+const muted = "#4A586E";
 const okGreen = "#15803D";
 const danger = "#B42318";
 
@@ -71,7 +71,7 @@ export function SchoolBrandingPanel({ schoolId }: { schoolId: string }) {
   const handleSave = async () => {
     setFeedback(null);
     if (!isValidHexColor(effectivePrimary) || !isValidHexColor(effectiveSecondary) || !isValidHexColor(effectiveAccent)) {
-      setFeedback({ type: "err", text: "يرجى التأكد من صيغة الألوان السداسية مثل #064E3B و #EAB308." });
+      setFeedback({ type: "err", text: "يرجى التأكد من صيغة الألوان السداسية مثل #102A5C و #C69214." });
       return;
     }
     try {
@@ -301,12 +301,12 @@ const styles = StyleSheet.create({
     borderRadius: 16,
     borderWidth: 2,
     overflow: "hidden",
-    backgroundColor: "#064E3B",
+    backgroundColor: "#102A5C",
   },
   previewLogo: { width: "100%", height: "100%" },
   previewBadge: { fontSize: 11, fontWeight: "800", textAlign: "right" },
   previewName: { color: "#FFFFFF", fontSize: 18, fontWeight: "900", textAlign: "right", marginTop: 2 },
-  previewSlogan: { color: "#D1FAE5", fontSize: 12, fontWeight: "600", textAlign: "right", marginTop: 3 },
+  previewSlogan: { color: "#DCE8FA", fontSize: 12, fontWeight: "600", textAlign: "right", marginTop: 3 },
   feedback: { borderRadius: 12, padding: 11, borderWidth: 1 },
   feedbackOk: { backgroundColor: "#ECFDF5", borderColor: "#A7F3D0" },
   feedbackErr: { backgroundColor: "#FFF1F2", borderColor: "#FECACA" },

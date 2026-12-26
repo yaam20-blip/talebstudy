@@ -26,28 +26,28 @@ export const DEFAULT_BRAND_IDENTITY: BrandIdentity = {
   platformTag: "مساري التعليمي · Masari Edu",
   slogan: "وقتك منظم، تعلمك مستمر، ومستقبلك أوضح",
   logoUrl: null,
-  primaryColor: "#064E3B",
-  primaryDark: "#04372A",
-  secondaryColor: "#0F766E",
-  accentColor: "#EAB308",
+  primaryColor: "#102A5C",
+  primaryDark: "#0B1E42",
+  secondaryColor: "#8A6200",
+  accentColor: "#C69214",
   canEdit: false,
   updatedAt: null,
 };
 
 export const BRAND_COLOR_PRESETS: BrandColorPreset[] = [
   {
+    id: "navy-gold",
+    label: "الأزرق الملكي والذهبي (الرسمي)",
+    primaryColor: "#102A5C",
+    secondaryColor: "#8A6200",
+    accentColor: "#C69214",
+  },
+  {
     id: "emerald-gold",
-    label: "الأخضر الزمردي والذهبي (الرسمي)",
+    label: "الأخضر الزمردي والذهبي",
     primaryColor: "#064E3B",
     secondaryColor: "#0F766E",
     accentColor: "#EAB308",
-  },
-  {
-    id: "navy-gold",
-    label: "الأزرق الملكي والذهبي",
-    primaryColor: "#0D2747",
-    secondaryColor: "#1D5FAF",
-    accentColor: "#F5C451",
   },
   {
     id: "royal-sky",
@@ -68,7 +68,7 @@ export const BRAND_COLOR_PRESETS: BrandColorPreset[] = [
     label: "العنابي التراثي والذهبي",
     primaryColor: "#7F1D1D",
     secondaryColor: "#991B1B",
-    accentColor: "#EAB308",
+    accentColor: "#C69214",
   },
 ];
 

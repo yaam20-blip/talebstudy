@@ -1,4 +1,4 @@
-const { themeColors } = require("./theme.config");
+const { ThemeColors: themeColors } = require("./constants/design-tokens.js");
 const plugin = require("tailwindcss/plugin");
 
 const tailwindColors = Object.fromEntries(
@@ -22,6 +22,9 @@ module.exports = {
   theme: {
     extend: {
       colors: tailwindColors,
+      spacing: require("./constants/design-tokens.js").Spacing,
+      borderRadius: require("./constants/design-tokens.js").BorderRadius,
+      fontFamily: require("./constants/design-tokens.js").FontFamilies,
     },
   },
   plugins: [

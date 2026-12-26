@@ -15,6 +15,10 @@ describe("OAuth redirect allowlist", () => {
     expect(isAllowedRedirectUri("manus111361442960344://oauth/callback", undefined)).toBe(true);
   });
 
+  it("accepts the talebstudy native deep link callback", () => {
+    expect(isAllowedRedirectUri("talebstudy://oauth/callback", undefined)).toBe(true);
+  });
+
   it("rejects unrelated hosts", () => {
     expect(isAllowedRedirectUri("https://evil.example.net/api/oauth/callback", "api.example.com")).toBe(false);
   });

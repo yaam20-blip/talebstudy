@@ -12,11 +12,11 @@ import { formatCountdownToStart, LIVE_STATUS_META } from "@/shared/live-classroo
 import { formatClassDisplayName } from "@/shared/learning";
 import { dayOfWeekFromDateKey, toLocalDateKey } from "@/shared/student-calendar";
 
-const navy = "#064E3B";
-const sky = "#0F766E";
-const gold = "#EAB308";
-const ink = "#0E241E";
-const muted = "#4A635B";
+const navy = "#102A5C";
+const sky = "#102A5C";
+const gold = "#C69214";
+const ink = "#121C2D";
+const muted = "#4A586E";
 const okGreen = "#15803D";
 const danger = "#B42318";
 
@@ -542,7 +542,7 @@ const styles = StyleSheet.create({
     backgroundColor: "#fff",
     borderRadius: 16,
     borderWidth: 1,
-    borderColor: "#D7E1EC",
+    borderColor: "#D5DFEC",
     padding: 14,
     gap: 9,
   },
@@ -550,9 +550,9 @@ const styles = StyleSheet.create({
   label: { color: ink, fontSize: 12, fontWeight: "800", textAlign: "right" },
   chipWrap: { flexDirection: "row", flexWrap: "wrap", gap: 6, justifyContent: "flex-end" },
   selectChip: {
-    backgroundColor: "#F1F5FA",
+    backgroundColor: "#EFF4FA",
     borderWidth: 1,
-    borderColor: "#D7E1EC",
+    borderColor: "#D5DFEC",
     borderRadius: 999,
     paddingHorizontal: 11,
     paddingVertical: 6,
@@ -562,7 +562,7 @@ const styles = StyleSheet.create({
   input: {
     backgroundColor: "#F6F9FD",
     borderWidth: 1,
-    borderColor: "#CBD8E8",
+    borderColor: "#D5DFEC",
     borderRadius: 10,
     paddingHorizontal: 11,
     paddingVertical: 9,
@@ -584,7 +584,7 @@ const styles = StyleSheet.create({
   tabPill: {
     backgroundColor: "#fff",
     borderWidth: 1,
-    borderColor: "#D7E1EC",
+    borderColor: "#D5DFEC",
     borderRadius: 11,
     paddingHorizontal: 12,
     paddingVertical: 8,
@@ -600,10 +600,10 @@ const styles = StyleSheet.create({
   emptyText: { color: muted, fontSize: 12, textAlign: "center", paddingVertical: 16, fontWeight: "700" },
   slotQuickCard: {
     width: 215,
-    backgroundColor: "#F3F8F5",
+    backgroundColor: "#F6F9FD",
     borderRadius: 14,
     borderWidth: 1.5,
-    borderColor: "#A7D7C5",
+    borderColor: "#D5DFEC",
     padding: 11,
     gap: 3,
   },
@@ -614,10 +614,10 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: 10,
-    backgroundColor: "#F8FCFA",
+    backgroundColor: "#FFFFFF",
     borderRadius: 12,
     borderWidth: 1,
-    borderColor: "#DCEAE4",
+    borderColor: "#D5DFEC",
     padding: 10,
   },
   countdownText: { color: "#B45309", fontSize: 11, fontWeight: "900", textAlign: "right", marginTop: 3 },

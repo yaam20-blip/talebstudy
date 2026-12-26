@@ -10,3 +10,8 @@ export {
   type ColorScheme,
   type ThemeColorPalette,
 } from "@/lib/_core/theme";
+
+export { ThemeColors as AppColors } from "@/constants/colors";
+export { AppFonts, FontAssets, FontFamilies, FontSizes } from "@/constants/typography";
+export { BorderRadius, Spacing } from "@/constants/spacing";
+export { AppLocale } from "@/constants/rtl";

@@ -63,11 +63,11 @@ import {
   type StudentTaskStatusFilter,
 } from "@/shared/student-calendar";
 
-const navy = "#0D2747";
+const navy = "#102A5C";
 const sky = "#4F9CF9";
 const skyText = "#1D5FAF";
-const ink = "#12233B";
-const muted = "#4F6075";
+const ink = "#121C2D";
+const muted = "#4A586E";
 const neutral = "#52657A";
 const allRoles: UserRole[] = ["student", "teacher", "parent", "admin"];
 
@@ -2031,7 +2031,7 @@ const styles = StyleSheet.create({
     width: 40,
     height: 40,
     borderRadius: 13,
-    backgroundColor: "#0F766E",
+    backgroundColor: "#102A5C",
     alignItems: "center",
     justifyContent: "center",
   },

@@ -18,13 +18,14 @@ import * as Api from "@/lib/_core/api";
 import * as Auth from "@/lib/_core/auth";
 import { useBrand } from "@/lib/branding-provider";
 import { trpc } from "@/lib/trpc";
+import { isOAuthConfigured, startOAuthLogin } from "@/constants/oauth";
 import { isValidUserRole, ROLE_PORTALS, ROLE_PORTAL_ORDER } from "@/shared/role-portals";
 import type { UserRole } from "@/lib/study-store";
 
-const ink = "#0E241E";
-const muted = "#4A635B";
-const navy = "#064E3B";
-const sky = "#0F766E";
+const ink = "#121C2D";
+const muted = "#4A586E";
+const navy = "#102A5C";
+const sky = "#8A6200";
 const danger = "#B42318";
 
 type AuthMode = "login" | "register" | "reset";
@@ -50,6 +51,19 @@ export default function LoginScreen() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+
+  const handleOAuthLogin = async () => {
+    setError(null);
+    setNotice(null);
+    setLoading(true);
+    try {
+      await startOAuthLogin();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "تعذر فتح بوابة تسجيل الدخول الموحد.");
+    } finally {
+      setLoading(false);
+    }
+  };
 
   const handleRequestReset = async () => {
     setError(null);
@@ -400,11 +414,10 @@ export default function LoginScreen() {
                 <Pressable
                   onPress={() => {
                     if (resetCodeSent) {
-                      setResetCodeSent(false);
+                      void handleRequestReset();
                     } else {
                       setMode("login");
                     }
-                    setError(null);
                   }}
                   style={styles.forgotLink}
                   accessibilityRole="button"
@@ -416,6 +429,18 @@ export default function LoginScreen() {
               </>
             ) : (
               <>
+                {mode === "login" && isOAuthConfigured ? (
+                  <Pressable
+                    onPress={handleOAuthLogin}
+                    disabled={loading}
+                    style={[styles.ssoBtn, loading && { opacity: 0.7 }]}
+                    accessibilityRole="button"
+                    accessibilityLabel="تسجيل الدخول عبر بوابة الدخول الموحد"
+                  >
+                    <MaterialIcons name="verified-user" size={19} color={navy} />
+                    <Text style={styles.ssoBtnText}>تسجيل الدخول عبر بوابة موحدة</Text>
+                  </Pressable>
+                ) : null}
                 <Pressable
                   onPress={handleSubmit}
                   disabled={loading}
@@ -493,7 +518,7 @@ const styles = StyleSheet.create({
     borderRadius: 18,
     borderWidth: 2,
     overflow: "hidden",
-    backgroundColor: "#064E3B",
+    backgroundColor: "#102A5C",
   },
   crestImg: {
     width: "100%",
@@ -594,6 +619,19 @@ const styles = StyleSheet.create({
     marginTop: 4,
   },
   primaryBtnText: { color: "#fff", fontSize: 13, fontWeight: "900" },
+  ssoBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 8,
+    backgroundColor: "#F4F8FC",
+    borderWidth: 1,
+    borderColor: "#BFD0E3",
+    borderRadius: 14,
+    paddingVertical: 14,
+    marginBottom: 10,
+  },
+  ssoBtnText: { color: navy, fontSize: 13, fontWeight: "900" },
   privacyLink: { alignItems: "center", marginTop: 16, paddingVertical: 8 },
   privacyLinkText: { color: sky, fontSize: 11, fontWeight: "700", textDecorationLine: "underline" },
   portalSelectorRow: {

@@ -17,10 +17,10 @@ const FONT_SCALE_LABELS: Record<FontScaleMode, string> = {
   large: "أ++",
 };
 
-const navy = "#064E3B";
-const sky = "#0F766E";
-const muted = "#4A635B";
-const gold = "#EAB308";
+const navy = "#102A5C";
+const sky = "#8A6200";
+const muted = "#4A586E";
+const gold = "#C69214";
 
 const SECONDARY_ROUTE_TITLES: Record<string, { title: string; subtitle: string }> = {
   "/planner": { title: "الخطة الدراسية الذكية", subtitle: "تنظيم المذاكرة والمراجعة المتباعدة" },
@@ -227,7 +227,7 @@ const styles = StyleSheet.create({
     paddingVertical: 8,
   },
   primaryBtn: { backgroundColor: navy },
-  emeraldBtn: { backgroundColor: "#0F766E" },
+  emeraldBtn: { backgroundColor: "#1E3A8A" },
   goldBtn: { backgroundColor: "#FFF8E1", borderWidth: 1, borderColor: gold },
   actionBtnText: { color: "#FFFFFF", fontSize: 12, fontWeight: "800" },
   iconBtn: {

@@ -23,11 +23,11 @@ import {
   type FlashcardMastery,
 } from "@/shared/ai-tutor";
 
-const navy = "#0D2747";
-const sky = "#1D5FAF";
-const ink = "#12233B";
-const muted = "#4F6075";
-const border = "#D7E1EC";
+const navy = "#102A5C";
+const sky = "#102A5C";
+const ink = "#121C2D";
+const muted = "#4A586E";
+const border = "#D5DFEC";
 const green = "#16865A";
 const amber = "#B54708";
 const red = "#B42318";
@@ -85,10 +85,10 @@ export default function AiTutorScreen() {
   const [explainLevel, setExplainLevel] = useState<ExplainLevel>("medium");
   const [selectedSubjectId, setSelectedSubjectId] = useState<string | null>(null);
   const [selectedLessonId, setSelectedLessonId] = useState<string | null>(null);
-  const [customSubjectName, setCustomSubjectName] = useState(() =>
+  const [customSubjectName] = useState(() =>
     params.subjectName ? String(params.subjectName) : "",
   );
-  const [customUnitLabel, setCustomUnitLabel] = useState(() =>
+  const [customUnitLabel] = useState(() =>
     params.unitLabel ? String(params.unitLabel) : "",
   );
   const [customLessonTitle, setCustomLessonTitle] = useState(() =>
@@ -468,7 +468,7 @@ export default function AiTutorScreen() {
   const activeServiceMeta = AI_TUTOR_SERVICES.find((s) => s.id === activeService) ?? AI_TUTOR_SERVICES[0];
 
   return (
-    <ScreenContainer safeAreaClassName="bg-[#F8FBFF]" edges={["top", "left", "right"]}>
+    <ScreenContainer safeAreaClassName="bg-[#F6F9FD]" edges={["top", "left", "right"]}>
       <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
         {/* الترويسة */}
         <View style={styles.heroCard}>
@@ -947,7 +947,7 @@ export default function AiTutorScreen() {
                       {!quizResult.mastered ? (
                         <Pressable
                           onPress={() => void startQuiz(quizResult.weakPoints)}
-                          style={[styles.primaryBtn, { flex: 1, backgroundColor: "#0F766E" }]}
+                          style={[styles.primaryBtn, { flex: 1, backgroundColor: "#102A5C" }]}
                         >
                           <Text style={styles.primaryBtnText}>محاولة جديدة على نقاط الضعف</Text>
                         </Pressable>
@@ -1099,7 +1099,7 @@ export default function AiTutorScreen() {
                             setView("quiz");
                             void startQuiz(weaknessQuery.data!.confirmedWeakTopics.map((w) => w.topic));
                           }}
-                          style={[styles.primaryBtn, { backgroundColor: "#0F766E" }]}
+                          style={[styles.primaryBtn, { backgroundColor: "#102A5C" }]}
                         >
                           <Text style={styles.primaryBtnText}>ابدأ اختباراً علاجياً على نقاط الضعف</Text>
                         </Pressable>
@@ -1167,7 +1167,7 @@ const styles = StyleSheet.create({
     width: 56,
     height: 56,
     borderRadius: 18,
-    backgroundColor: "#1D5FAF",
+    backgroundColor: "#102A5C",
     alignItems: "center",
     justifyContent: "center",
   },
@@ -1185,13 +1185,13 @@ const styles = StyleSheet.create({
     borderRadius: 11,
     borderWidth: 1,
     borderColor: border,
-    backgroundColor: "#F8FBFF",
+    backgroundColor: "#F6F9FD",
     paddingHorizontal: 12,
     color: ink,
     fontSize: 13,
   },
   masteryHero: {
-    backgroundColor: "#0F766E",
+    backgroundColor: "#102A5C",
     borderRadius: 18,
     padding: 15,
     flexDirection: "row",
@@ -1261,7 +1261,7 @@ const styles = StyleSheet.create({
     borderRadius: 99,
     borderWidth: 1,
     borderColor: border,
-    backgroundColor: "#F8FBFF",
+    backgroundColor: "#F6F9FD",
     paddingHorizontal: 11,
     paddingVertical: 7,
   },
@@ -1301,7 +1301,7 @@ const styles = StyleSheet.create({
     borderRadius: 12,
     borderWidth: 1,
     borderColor: border,
-    backgroundColor: "#F8FBFF",
+    backgroundColor: "#F6F9FD",
     paddingHorizontal: 12,
     paddingVertical: 9,
     color: ink,
@@ -1346,7 +1346,7 @@ const styles = StyleSheet.create({
   quizMetaBanner: { backgroundColor: "#EAF3FF", borderRadius: 11, padding: 10 },
   quizMetaText: { color: sky, fontSize: 12, fontWeight: "800", textAlign: "right" },
   questionBox: {
-    backgroundColor: "#F8FBFF",
+    backgroundColor: "#F6F9FD",
     borderRadius: 13,
     padding: 12,
     borderWidth: 1,
@@ -1367,7 +1367,7 @@ const styles = StyleSheet.create({
   resultBanner: { borderRadius: 14, padding: 14, alignItems: "center", gap: 6 },
   resultScore: { fontSize: 28, fontWeight: "900" },
   resultNote: { color: ink, fontSize: 12, textAlign: "center", lineHeight: 19 },
-  historyBox: { backgroundColor: "#F8FBFF", borderRadius: 12, padding: 10 },
+  historyBox: { backgroundColor: "#F6F9FD", borderRadius: 12, padding: 10 },
   historyPill: { borderRadius: 99, paddingHorizontal: 10, paddingVertical: 5 },
   historyPillText: { fontSize: 11, fontWeight: "900" },
   reviewLine: { fontSize: 12, fontWeight: "800", textAlign: "right", marginTop: 5 },

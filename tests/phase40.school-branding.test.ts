@@ -8,12 +8,17 @@ import {
 } from "../shared/branding";
 
 describe("phase 40: School Visual Identity & Dynamic White-Label Branding", () => {
-  it("provides Sham Al-Yemen Emerald/Gold default identity and curated presets", () => {
+  it("provides Sham Al-Yemen Navy/Gold default identity and distinct curated presets", () => {
     expect(DEFAULT_BRAND_IDENTITY.displayName).toBe("مدارس شام اليمن الحديثة");
-    expect(DEFAULT_BRAND_IDENTITY.primaryColor).toBe("#064E3B");
-    expect(DEFAULT_BRAND_IDENTITY.accentColor).toBe("#EAB308");
+    expect(DEFAULT_BRAND_IDENTITY.primaryColor).toBe("#102A5C");
+    expect(DEFAULT_BRAND_IDENTITY.accentColor).toBe("#C69214");
     expect(BRAND_COLOR_PRESETS.length).toBeGreaterThanOrEqual(4);
-    expect(isValidHexColor("#064E3B")).toBe(true);
+    const navyPreset = BRAND_COLOR_PRESETS.find((p) => p.id === "navy-gold");
+    const emeraldPreset = BRAND_COLOR_PRESETS.find((p) => p.id === "emerald-gold");
+    expect(navyPreset?.primaryColor).toBe("#102A5C");
+    expect(emeraldPreset?.primaryColor).toBe("#064E3B");
+    expect(navyPreset?.primaryColor).not.toBe(emeraldPreset?.primaryColor);
+    expect(isValidHexColor("#102A5C")).toBe(true);
     expect(isValidHexColor("not-a-color")).toBe(false);
   });
 
@@ -39,7 +44,7 @@ describe("phase 40: School Visual Identity & Dynamic White-Label Branding", () =
       schoolId: "22222222-2222-2222-2222-222222222222",
       primaryColor: "invalid",
     });
-    expect(fallback.primaryColor).toBe("#064E3B");
+    expect(fallback.primaryColor).toBe("#102A5C");
     expect(fallback.displayName).toBe(DEFAULT_BRAND_IDENTITY.displayName);
   });
 });

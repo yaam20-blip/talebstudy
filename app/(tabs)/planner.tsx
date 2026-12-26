@@ -8,8 +8,8 @@ import { StudyDataStateCard } from "@/components/study-data-state";
 import { useStudy, statusColor, statusLabel } from "@/lib/study-store";
 import { formatLessonMetaLabel } from "@/shared/learning";
 
-const ink = "#12233B";
-const muted = "#4F6075";
+const ink = "#121C2D";
+const muted = "#4A586E";
 const skyText = "#1D5FAF";
 
 const dayRank = (day: string) => (day === "اليوم" ? 0 : day === "غدًا" ? 1 : 2);
@@ -36,7 +36,7 @@ export default function PlannerScreen() {
   const completedToday = tasks.filter((task) => task.day === "اليوم" && task.status === "completed").length;
   const todayCount = tasks.filter((task) => task.day === "اليوم").length;
   return (
-    <ScreenContainer safeAreaClassName="bg-[#F8FBFF]" edges={["top", "left", "right"]}>
+    <ScreenContainer safeAreaClassName="bg-[#F6F9FD]" edges={["top", "left", "right"]}>
       <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
         <View style={styles.topRow}>
           <View><Text style={styles.title}>الخطة الدراسية</Text><Text style={styles.subtitle}>رتّب وقتك، واترك للإنجاز أثره</Text></View>
@@ -103,7 +103,7 @@ const styles = StyleSheet.create({
   calendar: { width: 46, height: 46, borderRadius: 15, backgroundColor: "#EAF3FF", alignItems: "center", justifyContent: "center" },
   weekStrip: { flexDirection: "row", gap: 8, marginBottom: 26 },
   day: { flex: 1, minHeight: 62, borderRadius: 16, paddingVertical: 10, alignItems: "center", justifyContent: "center", backgroundColor: "#fff", borderWidth: 1, borderColor: "#D7E1EC" },
-  activeDay: { backgroundColor: "#0D2747", borderColor: "#0D2747" },
+  activeDay: { backgroundColor: "#102A5C", borderColor: "#102A5C" },
   dayName: { color: ink, fontSize: 11, fontWeight: "800" },
   dayCount: { color: muted, fontSize: 10, marginTop: 4 },
   activeText: { color: "#fff" },
@@ -136,7 +136,7 @@ const styles = StyleSheet.create({
   progressFill: { height: "100%", backgroundColor: skyText, borderRadius: 99 },
   filters: { flexDirection: "row", gap: 8, marginBottom: 20 },
   filterChip: { borderRadius: 99, backgroundColor: "#fff", borderWidth: 1, borderColor: "#D7E1EC", paddingHorizontal: 13, paddingVertical: 8 },
-  filterChipActive: { backgroundColor: "#0D2747", borderColor: "#0D2747" },
+  filterChipActive: { backgroundColor: "#102A5C", borderColor: "#102A5C" },
   filterText: { color: muted, fontSize: 11, fontWeight: "800" },
   filterTextActive: { color: "#fff" },
   emptyState: { alignItems: "center", paddingVertical: 35, backgroundColor: "#fff", borderRadius: 17, borderWidth: 1, borderColor: "#D7E1EC" },

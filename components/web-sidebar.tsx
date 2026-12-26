@@ -8,10 +8,10 @@ import { useStudy, type UserRole } from "@/lib/study-store";
 import { trpc } from "@/lib/trpc";
 import { ROLE_PORTALS, ROLE_PORTAL_ORDER } from "@/shared/role-portals";
 
-const deepNavy = "#04372A";
-const cardNavy = "#064E3B";
-const gold = "#EAB308";
-const softBlue = "#A7D7C5";
+const deepNavy = "#0B1E42";
+const cardNavy = "#102A5C";
+const gold = "#C69214";
+const softBlue = "#C8DAF0";
 
 export function WebSidebar({
   canAccessAdmin,
@@ -299,7 +299,7 @@ const styles = StyleSheet.create({
     borderRadius: 12,
     borderWidth: 1.5,
     overflow: "hidden",
-    backgroundColor: "#064E3B",
+    backgroundColor: "#102A5C",
   },
   brandLogoImg: {
     width: "100%",

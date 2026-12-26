@@ -1,6 +1,8 @@
 import "@/global.css";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Stack } from "expo-router";
+import { useFonts } from "expo-font";
+import * as SplashScreen from "expo-splash-screen";
 import { StatusBar } from "expo-status-bar";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
@@ -22,15 +24,32 @@ import { trpc, createTRPCClient } from "@/lib/trpc";
 import { initManusRuntime, subscribeSafeAreaInsets } from "@/lib/_core/manus-runtime";
 import { configureLocalNotifications } from "@/lib/local-notifications";
 import { StudyProvider } from "@/lib/study-store";
+import { AppLocale } from "@/constants/rtl";
 
 const DEFAULT_WEB_INSETS: EdgeInsets = { top: 0, right: 0, bottom: 0, left: 0 };
 const DEFAULT_WEB_FRAME: Rect = { x: 0, y: 0, width: 0, height: 0 };
+
+void SplashScreen.preventAutoHideAsync().catch(() => undefined);
 
 export const unstable_settings = {
   anchor: "(tabs)",
 };
 
 export default function RootLayout() {
+  const [fontsLoaded, fontError] = useFonts({
+    CairoBold: require("../assets/fonts/Cairo-Bold.ttf"),
+    IBMPlexArabicRegular: require("../assets/fonts/IBMPlexSansArabic-Regular.ttf"),
+    IBMPlexArabicMedium: require("../assets/fonts/IBMPlexSansArabic-Medium.ttf"),
+    IBMPlexArabicSemiBold: require("../assets/fonts/IBMPlexSansArabic-SemiBold.ttf"),
+    IBMPlexArabicBold: require("../assets/fonts/IBMPlexSansArabic-Bold.ttf"),
+    IBMPlexMonoMedium: require("../assets/fonts/IBMPlexMono-Medium.ttf"),
+  });
+
+  useEffect(() => {
+    if (fontsLoaded || fontError) {
+      void SplashScreen.hideAsync().catch(() => undefined);
+    }
+  }, [fontsLoaded, fontError]);
   const initialInsets = initialWindowMetrics?.insets ?? DEFAULT_WEB_INSETS;
   const initialFrame = initialWindowMetrics?.frame ?? DEFAULT_WEB_FRAME;
 
@@ -41,8 +60,8 @@ export default function RootLayout() {
   useEffect(() => {
     if (Platform.OS === "web") {
       if (typeof document !== "undefined") {
-        document.documentElement.dir = "rtl";
-        document.documentElement.lang = "ar";
+        document.documentElement.dir = AppLocale.direction;
+        document.documentElement.lang = AppLocale.language;
       }
       if (
         typeof window !== "undefined" &&
@@ -124,6 +143,8 @@ export default function RootLayout() {
       </GestureHandlerRootView>
     </AppErrorBoundary>
   );
+
+  if (!fontsLoaded && !fontError) return null;
 
   const shouldOverrideSafeArea = Platform.OS === "web";
 
