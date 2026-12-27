@@ -20,7 +20,7 @@ import { useBrand } from "@/lib/branding-provider";
 import { trpc } from "@/lib/trpc";
 import { isOAuthConfigured, startOAuthLogin } from "@/constants/oauth";
 import { isValidUserRole, ROLE_PORTALS, ROLE_PORTAL_ORDER } from "@/shared/role-portals";
-import type { UserRole } from "@/lib/study-store";
+import { useStudy, type UserRole } from "@/lib/study-store";
 
 const ink = "#121C2D";
 const muted = "#4A586E";
@@ -32,6 +32,7 @@ type AuthMode = "login" | "register" | "reset";
 
 export default function LoginScreen() {
   const router = useRouter();
+  const { setRole } = useStudy();
   const { brand, logoSource } = useBrand();
   const params = useLocalSearchParams<{ portal?: string }>();
   const utils = trpc.useUtils();
@@ -162,6 +163,7 @@ export default function LoginScreen() {
         utils.notifications.inbox.invalidate(),
       ]);
 
+      setRole(selectedPortal);
       router.replace("/(tabs)" as Href);
     } catch (err) {
       if (err instanceof Api.ApiHttpError && err.mfaRequired) {

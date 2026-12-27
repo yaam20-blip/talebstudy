@@ -43,8 +43,15 @@ export default function OAuthCallback() {
         const error =
           params.error || (url ? new URL(url, "http://dummy").searchParams.get("error") : null);
         if (error) {
+          const OAUTH_ERROR_MESSAGES: Record<string, string> = {
+            access_denied: "تم إلغاء تسجيل الدخول من قِبل المستخدم.",
+            invalid_state: "انتهت صلاحية جلسة التحقق. يرجى المحاولة مرة أخرى.",
+            account_suspended: "تم إيقاف هذا الحساب من قِبل إدارة المدرسة.",
+            mfa_required_use_password_login:
+              "هذا الحساب محمي بالمصادقة الثنائية؛ يرجى تسجيل الدخول بالبريد الإلكتروني وكلمة المرور.",
+          };
           setStatus("error");
-          setErrorMessage(error || "تعذر إكمال تسجيل الدخول.");
+          setErrorMessage(OAUTH_ERROR_MESSAGES[error] ?? "تعذر إكمال تسجيل الدخول. يرجى المحاولة مرة أخرى.");
           return;
         }
 
@@ -60,13 +67,11 @@ export default function OAuthCallback() {
             code = urlObj.searchParams.get("code");
             state = urlObj.searchParams.get("state");
           } catch {
-            const match = url.match(/[?&](code|state)=([^&]+)/g);
-            if (match) {
-              match.forEach((param) => {
-                const [key, value] = param.substring(1).split("=");
-                if (key === "code") code = decodeURIComponent(value);
-                if (key === "state") state = decodeURIComponent(value);
-              });
+            const queryIdx = url.indexOf("?");
+            if (queryIdx >= 0) {
+              const sp = new URLSearchParams(url.slice(queryIdx + 1));
+              code = sp.get("code");
+              state = sp.get("state");
             }
           }
         }
@@ -151,10 +156,17 @@ export default function OAuthCallback() {
             </Text>
             <Pressable
               onPress={() => router.replace("/(tabs)")}
-              className="mt-3 rounded-xl bg-primary px-5 py-3"
+              style={{
+                marginTop: 12,
+                borderRadius: 12,
+                backgroundColor: "#102A5C",
+                paddingHorizontal: 20,
+                paddingVertical: 12,
+              }}
               accessibilityRole="button"
+              accessibilityLabel="العودة إلى الرئيسية"
             >
-              <Text className="text-sm font-bold text-white">العودة إلى الرئيسية</Text>
+              <Text style={{ fontSize: 14, fontWeight: "700", color: "#FFFFFF" }}>العودة إلى الرئيسية</Text>
             </Pressable>
           </>
         )}

@@ -24,6 +24,7 @@ import Svg, {
   Text as SvgText,
 } from "react-native-svg";
 
+import { resolveAttachmentHref } from "@/lib/uploads";
 import {
   BOARD_HEIGHT,
   BOARD_WIDTH,
@@ -128,6 +129,7 @@ export function SmartWhiteboardCanvas({
 
   // معاينة الرسم الحي وبث الضربات المتدرج أثناء السحب (كل 120ms)
   const [draftPoints, setDraftPoints] = useState<BoardPoint[]>([]);
+  const [activeDraftOpId, setActiveDraftOpId] = useState<string | null>(null);
   const [draftShape, setDraftShape] = useState<{ x1: number; y1: number; x2: number; y2: number } | null>(null);
   const [selectedElId, setSelectedElId] = useState<string | null>(null);
   const dragStartRef = useRef<{ x: number; y: number; panX: number; panY: number } | null>(null);
@@ -260,7 +262,9 @@ export function SmartWhiteboardCanvas({
     }
 
     if (tool === "pen" || tool === "highlighter") {
-      activeStrokeOpIdRef.current = genOpId();
+      const strokeId = genOpId();
+      activeStrokeOpIdRef.current = strokeId;
+      setActiveDraftOpId(strokeId);
       lastStreamEmitRef.current = Date.now();
       setDraftPoints([[bx, by]]);
       return;
@@ -346,6 +350,7 @@ export function SmartWhiteboardCanvas({
     if ((tool === "pen" || tool === "highlighter") && draftPoints.length > 0) {
       const finalOpId = activeStrokeOpIdRef.current ?? genOpId();
       activeStrokeOpIdRef.current = null;
+      setActiveDraftOpId(null);
       onEmitOp(finalOpId, tool === "highlighter" ? "highlighter" : "stroke", {
         points: draftPoints,
         color,
@@ -562,6 +567,17 @@ export function SmartWhiteboardCanvas({
     }
   };
 
+  const safeBackgroundUrl = useMemo(() => resolveAttachmentHref(backgroundUrl), [backgroundUrl]);
+
+  const committedElementNodes = useMemo(
+    () =>
+      elements
+        .filter((el) => !activeDraftOpId || el.opId !== activeDraftOpId)
+        .map(renderElement),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [elements, selectedElId, activeDraftOpId],
+  );
+
   return (
     <View style={styles.wrap}>
       {/* شريط الأدوات العلوي (يظهر بكامل أدواته للمعلم أو الطالب المأذون له) */}
@@ -746,11 +762,12 @@ export function SmartWhiteboardCanvas({
         ) : null}
 
         {/* طبقة عرض ملف PDF البصري أسفل السبورة المتجهة (AUD-02) متزامنة مع رقم الصفحة */}
-        {backgroundType === "pdf_page" && backgroundUrl && Platform.OS === "web" ? (
+        {backgroundType === "pdf_page" && safeBackgroundUrl && Platform.OS === "web" ? (
           <iframe
-            key={`${backgroundUrl}#page=${pdfPageNumber}`}
-            src={`${backgroundUrl}#page=${pdfPageNumber}&toolbar=0&navpanes=0`}
+            key={`${safeBackgroundUrl}#page=${pdfPageNumber}`}
+            src={`${safeBackgroundUrl}#page=${pdfPageNumber}&toolbar=0&navpanes=0`}
             title="عرض ملف PDF على السبورة"
+            sandbox="allow-scripts allow-same-origin"
             style={{
               position: "absolute",
               inset: 0,
@@ -790,18 +807,18 @@ export function SmartWhiteboardCanvas({
               }
             />
 
-            {backgroundUrl && backgroundType === "image" ? (
+            {safeBackgroundUrl && backgroundType === "image" ? (
               <SvgImage
                 x="20"
                 y="20"
                 width={BOARD_WIDTH - 40}
                 height={BOARD_HEIGHT - 40}
-                href={{ uri: backgroundUrl }}
+                href={{ uri: safeBackgroundUrl }}
                 preserveAspectRatio="xMidYMid meet"
               />
             ) : null}
 
-            {elements.map(renderElement)}
+            {committedElementNodes}
 
             {/* مؤشر المعلم الليزري اللحظي */}
             {remotePointer?.active ? (

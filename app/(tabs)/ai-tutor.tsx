@@ -85,15 +85,32 @@ export default function AiTutorScreen() {
   const [explainLevel, setExplainLevel] = useState<ExplainLevel>("medium");
   const [selectedSubjectId, setSelectedSubjectId] = useState<string | null>(null);
   const [selectedLessonId, setSelectedLessonId] = useState<string | null>(null);
-  const [customSubjectName] = useState(() =>
+  const [customSubjectName, setCustomSubjectName] = useState(() =>
     params.subjectName ? String(params.subjectName) : "",
   );
-  const [customUnitLabel] = useState(() =>
+  const [customUnitLabel, setCustomUnitLabel] = useState(() =>
     params.unitLabel ? String(params.unitLabel) : "",
   );
   const [customLessonTitle, setCustomLessonTitle] = useState(() =>
     params.lessonTitle ? String(params.lessonTitle) : "",
   );
+
+  // تحديث سياق المعلم الذكي عند الانتقال من شاشة أخرى (مثل «اشرح لي») حتى لو كان التبويب مركّباً مسبقاً
+  const routeParamsKey = `${params.service ?? ""}|${params.subjectName ?? ""}|${params.unitLabel ?? ""}|${params.lessonTitle ?? ""}`;
+  const [lastRouteParamsKey, setLastRouteParamsKey] = useState(routeParamsKey);
+  if (routeParamsKey !== lastRouteParamsKey) {
+    setLastRouteParamsKey(routeParamsKey);
+    if (params.service) {
+      const svc = AI_TUTOR_SERVICES.find((s) => s.id === params.service);
+      if (svc) {
+        setActiveService(svc.id);
+        setView(svc.workspace);
+      }
+    }
+    if (params.subjectName) setCustomSubjectName(String(params.subjectName));
+    if (params.unitLabel) setCustomUnitLabel(String(params.unitLabel));
+    if (params.lessonTitle) setCustomLessonTitle(String(params.lessonTitle));
+  }
 
   // محادثة + إرفاق صورة سؤال (Gemini Vision)
   const [sessionId, setSessionId] = useState<string | null>(null);

@@ -42,48 +42,72 @@ export function StudentPomodoroModal({
   onCompleteSession: (focusedSeconds: number, markCompleted: boolean) => void;
 }) {
   const [presetIdx, setPresetIdx] = useState(0);
-  const [phase, setPhase] = useState<"focus" | "break">("focus");
-  const [running, setRunning] = useState(false);
-  const [remainingSec, setRemainingSec] = useState(POMODORO_PRESETS[0].focusMin * 60);
-  const [focusedTotalSec, setFocusedTotalSec] = useState(0);
-  const [roundsDone, setRoundsDone] = useState(0);
+  const [timer, setTimer] = useState<{
+    phase: "focus" | "break";
+    running: boolean;
+    remainingSec: number;
+    focusedTotalSec: number;
+    roundsDone: number;
+  }>({
+    phase: "focus",
+    running: false,
+    remainingSec: POMODORO_PRESETS[0].focusMin * 60,
+    focusedTotalSec: 0,
+    roundsDone: 0,
+  });
+
+  const { phase, running, remainingSec, focusedTotalSec, roundsDone } = timer;
+  const setRunning = (next: boolean | ((prev: boolean) => boolean)) =>
+    setTimer((t) => ({ ...t, running: typeof next === "function" ? next(t.running) : next }));
 
   const preset = POMODORO_PRESETS[presetIdx];
 
   useEffect(() => {
     if (!visible || !running) return;
     const id = setInterval(() => {
-      setRemainingSec((prev) => {
-        if (prev <= 1) {
-          setRunning(false);
-          if (phase === "focus") {
-            setRoundsDone((r) => r + 1);
-            setPhase("break");
-            return preset.breakMin * 60;
+      setTimer((t) => {
+        const nextFocused = t.phase === "focus" ? t.focusedTotalSec + 1 : t.focusedTotalSec;
+        if (t.remainingSec <= 1) {
+          if (t.phase === "focus") {
+            return {
+              phase: "break",
+              running: false,
+              remainingSec: preset.breakMin * 60,
+              focusedTotalSec: nextFocused,
+              roundsDone: t.roundsDone + 1,
+            };
           }
-          setPhase("focus");
-          return preset.focusMin * 60;
+          return {
+            ...t,
+            phase: "focus",
+            running: false,
+            remainingSec: preset.focusMin * 60,
+            focusedTotalSec: nextFocused,
+          };
         }
-        return prev - 1;
+        return {
+          ...t,
+          remainingSec: t.remainingSec - 1,
+          focusedTotalSec: nextFocused,
+        };
       });
-      if (phase === "focus") {
-        setFocusedTotalSec((t) => t + 1);
-      }
     }, 1000);
     return () => clearInterval(id);
-  }, [phase, preset.breakMin, preset.focusMin, running, visible]);
+  }, [preset.breakMin, preset.focusMin, running, visible]);
 
   const selectPreset = (idx: number) => {
     setPresetIdx(idx);
-    setRunning(false);
-    setPhase("focus");
-    setRemainingSec(POMODORO_PRESETS[idx].focusMin * 60);
+    setTimer((t) => ({
+      ...t,
+      running: false,
+      phase: "focus",
+      remainingSec: POMODORO_PRESETS[idx].focusMin * 60,
+    }));
   };
 
   const handleFinish = (markCompleted: boolean) => {
-    setRunning(false);
     const saved = focusedTotalSec;
-    setFocusedTotalSec(0);
+    setTimer((t) => ({ ...t, running: false, focusedTotalSec: 0 }));
     onCompleteSession(saved, markCompleted);
     onClose();
   };
@@ -138,10 +162,15 @@ export function StudentPomodoroModal({
             </Pressable>
             <Pressable
               onPress={() => {
-                setRunning(false);
-                const nextPhase = phase === "focus" ? "break" : "focus";
-                setPhase(nextPhase);
-                setRemainingSec((nextPhase === "focus" ? preset.focusMin : preset.breakMin) * 60);
+                setTimer((t) => {
+                  const nextPhase = t.phase === "focus" ? "break" : "focus";
+                  return {
+                    ...t,
+                    running: false,
+                    phase: nextPhase,
+                    remainingSec: (nextPhase === "focus" ? preset.focusMin : preset.breakMin) * 60,
+                  };
+                });
               }}
               style={styles.ghostBtn}
               accessibilityRole="button"
