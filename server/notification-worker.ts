@@ -17,15 +17,25 @@ export async function runNotificationWorker() {
   const events = await claimDueNotificationEvents(100);
   let sent = 0;
   let failed = 0;
+  const prefsCache = new Map<string, Awaited<ReturnType<typeof getNotificationPreferences>>>();
+  const devicesCache = new Map<string, Awaited<ReturnType<typeof getActiveNotificationTokens>>>();
 
   for (const event of events) {
     try {
-      const preferences = await getNotificationPreferences(event.recipientId);
+      let preferences = prefsCache.get(event.recipientId);
+      if (!preferences) {
+        preferences = await getNotificationPreferences(event.recipientId);
+        prefsCache.set(event.recipientId, preferences);
+      }
       if (!preferences.enabled || isQuietHours(preferences.quietHoursStart, preferences.quietHoursEnd)) {
         await deferNotificationEvent(event.id);
         continue;
       }
-      const devices = await getActiveNotificationTokens(event.recipientId);
+      let devices = devicesCache.get(event.recipientId);
+      if (!devices) {
+        devices = await getActiveNotificationTokens(event.recipientId);
+        devicesCache.set(event.recipientId, devices);
+      }
       if (!devices.length) {
         await markNotificationEvent(event.id, "failed");
         failed += 1;
@@ -60,8 +70,14 @@ export async function runNotificationWorker() {
 }
 
 function isQuietHours(start: string, end: string) {
-  const localTime = new Intl.DateTimeFormat("en-GB", { timeZone: process.env.APP_TIMEZONE ?? "Asia/Riyadh", hour: "2-digit", minute: "2-digit", hour12: false }).format(new Date());
-  const [currentHour, currentMinute] = localTime.split(":").map(Number);
+  const localTime = new Intl.DateTimeFormat("en-GB", {
+    timeZone: process.env.APP_TIMEZONE ?? "Asia/Riyadh",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  }).format(new Date());
+  const [rawHour, currentMinute] = localTime.split(":").map(Number);
+  const currentHour = rawHour === 24 ? 0 : rawHour;
   const current = currentHour * 60 + currentMinute;
   const [startHour, startMinute] = start.split(":").map(Number);
   const [endHour, endMinute] = end.split(":").map(Number);

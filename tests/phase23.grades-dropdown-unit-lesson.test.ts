@@ -1,3 +1,4 @@
+import { createSchool } from "../server/school-db";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import type { User } from "../drizzle/postgres-schema";
@@ -98,7 +99,7 @@ describe.skipIf(!hasTestDb)(
       const teacherCaller = makeCaller(teacher);
       const studentCaller = makeCaller(student);
 
-      const school = await adminCaller.school.createSchool({
+      const school = await createSchool(admin, {
         name: `مدرسة الصفوف الكاملة ${stamp}`,
         code: `p23-${stamp}`,
       });

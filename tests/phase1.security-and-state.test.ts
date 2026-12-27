@@ -80,7 +80,7 @@ describe("Phase 1 security hardening", () => {
 
     expect(getSessionCookieOptions(trustedReq)).toMatchObject({
       secure: true,
-      sameSite: "none",
+      sameSite: "lax",
     });
   });
 

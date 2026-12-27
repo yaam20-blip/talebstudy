@@ -195,9 +195,25 @@ describe("Mobile API origin and cookie isolation", () => {
       expect(options).toMatchObject({
         httpOnly: true,
         path: "/",
-        sameSite: "none",
+        sameSite: "lax",
         secure: true,
       });
+    }
+  });
+
+  it("allows SameSite=None only when explicitly configured", () => {
+    const previous = process.env.SESSION_COOKIE_SAMESITE;
+    process.env.SESSION_COOKIE_SAMESITE = "none";
+    try {
+      const options = getSessionCookieOptions({
+        protocol: "https",
+        headers: {},
+        hostname: "api.example.test",
+      } as Request);
+      expect(options).toMatchObject({ sameSite: "none", secure: true });
+    } finally {
+      if (previous === undefined) delete process.env.SESSION_COOKIE_SAMESITE;
+      else process.env.SESSION_COOKIE_SAMESITE = previous;
     }
   });
 

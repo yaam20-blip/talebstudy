@@ -1,3 +1,4 @@
+import { createSchool } from "../server/school-db";
 import fs from "node:fs";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -139,7 +140,7 @@ describe.skipIf(!hasTestDb)(
       const outsiderCaller = makeCaller(outsider);
 
       // 1. إدارة المدرسة تنشئ المدرسة والفصل والمادتين وتصدر أكواد دعوة رسمية
-      const school = await adminCaller.school.createSchool({
+      const school = await createSchool(admin, {
         name: `=ثانوية مساري النموذجية ${stamp}`,
         code: `p22-e2e-${stamp}`,
       });

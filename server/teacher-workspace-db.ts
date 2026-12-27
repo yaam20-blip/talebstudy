@@ -449,72 +449,85 @@ export async function toggleTeacherTaskPublish(
     throw new TRPCError({ code: "FORBIDDEN", message: "لا تملك صلاحية تغيير حالة نشر هذه المهمة." });
   }
 
-  if (input.publishStatus === "published") {
-    const assigned = await pool.query<{ studentId: string }>(
-      `SELECT student_id AS "studentId" FROM task_assignments WHERE task_id = $1`,
-      [task.id],
-    );
-    let studentIds = assigned.rows.map((r) => r.studentId);
-    if (!studentIds.length && task.classId) {
-      const classStudents = await pool.query<{ studentId: string }>(
-        `SELECT cm.student_id AS "studentId"
-         FROM class_members cm
-         JOIN school_memberships sm ON sm.user_id = cm.student_id
-         WHERE cm.class_id = $1 AND sm.school_id = $2 AND sm.role = 'student' AND sm.active = true`,
-        [task.classId, task.schoolId],
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    if (input.publishStatus === "published") {
+      const assigned = await client.query<{ studentId: string }>(
+        `SELECT student_id AS "studentId" FROM task_assignments WHERE task_id = $1`,
+        [task.id],
       );
-      studentIds = classStudents.rows.map((r) => r.studentId);
-      if (studentIds.length) {
-        await pool.query(
-          `INSERT INTO task_assignments (task_id, student_id)
-           SELECT $1::uuid, UNNEST($2::uuid[]) ON CONFLICT DO NOTHING`,
-          [task.id, studentIds],
+      let studentIds = assigned.rows.map((r) => r.studentId);
+      if (!studentIds.length && task.classId) {
+        const classStudents = await client.query<{ studentId: string }>(
+          `SELECT cm.student_id AS "studentId"
+           FROM class_members cm
+           JOIN school_memberships sm ON sm.user_id = cm.student_id
+           WHERE cm.class_id = $1 AND sm.school_id = $2 AND sm.role = 'student' AND sm.active = true`,
+          [task.classId, task.schoolId],
         );
+        studentIds = classStudents.rows.map((r) => r.studentId);
+        if (studentIds.length) {
+          await client.query(
+            `INSERT INTO task_assignments (task_id, student_id)
+             SELECT $1::uuid, UNNEST($2::uuid[]) ON CONFLICT DO NOTHING`,
+            [task.id, studentIds],
+          );
+        }
       }
-    }
-    if (!studentIds.length) {
-      throw new TRPCError({
-        code: "BAD_REQUEST",
-        message: "لا يمكن نشر المسودة قبل تحديد طلاب الصف المستهدفين.",
-      });
+      if (!studentIds.length) {
+        throw new TRPCError({
+          code: "BAD_REQUEST",
+          message: "لا يمكن نشر المسودة قبل تحديد طلاب الصف المستهدفين.",
+        });
+      }
+
+      await client.query(
+        `UPDATE study_tasks SET publish_status = 'published', updated_at = now() WHERE id = $1`,
+        [task.id],
+      );
+      await client.query(
+        `INSERT INTO notification_events (recipient_id, type, title, body, data, scheduled_for, dedupe_key, status)
+         SELECT uid, 'teacher-task-published', $2, $3, $4::jsonb, now(), ('task-pub:' || $5 || ':' || uid::text), 'queued'
+         FROM UNNEST($1::uuid[]) AS uid
+         ON CONFLICT (dedupe_key) DO NOTHING`,
+        [
+          studentIds,
+          `مهمة جديدة: ${task.title}`,
+          task.executionDate
+            ? `نشر المعلم مهمة مجدولة لتاريخ ${task.executionDate}.`
+            : `نشر المعلم مهمة جديدة في خطتك الدراسية.`,
+          JSON.stringify({ taskId: task.id }),
+          task.id,
+        ],
+      );
+    } else {
+      await client.query(
+        `UPDATE study_tasks SET publish_status = $2, updated_at = now() WHERE id = $1`,
+        [task.id, input.publishStatus],
+      );
     }
 
-    await pool.query(
-      `UPDATE study_tasks SET publish_status = 'published', updated_at = now() WHERE id = $1`,
-      [task.id],
+    await writeAuditLog(
+      {
+        schoolId: task.schoolId,
+        actorOpenId: user.openId,
+        actorUserId: actorId,
+        action: "task.publish_status",
+        targetType: "task",
+        targetId: task.id,
+        before: { publishStatus: task.publishStatus },
+        after: { publishStatus: input.publishStatus },
+      },
+      client,
     );
-    await pool.query(
-      `INSERT INTO notification_events (recipient_id, type, title, body, data, scheduled_for, dedupe_key, status)
-       SELECT uid, 'teacher-task-published', $2, $3, $4::jsonb, now(), ('task-pub:' || $5 || ':' || uid::text), 'queued'
-       FROM UNNEST($1::uuid[]) AS uid
-       ON CONFLICT (dedupe_key) DO NOTHING`,
-      [
-        studentIds,
-        `مهمة جديدة: ${task.title}`,
-        task.executionDate
-          ? `نشر المعلم مهمة مجدولة لتاريخ ${task.executionDate}.`
-          : `نشر المعلم مهمة جديدة في خطتك الدراسية.`,
-        JSON.stringify({ taskId: task.id }),
-        task.id,
-      ],
-    );
-  } else {
-    await pool.query(
-      `UPDATE study_tasks SET publish_status = $2, updated_at = now() WHERE id = $1`,
-      [task.id, input.publishStatus],
-    );
+    await client.query("COMMIT");
+  } catch (error) {
+    await client.query("ROLLBACK");
+    throw error;
+  } finally {
+    client.release();
   }
-
-  await writeAuditLog({
-    schoolId: task.schoolId,
-    actorOpenId: user.openId,
-    actorUserId: actorId,
-    action: "task.publish_status",
-    targetType: "task",
-    targetId: task.id,
-    before: { publishStatus: task.publishStatus },
-    after: { publishStatus: input.publishStatus },
-  });
 
   return { id: task.id, publishStatus: input.publishStatus };
 }
@@ -1112,14 +1125,18 @@ export async function runTeacherAiAssistant(
           .join("\n"),
       );
       const resp = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(geminiKey)}`,
+        `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
         {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: {
+            "Content-Type": "application/json",
+            "x-goog-api-key": geminiKey,
+          },
           body: JSON.stringify({
             contents: [{ role: "user", parts: [{ text: safePrompt }] }],
             generationConfig: { temperature: 0.4, maxOutputTokens: 900 },
           }),
+          signal: AbortSignal.timeout(25_000),
         },
       );
       if (resp.ok) {

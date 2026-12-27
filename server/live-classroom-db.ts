@@ -1027,36 +1027,56 @@ export async function switchOrAddWhiteboardPageByUserId(
     throw new TRPCError({ code: "FORBIDDEN", message: "المعلم فقط يتحكم في صفحات السبورة." });
   }
   const pool = getNotificationPool();
+  const client = await pool.connect();
   let activePageIndex = access.session.activePageIndex;
   let pageCount = access.session.pageCount;
 
-  if (input.action === "add") {
-    const nextIdx = pageCount;
-    pageCount += 1;
-    activePageIndex = nextIdx;
-    await pool.query(
-      `INSERT INTO live_whiteboard_pages (session_id, page_index, title, background_type, background_url)
-       VALUES ($1, $2, $3, $4, $5)
-       ON CONFLICT (session_id, page_index) DO UPDATE SET
-         title = EXCLUDED.title,
-         background_type = EXCLUDED.background_type,
-         background_url = EXCLUDED.background_url`,
-      [
-        access.session.id,
-        nextIdx,
-        input.title?.trim() || `الصفحة ${nextIdx + 1}`,
-        input.backgroundType ?? "blank",
-        input.backgroundUrl ?? null,
-      ],
+  try {
+    await client.query("BEGIN");
+    const locked = await client.query<{ activePageIndex: number; pageCount: number }>(
+      `SELECT active_page_index AS "activePageIndex", page_count AS "pageCount"
+       FROM live_sessions
+       WHERE id = $1
+       FOR UPDATE`,
+      [access.session.id],
     );
-  } else {
-    activePageIndex = Math.max(0, Math.min(input.pageIndex ?? 0, Math.max(0, pageCount - 1)));
-  }
+    activePageIndex = locked.rows[0]?.activePageIndex ?? activePageIndex;
+    pageCount = locked.rows[0]?.pageCount ?? pageCount;
 
-  await pool.query(
-    `UPDATE live_sessions SET active_page_index = $2, page_count = $3, updated_at = now() WHERE id = $1`,
-    [access.session.id, activePageIndex, pageCount],
-  );
+    if (input.action === "add") {
+      const nextIdx = pageCount;
+      pageCount += 1;
+      activePageIndex = nextIdx;
+      await client.query(
+        `INSERT INTO live_whiteboard_pages (session_id, page_index, title, background_type, background_url)
+         VALUES ($1, $2, $3, $4, $5)
+         ON CONFLICT (session_id, page_index) DO UPDATE SET
+           title = EXCLUDED.title,
+           background_type = EXCLUDED.background_type,
+           background_url = EXCLUDED.background_url`,
+        [
+          access.session.id,
+          nextIdx,
+          input.title?.trim() || `الصفحة ${nextIdx + 1}`,
+          input.backgroundType ?? "blank",
+          input.backgroundUrl ?? null,
+        ],
+      );
+    } else {
+      activePageIndex = Math.max(0, Math.min(input.pageIndex ?? 0, Math.max(0, pageCount - 1)));
+    }
+
+    await client.query(
+      `UPDATE live_sessions SET active_page_index = $2, page_count = $3, updated_at = now() WHERE id = $1`,
+      [access.session.id, activePageIndex, pageCount],
+    );
+    await client.query("COMMIT");
+  } catch (error) {
+    await client.query("ROLLBACK");
+    throw error;
+  } finally {
+    client.release();
+  }
 
   broadcastToLiveRoom(access.session.id, {
     type: "wb.page_change",

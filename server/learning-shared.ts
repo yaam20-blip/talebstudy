@@ -14,13 +14,14 @@ export function formatDateInTimezone(date: Date = new Date()): { dateStr: string
     day: "2-digit",
     hour: "2-digit",
     minute: "2-digit",
-    hour12: false,
+    hourCycle: "h23",
     weekday: "short",
   }).formatToParts(date);
 
   const get = (type: string) => parts.find((p) => p.type === type)?.value ?? "";
   const dateStr = `${get("year")}-${get("month")}-${get("day")}`;
-  const hhmm = `${get("hour").padStart(2, "0")}:${get("minute").padStart(2, "0")}`;
+  const rawHour = get("hour").padStart(2, "0");
+  const hhmm = `${rawHour === "24" ? "00" : rawHour}:${get("minute").padStart(2, "0")}`;
   const weekdayMap: Record<string, number> = {
     Sun: 0,
     Mon: 1,
