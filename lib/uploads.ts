@@ -25,7 +25,14 @@ export function resolveAttachmentHref(rawUrl: string | null | undefined): string
     const base = getApiBaseUrl().replace(/\/+$/, "");
     return base ? `${base}${trimmed}` : trimmed;
   }
-  return trimmed;
+  // نسمح فقط بروابط http/https لمنع javascript: و data: و file: وغيرها.
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol === "https:" || parsed.protocol === "http:") return parsed.toString();
+  } catch {
+    // رابط غير صالح
+  }
+  return null;
 }
 
 /**

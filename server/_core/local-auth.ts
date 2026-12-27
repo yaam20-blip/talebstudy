@@ -149,16 +149,14 @@ export function registerLocalAuthRoutes(app: Express) {
         return;
       }
 
-      // التحقق من عدم إيقاف الحساب على مستوى الخادم
-      const statusCheck = await getNotificationPool()
-        .query<{ accountStatus: string; mustChangePassword: boolean }>(
-          `SELECT COALESCE(account_status, 'active') AS "accountStatus",
-                  COALESCE(must_change_password, false) AS "mustChangePassword"
-           FROM app_users WHERE id = $1 LIMIT 1`,
-          [record.id],
-        )
-        .catch(() => null);
-      if (statusCheck?.rows[0]?.accountStatus === "suspended") {
+      // التحقق من عدم إيقاف الحساب على مستوى الخادم (Fail-Closed: أي خطأ في قاعدة البيانات يمنع الدخول)
+      const statusCheck = await getNotificationPool().query<{ accountStatus: string; mustChangePassword: boolean }>(
+        `SELECT COALESCE(account_status, 'active') AS "accountStatus",
+                COALESCE(must_change_password, false) AS "mustChangePassword"
+         FROM app_users WHERE id = $1 LIMIT 1`,
+        [record.id],
+      );
+      if (statusCheck.rows[0]?.accountStatus === "suspended") {
         res.status(403).json({
           error: "account_suspended",
           message: "تم إيقاف هذا الحساب من قِبل إدارة المدرسة. يرجى التواصل مع الإدارة لإعادة التفعيل.",
@@ -167,7 +165,7 @@ export function registerLocalAuthRoutes(app: Express) {
       }
 
       // التحقق من وضع الصيانة الشامل وإيقاف اشتراك المدرسة (Multi-Tenant Runtime Guard)
-      const tenantAccess = await checkLoginPlatformAndTenantAccess(record.id).catch(() => ({ allowed: true as const }));
+      const tenantAccess = await checkLoginPlatformAndTenantAccess(record.id);
       if (!tenantAccess.allowed) {
         res.status(403).json({
           error: tenantAccess.error,

@@ -300,6 +300,10 @@ class SDKServer {
       throw ForbiddenError("User not found");
     }
 
+    if ((user as { accountStatus?: string }).accountStatus === "suspended") {
+      throw ForbiddenError("Account has been suspended");
+    }
+
     // إبطال شامل لأي جلسة صدرت قبل آخر تغيير/استعادة لكلمة المرور أو إبطال جماعي.
     if (user.sessionValidAfter) {
       const validAfterMs = new Date(user.sessionValidAfter).getTime();

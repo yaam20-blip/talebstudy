@@ -8,6 +8,34 @@ import {
 } from "./cookies";
 import { isAllowedRedirectUri, signOAuthState, verifyOAuthState } from "./oauth-state";
 import { sdk } from "./sdk";
+import { getNotificationPool } from "../notifications-db";
+import { verifyUserLoginMfa } from "../platform-governance-db";
+import { checkLoginPlatformAndTenantAccess } from "../tenant-guards";
+
+/**
+ * نفس حراس الدخول المحلي: إيقاف الحساب، الصيانة/إيقاف المدرسة، وMFA (Fail-Closed).
+ * مسار OAuth لا يملك حقل رمز MFA، لذا تُرفض الحسابات المحمية بـ MFA وتدخل بالبريد وكلمة المرور.
+ */
+async function checkOAuthLoginAllowed(
+  openId: string,
+): Promise<{ ok: true } | { ok: false; status: number; error: string }> {
+  const user = await getUserByOpenId(openId);
+  if (!user) return { ok: false, status: 403, error: "user_not_found" };
+  const statusRes = await getNotificationPool().query<{ accountStatus: string }>(
+    `SELECT COALESCE(account_status, 'active') AS "accountStatus" FROM app_users WHERE id = $1 LIMIT 1`,
+    [user.id],
+  );
+  if (statusRes.rows[0]?.accountStatus === "suspended") {
+    return { ok: false, status: 403, error: "account_suspended" };
+  }
+  const tenant = await checkLoginPlatformAndTenantAccess(user.id);
+  if (!tenant.allowed) return { ok: false, status: 403, error: tenant.error };
+  const mfa = await verifyUserLoginMfa(user.id);
+  if (mfa.status === "required" || mfa.status === "invalid") {
+    return { ok: false, status: 403, error: "mfa_required_use_password_login" };
+  }
+  return { ok: true };
+}
 
 function getQueryParam(req: Request, key: string): string | undefined {
   const value = req.query[key];
@@ -121,6 +149,11 @@ export function registerOAuthRoutes(app: Express) {
       const tokenResponse = await sdk.exchangeCodeForToken(code, statePayload.redirectUri);
       const userInfo = await sdk.getUserInfo(tokenResponse.accessToken);
       await syncUser(userInfo);
+      const allowed = await checkOAuthLoginAllowed(userInfo.openId!);
+      if (!allowed.ok) {
+        res.status(allowed.status).json({ error: allowed.error });
+        return;
+      }
       const sessionToken = await sdk.createSessionToken(userInfo.openId!, {
         name: userInfo.name || "",
         expiresInMs: SESSION_TTL_MS,
@@ -165,6 +198,11 @@ export function registerOAuthRoutes(app: Express) {
       const tokenResponse = await sdk.exchangeCodeForToken(code, statePayload.redirectUri);
       const userInfo = await sdk.getUserInfo(tokenResponse.accessToken);
       const user = await syncUser(userInfo);
+      const allowed = await checkOAuthLoginAllowed(userInfo.openId!);
+      if (!allowed.ok) {
+        res.status(allowed.status).json({ error: allowed.error });
+        return;
+      }
 
       const sessionToken = await sdk.createSessionToken(userInfo.openId!, {
         name: userInfo.name || "",

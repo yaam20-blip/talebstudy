@@ -18,6 +18,38 @@ import { ensureNotificationUser, getNotificationPool } from "./notifications-db"
 import { checkSchoolModulePermission } from "./platform-governance-db";
 import { assertSchoolActive, assertStudentQuotaAvailable } from "./tenant-guards";
 
+/**
+ * يضمن أن كل مستخدم مستهدف عضو في المدرسة المحددة وأنه ليس من قيادة المنصة،
+ * لمنع تعديل أو استعادة كلمة مرور أو إيقاف حسابات خارج نطاق المدرسة (IDOR).
+ */
+async function assertTargetsBelongToSchool(schoolId: string, targetUserIds: string[]) {
+  const ids = Array.from(new Set(targetUserIds));
+  if (ids.length === 0) return;
+  const res = await getNotificationPool().query<{ id: string; platformRole: string | null; inSchool: boolean }>(
+    `SELECT au.id,
+            au.platform_role AS "platformRole",
+            EXISTS (
+              SELECT 1 FROM school_memberships sm
+              WHERE sm.school_id = $1 AND sm.user_id = au.id
+            ) AS "inSchool"
+     FROM app_users au
+     WHERE au.id = ANY($2::uuid[])`,
+    [schoolId, ids],
+  );
+  if (res.rows.length !== ids.length || res.rows.some((r) => !r.inSchool)) {
+    throw new TRPCError({
+      code: "FORBIDDEN",
+      message: "لا يمكن إدارة حساب لا ينتمي إلى هذه المدرسة.",
+    });
+  }
+  if (res.rows.some((r) => r.platformRole)) {
+    throw new TRPCError({
+      code: "FORBIDDEN",
+      message: "لا تملك إدارة المدرسة صلاحية تعديل حسابات قيادة المنصة.",
+    });
+  }
+}
+
 function generateInitialPassword(): string {
   const bytes = randomBytes(5).toString("hex");
   return `Msr@${bytes.slice(0, 6)}!`;
@@ -569,6 +601,7 @@ export async function updateManagedUser(
   },
 ) {
   const { actorId } = await requireUserManager(user, input.schoolId, "edit");
+  await assertTargetsBelongToSchool(input.schoolId, [input.userId]);
   const pool = getNotificationPool();
 
   // منع المستخدم من تعديل أدواره أو صلاحياته بنفسه (Security Guard #1)
@@ -700,6 +733,7 @@ export async function setManagedAccountsStatus(
   const { actorId } = await requireUserManager(user, input.schoolId, "manage");
   const pool = getNotificationPool();
   const uniqueIds = Array.from(new Set(input.userIds));
+  await assertTargetsBelongToSchool(input.schoolId, uniqueIds);
 
   for (const targetId of uniqueIds) {
     if (input.status !== "active") {
@@ -719,30 +753,43 @@ export async function setManagedAccountsStatus(
 
   const isActive = input.status === "active";
   const isSuspended = input.status === "suspended";
-  await pool.query(
-    `UPDATE app_users
-     SET account_status = $2::varchar,
-         session_valid_after = CASE WHEN $3::boolean THEN now() ELSE session_valid_after END,
-         updated_at = now()
-     WHERE id = ANY($1::uuid[])`,
-    [uniqueIds, input.status, isSuspended],
-  );
-  await pool.query(
-    `UPDATE school_memberships
-     SET active = $3, membership_status = $4
-     WHERE school_id = $1 AND user_id = ANY($2::uuid[])`,
-    [input.schoolId, uniqueIds, isActive, input.status],
-  );
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    await client.query(
+      `UPDATE app_users
+       SET account_status = $2::varchar,
+           session_valid_after = CASE WHEN $3::boolean THEN now() ELSE session_valid_after END,
+           updated_at = now()
+       WHERE id = ANY($1::uuid[])`,
+      [uniqueIds, input.status, isSuspended],
+    );
+    await client.query(
+      `UPDATE school_memberships
+       SET active = $3, membership_status = $4
+       WHERE school_id = $1 AND user_id = ANY($2::uuid[])`,
+      [input.schoolId, uniqueIds, isActive, input.status],
+    );
 
-  await writeAuditLog({
-    schoolId: input.schoolId,
-    actorOpenId: user.openId,
-    actorUserId: actorId,
-    action: input.status === "suspended" ? "user.suspend" : "user.activate",
-    targetType: "user",
-    targetId: uniqueIds[0] ?? null,
-    after: { count: uniqueIds.length, status: input.status },
-  });
+    await writeAuditLog(
+      {
+        schoolId: input.schoolId,
+        actorOpenId: user.openId,
+        actorUserId: actorId,
+        action: input.status === "suspended" ? "user.suspend" : "user.activate",
+        targetType: "user",
+        targetId: uniqueIds[0] ?? null,
+        after: { count: uniqueIds.length, status: input.status },
+      },
+      client,
+    );
+    await client.query("COMMIT");
+  } catch (error) {
+    await client.query("ROLLBACK");
+    throw error;
+  } finally {
+    client.release();
+  }
 
   return { updatedCount: uniqueIds.length, status: input.status };
 }
@@ -752,6 +799,7 @@ export async function resetManagedUserPassword(
   input: { schoolId: string; userId: string; newPassword?: string | null; forceChangeOnLogin?: boolean },
 ) {
   const { actorId } = await requireUserManager(user, input.schoolId, "manage");
+  await assertTargetsBelongToSchool(input.schoolId, [input.userId]);
   const rawPassword = input.newPassword?.trim() || generateInitialPassword();
   if (rawPassword.length < 8) {
     throw new TRPCError({ code: "BAD_REQUEST", message: "كلمة المرور يجب أن لا تقل عن 8 أحرف." });
@@ -791,6 +839,7 @@ export async function revokeManagedUserSessions(
   input: { schoolId: string; userId: string },
 ) {
   const { actorId } = await requireUserManager(user, input.schoolId, "manage");
+  await assertTargetsBelongToSchool(input.schoolId, [input.userId]);
   await getNotificationPool().query(
     `UPDATE app_users SET session_valid_after = now(), updated_at = now() WHERE id = $1`,
     [input.userId],
@@ -815,6 +864,7 @@ export async function transferStudentClass(
   input: { schoolId: string; studentId: string; toClassId: string },
 ) {
   const { actorId } = await requireUserManager(user, input.schoolId, "edit");
+  await assertTargetsBelongToSchool(input.schoolId, [input.studentId]);
   const pool = getNotificationPool();
   const validClass = await pool.query<{ name: string }>(
     `SELECT name FROM classes WHERE id = $1 AND school_id = $2 LIMIT 1`,
@@ -869,6 +919,7 @@ export async function manageParentStudentRelation(
   },
 ) {
   const { actorId } = await requireUserManager(user, input.schoolId, "edit");
+  await assertTargetsBelongToSchool(input.schoolId, [input.parentId, input.studentId]);
   const pool = getNotificationPool();
 
   if (input.action === "link") {

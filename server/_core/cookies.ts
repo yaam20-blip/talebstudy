@@ -25,7 +25,8 @@ function resolveSecureSameSite(): "lax" | "strict" | "none" {
   if (configured === "lax" || configured === "strict" || configured === "none") {
     return configured;
   }
-  return "none";
+  // الافتراضي الآمن ضد CSRF/CSWSH؛ استخدم SESSION_COOKIE_SAMESITE=none صراحةً لواجهات عبر نطاقات مختلفة.
+  return "lax";
 }
 
 export function getSessionCookieOptions(

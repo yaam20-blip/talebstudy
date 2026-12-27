@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { safeUrlString } from "./_core/safe-url";
 import { getLiveKitConfig, mintLiveKitAccessToken } from "./_core/livekit-token";
 import { protectedProcedure, router } from "./_core/trpc";
 import { issueLiveWsTicket } from "./live-classroom-broker";
@@ -90,7 +91,7 @@ export const liveClassroomRouter = router({
     .input(
       z.object({
         sessionId: uuid,
-        recordingUrl: z.string().max(1000).nullable().optional(),
+        recordingUrl: safeUrlString(1000).nullable().optional(),
         recordingDurationSec: z.number().int().min(0).max(36000).optional(),
       }),
     )
@@ -171,7 +172,7 @@ export const liveClassroomRouter = router({
         pageIndex: z.number().int().min(0).max(100).optional(),
         title: z.string().max(120).optional(),
         backgroundType: z.enum(["blank", "grid", "lined", "image", "pdf_page"]).optional(),
-        backgroundUrl: z.string().max(1000).optional(),
+        backgroundUrl: safeUrlString(1000).optional(),
       }),
     )
     .mutation(async ({ ctx, input }) => {
@@ -264,7 +265,7 @@ export const liveClassroomRouter = router({
         sessionId: uuid,
         title: z.string().trim().min(1).max(200),
         fileType: z.enum(["pdf", "image", "presentation"]),
-        fileUrl: z.string().trim().min(1).max(2000),
+        fileUrl: safeUrlString(2000).min(1),
         pageCount: z.number().int().min(1).max(500).optional(),
         setAsBoardPage: z.boolean().optional(),
       }),
@@ -284,7 +285,7 @@ export const liveClassroomRouter = router({
         sessionId: uuid,
         consent: z.boolean(),
         status: z.enum(["none", "recording", "available"]),
-        recordingUrl: z.string().max(2000).nullable().optional(),
+        recordingUrl: safeUrlString(2000).nullable().optional(),
         durationSec: z.number().int().min(0).max(36000).optional(),
       }),
     )

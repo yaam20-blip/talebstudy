@@ -98,8 +98,9 @@ export async function getUserByOpenId(openId: string): Promise<User | undefined>
     return undefined;
   }
 
-  const result = await pool.query<User>(
+  const result = await pool.query<User & { accountStatus?: string }>(
     `SELECT id, open_id AS "openId", name, email, login_method AS "loginMethod", role,
+            COALESCE(account_status, 'active') AS "accountStatus",
             session_valid_after AS "sessionValidAfter",
             created_at AS "createdAt", updated_at AS "updatedAt", last_signed_in AS "lastSignedIn"
      FROM app_users
@@ -312,15 +313,11 @@ export async function isSessionRevoked(token: string): Promise<boolean> {
   } catch {
     return false;
   }
-  try {
-    const result = await pool.query(
-      `SELECT 1 FROM revoked_sessions WHERE token_hash = $1 AND expires_at > now() LIMIT 1`,
-      [hashSessionToken(token)],
-    );
-    return Boolean(result.rows[0]);
-  } catch {
-    return false;
-  }
+  const result = await pool.query(
+    `SELECT 1 FROM revoked_sessions WHERE token_hash = $1 AND expires_at > now() LIMIT 1`,
+    [hashSessionToken(token)],
+  );
+  return Boolean(result.rows[0]);
 }
 
 /**

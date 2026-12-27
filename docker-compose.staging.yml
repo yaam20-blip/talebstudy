@@ -4,7 +4,7 @@ services:
     restart: unless-stopped
     environment:
       POSTGRES_USER: talebstudy
-      POSTGRES_PASSWORD: ${STAGING_DB_PASSWORD:-talebstudy_staging_pass}
+      POSTGRES_PASSWORD: ${STAGING_DB_PASSWORD:?set STAGING_DB_PASSWORD}
       POSTGRES_DB: talebstudy_staging
     volumes:
       - talebstudy_staging_pgdata:/var/lib/postgresql/data
@@ -34,9 +34,9 @@ services:
       RUN_MIGRATIONS_ON_START: "true"
       UPLOADS_DIR: "/app/uploads"
       PG_POOL_MAX: "25"
-      POSTGRES_DATABASE_URL: "postgresql://talebstudy:${STAGING_DB_PASSWORD:-talebstudy_staging_pass}@db:5432/talebstudy_staging"
-      JWT_SECRET: "${STAGING_JWT_SECRET:-staging-jwt-secret-replace-before-public-prod-2026}"
-      CRON_SECRET: "${STAGING_CRON_SECRET:-staging-cron-secret-replace-before-prod-2026}"
+      POSTGRES_DATABASE_URL: "postgresql://talebstudy:${STAGING_DB_PASSWORD:?set STAGING_DB_PASSWORD}@db:5432/talebstudy_staging"
+      JWT_SECRET: "${STAGING_JWT_SECRET:?set STAGING_JWT_SECRET (>=32 random chars)}"
+      CRON_SECRET: "${STAGING_CRON_SECRET:?set STAGING_CRON_SECRET (>=24 random chars)}"
       EXPO_WEB_PREVIEW_URL: "${STAGING_WEB_URL:-http://localhost:8081}"
       RESEND_API_KEY: "${RESEND_API_KEY:-}"
       MAIL_FROM: "${MAIL_FROM:-}"
@@ -80,7 +80,7 @@ services:
     restart: unless-stopped
     command: --config /etc/livekit.yaml
     environment:
-      LIVEKIT_KEYS: "${LIVEKIT_API_KEY:-devkey}: ${LIVEKIT_API_SECRET:-staging-livekit-secret-replace-before-prod-2026}"
+      LIVEKIT_KEYS: "${LIVEKIT_API_KEY:-devkey}: ${LIVEKIT_API_SECRET:?set LIVEKIT_API_SECRET to use the sfu profile}"
     ports:
       - "7880:7880"
       - "7881:7881"

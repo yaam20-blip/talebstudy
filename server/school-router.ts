@@ -1,4 +1,6 @@
 import { z } from "zod";
+import { TRPCError } from "@trpc/server";
+import { getUserPlatformContext } from "./platform-governance-db";
 import { protectedProcedure, router, schoolAdminProcedure } from "./_core/trpc";
 import {
   createSchoolInviteCode,
@@ -42,7 +44,17 @@ export const schoolRouter = router({
         timezone: z.string().trim().max(64).optional(),
       }),
     )
-    .mutation(({ ctx, input }) => createSchool(ctx.user, input)),
+    .mutation(async ({ ctx, input }) => {
+      // إنشاء المدارس مقصور على قيادة المنصة لمنع التسجيل الذاتي المفتوح لإنشاء مدارس والتلاعب ببيانات الآخرين.
+      const platform = await getUserPlatformContext(ctx.user);
+      if (platform.platformRole !== "system_owner" && platform.platformRole !== "platform_super_admin") {
+        throw new TRPCError({
+          code: "FORBIDDEN",
+          message: "إنشاء المدارس مقصور على قيادة المنصة. تواصل مع إدارة المنصة لإضافة مدرستك.",
+        });
+      }
+      return createSchool(ctx.user, input);
+    }),
   managedSchools: schoolAdminProcedure.query(({ ctx }) => listManagedSchools(ctx.user)),
   classes: schoolAdminProcedure.input(schoolIdInput).query(({ ctx, input }) => listSchoolClasses(ctx.user, input.schoolId)),
   createClass: schoolAdminProcedure.input(classInput).mutation(({ ctx, input }) => createSchoolClass(ctx.user, input)),

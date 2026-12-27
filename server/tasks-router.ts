@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { safeUrlString } from "./_core/safe-url";
 import { protectedProcedure, router, schoolAdminProcedure, teacherProcedure } from "./_core/trpc";
 import { createTask, deleteTask, listTasksForUser, updateTask, updateTaskProgress } from "./tasks-db";
 
@@ -42,7 +43,7 @@ const taskInput = z.object({
   executionDate: dateStr.optional().nullable(),
   startTime: hhmm.optional().nullable(),
   endTime: hhmm.optional().nullable(),
-  attachmentUrl: z.string().trim().max(1000).optional().nullable(),
+  attachmentUrl: safeUrlString(1000).optional().nullable(),
   maxScore: z.number().min(0).max(1000).optional().nullable(),
   submissionMethod: submissionMethodEnum.optional().nullable(),
   dueAt: z.coerce.date().optional(),
@@ -78,7 +79,7 @@ export const tasksRouter = router({
     executionDate: dateStr.nullable().optional(),
     startTime: hhmm.nullable().optional(),
     endTime: hhmm.nullable().optional(),
-    attachmentUrl: z.string().trim().max(1000).nullable().optional(),
+    attachmentUrl: safeUrlString(1000).nullable().optional(),
     maxScore: z.number().min(0).max(1000).nullable().optional(),
     submissionMethod: submissionMethodEnum.nullable().optional(),
     dueAt: z.coerce.date().nullable().optional(),

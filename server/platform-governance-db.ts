@@ -1314,6 +1314,16 @@ export async function getMfaStatus(user: LearningUser) {
 export async function beginMfaEnrollment(user: LearningUser) {
   const userId = await ensureNotificationUser(user);
   const pool = getNotificationPool();
+  const existing = await pool.query<{ mfaEnabled: boolean }>(
+    `SELECT COALESCE(mfa_enabled, false) AS "mfaEnabled" FROM app_users WHERE id = $1 LIMIT 1`,
+    [userId],
+  );
+  if (existing.rows[0]?.mfaEnabled) {
+    throw new TRPCError({
+      code: "BAD_REQUEST",
+      message: "المصادقة الثنائية مفعّلة بالفعل. يرجى تعطيلها أولاً برمز تحقق حالي قبل إعادة التفعيل.",
+    });
+  }
   const secret = generateTotpSecret();
   const accountLabel = user.email || user.openId;
 

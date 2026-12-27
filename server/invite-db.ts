@@ -3,6 +3,7 @@ import { writeAuditLog } from "./audit-db";
 import { generateFormattedCode, normalizeCode } from "./db";
 import { ensureNotificationUser, getNotificationPool } from "./notifications-db";
 import type { SchoolUser } from "./school-db";
+import { assertSchoolActive, assertStudentQuotaAvailable } from "./tenant-guards";
 
 export type InviteRole = "student" | "teacher" | "parent";
 
@@ -272,6 +273,12 @@ export async function redeemSchoolInviteCode(
     const alreadyMember = wasActiveMember && wasInClass;
     if (!alreadyMember && invite.usesCount >= invite.maxUses) {
       throw new TRPCError({ code: "BAD_REQUEST", message: "بلغ رمز الدعوة الحد الأقصى للاستخدام." });
+    }
+
+    // إنفاذ حالة المدرسة وسقف الطلاب في الباقة عند الانضمام بالدعوة
+    await assertSchoolActive(invite.schoolId);
+    if (!alreadyMember && invite.role === "student" && !wasActiveMember) {
+      await assertStudentQuotaAvailable(invite.schoolId, 1);
     }
 
     await client.query(

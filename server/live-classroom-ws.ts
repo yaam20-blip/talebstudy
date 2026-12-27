@@ -3,6 +3,8 @@ import type { IncomingMessage, Server } from "node:http";
 import type { Duplex } from "node:stream";
 import type { LiveWsClientMessage, WhiteboardOpRecord } from "../shared/live-classroom";
 import { sdk } from "./_core/sdk";
+import { parseLiveWsClientMessage } from "./live-classroom-ws-schema";
+import { isLoopbackApiHost, trustedExpoWebOrigins } from "./_core/cors";
 import { acceptWebSocketUpgrade, attachWebSocketPath, rejectUpgrade } from "./_core/ws-server";
 import {
   broadcastToLiveRoom,
@@ -46,6 +48,31 @@ export function attachLiveClassroomWebSocket(server: Server) {
     }
 
     let userId: string | null = null;
+
+    // حماية CSWSH: عند المصادقة بالكوكي (بدون تذكرة) نرفض أي Origin غير موثوق.
+    const originHeader = typeof req.headers.origin === "string" ? req.headers.origin : "";
+    if (!ticketParam && !tokenParam && originHeader) {
+      let originHost = "";
+      let originHostname = "";
+      try {
+        const parsedOrigin = new URL(originHeader);
+        originHost = parsedOrigin.host;
+        originHostname = parsedOrigin.hostname;
+      } catch {
+        rejectUpgrade(socket, 403, "Invalid origin");
+        return;
+      }
+      const requestHost = String(req.headers.host ?? "");
+      const requestHostname = requestHost.split(":")[0];
+      const trusted =
+        originHost === requestHost ||
+        trustedExpoWebOrigins().has(originHeader) ||
+        (isLoopbackApiHost(requestHostname) && isLoopbackApiHost(originHostname));
+      if (!trusted) {
+        rejectUpgrade(socket, 403, "Untrusted origin");
+        return;
+      }
+    }
 
     // 1) المسار الآمن المفضّل (AUD-07): تذكرة لمرة واحدة صالحة 30 ثانية (لا تعرض JWT في سجلات الوكيل)
     if (ticketParam) {
@@ -137,7 +164,12 @@ export function attachLiveClassroomWebSocket(server: Server) {
 
       let msg: LiveWsClientMessage;
       try {
-        msg = JSON.parse(rawText) as LiveWsClientMessage;
+        const validated = parseLiveWsClientMessage(JSON.parse(rawText));
+        if (!validated) {
+          conn.sendJson({ type: "error", code: "BAD_MESSAGE", message: "رسالة غير صالحة أو بصيغة غير مدعومة." });
+          return;
+        }
+        msg = validated;
       } catch {
         conn.sendJson({ type: "error", code: "BAD_JSON", message: "رسالة غير صالحة." });
         return;

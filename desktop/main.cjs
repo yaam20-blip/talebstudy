@@ -55,6 +55,19 @@ function saveConfig(partial) {
   return next;
 }
 
+function isLocalNetworkHost(hostname) {
+  const h = String(hostname || "").toLowerCase();
+  return (
+    h === "localhost" ||
+    h.endsWith(".localhost") ||
+    h.endsWith(".local") ||
+    /^127\./.test(h) ||
+    /^10\./.test(h) ||
+    /^192\.168\./.test(h) ||
+    /^172\.(1[6-9]|2\d|3[01])\./.test(h)
+  );
+}
+
 function normalizeServerUrl(rawUrl) {
   const trimmed = String(rawUrl || "").trim().replace(/\/+$/, "");
   if (!trimmed) return DEFAULT_SERVER_URL;
@@ -63,7 +76,17 @@ function normalizeServerUrl(rawUrl) {
   if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
     throw new Error("يُسمح فقط بروابط http:// أو https://");
   }
+  if (parsed.protocol === "http:" && !isLocalNetworkHost(parsed.hostname)) {
+    throw new Error("الاتصال بخادم عبر الإنترنت يجب أن يكون ببروتوكول https:// المشفّر.");
+  }
   return parsed.origin;
+}
+
+function assertSelectorSender(event) {
+  const senderUrl = event?.senderFrame?.url || "";
+  if (!senderUrl.startsWith("file://") || !senderUrl.includes("server-selector.html")) {
+    throw new Error("غير مصرح بتعديل إعدادات سطح المكتب من هذه الصفحة.");
+  }
 }
 
 function getEmbeddedDistDir() {
@@ -316,7 +339,11 @@ function setupPermissionsAndMedia() {
   });
 
   // دعم مشاركة شاشة المعلم داخل الفصول المباشرة على Windows
-  session.defaultSession.setDisplayMediaRequestHandler(async (_request, callback) => {
+  session.defaultSession.setDisplayMediaRequestHandler(async (request, callback) => {
+    if (!isTrustedOrigin(request?.frame?.url || "")) {
+      callback({});
+      return;
+    }
     try {
       const sources = await desktopCapturer.getSources({ types: ["screen", "window"] });
       if (sources.length > 0) {
@@ -374,6 +401,13 @@ function createWindow() {
     return { action: "deny" };
   });
 
+  // منع أي تنقل علوي إلى أصل غير موثوق داخل نافذة التطبيق (حماية جسر IPC)
+  mainWindow.webContents.on("will-navigate", (event, url) => {
+    if (url.startsWith("file://") || isTrustedOrigin(url)) return;
+    event.preventDefault();
+    if (/^https?:\/\//i.test(url)) void shell.openExternal(url);
+  });
+
   mainWindow.webContents.on("did-fail-load", (_event, errorCode, errorDescription, validatedURL) => {
     if (errorCode === -3) return; // تجاهل الإلغاء العادي أثناء التنقل
     if (validatedURL && validatedURL.startsWith("file:")) return;
@@ -385,7 +419,8 @@ function createWindow() {
   void navigateToAppPath("/");
 }
 
-ipcMain.handle("masari:getConfig", () => {
+ipcMain.handle("masari:getConfig", (event) => {
+  assertSelectorSender(event);
   const cfg = loadConfig();
   return {
     ...cfg,
@@ -395,14 +430,16 @@ ipcMain.handle("masari:getConfig", () => {
   };
 });
 
-ipcMain.handle("masari:connectServer", async (_event, rawUrl) => {
+ipcMain.handle("masari:connectServer", async (event, rawUrl) => {
+  assertSelectorSender(event);
   const cleanUrl = normalizeServerUrl(rawUrl);
   saveConfig({ serverUrl: cleanUrl, mode: "server" });
   await navigateToAppPath("/");
   return { ok: true, serverUrl: cleanUrl };
 });
 
-ipcMain.handle("masari:launchEmbedded", async () => {
+ipcMain.handle("masari:launchEmbedded", async (event) => {
+  assertSelectorSender(event);
   saveConfig({ mode: "embedded" });
   await navigateToAppPath("/");
   return { ok: true };

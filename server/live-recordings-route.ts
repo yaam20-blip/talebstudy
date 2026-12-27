@@ -72,6 +72,18 @@ export function registerLiveRecordingsRoutes(app: Express, rateLimiter?: Request
         return;
       }
 
+      const policyRes = await getNotificationPool().query<{ recordingAllowed: boolean }>(
+        `SELECT COALESCE(recording_allowed, true) AS "recordingAllowed" FROM live_sessions WHERE id = $1 LIMIT 1`,
+        [sessionId],
+      );
+      if (policyRes.rows[0]?.recordingAllowed === false) {
+        res.status(403).json({
+          error: "recording_not_allowed",
+          message: "إدارة المدرسة منعت تسجيل هذه الحصة.",
+        });
+        return;
+      }
+
       const buf = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
       if (buf.length === 0 || buf.length > MAX_RECORDING_BYTES) {
         res.status(413).json({ error: "recording_too_large", message: "حجم التسجيل غير صالح أو يتجاوز 50 ميجابايت." });
