@@ -499,7 +499,7 @@ export function TaskDetailAndReviewCard({
   onSaveAttachment,
 }: {
   task: StudyTask;
-  onSaveAttachment?: (taskId: string, attachmentUrl: string) => void;
+  onSaveAttachment?: (taskId: string, attachmentUrl: string) => void | Promise<void>;
 }) {
   const [revealedIds, setRevealedIds] = useState<Record<string, boolean>>({});
   const [attachmentInput, setAttachmentInput] = useState(task.attachmentUrl ?? "");
@@ -518,7 +518,7 @@ export function TaskDetailAndReviewCard({
       const uploaded = await pickAndUploadWebFile({ scope: "homework", taskId: task.id });
       if (!uploaded) return;
       setAttachmentInput(uploaded.url);
-      onSaveAttachment?.(task.id, uploaded.url);
+      await onSaveAttachment?.(task.id, uploaded.url);
       setUploadMsg(`تم رفع «${uploaded.fileName}» وربطه بالواجب بنجاح.`);
     } catch (err) {
       setUploadMsg(err instanceof Error ? err.message : "تعذر رفع الملف.");
@@ -586,7 +586,12 @@ export function TaskDetailAndReviewCard({
             ) : null}
             <Pressable
               onPress={() => {
-                if (attachmentInput.trim()) onSaveAttachment(task.id, attachmentInput.trim());
+                const url = attachmentInput.trim();
+                if (!url) return;
+                setUploadMsg(null);
+                void Promise.resolve(onSaveAttachment(task.id, url))
+                  .then(() => setUploadMsg("تم حفظ رابط المرفق بنجاح."))
+                  .catch((err) => setUploadMsg(err instanceof Error ? err.message : "تعذر حفظ المرفق حاليًا."));
               }}
               style={styles.secondaryBtn}
               accessibilityRole="button"

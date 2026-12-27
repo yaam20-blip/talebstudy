@@ -489,9 +489,9 @@ function StudentPanel({ allTasks, subjects, getSubject, toggleTask, logTaskMinut
 
   const activeTimerTask = useMemo(
     () =>
-      allTasks.find((task) => task.id === timerTaskId && task.status !== "completed") ??
-      openTasks[0] ??
-      null,
+      timerTaskId
+        ? allTasks.find((task) => task.id === timerTaskId && task.status !== "completed") ?? null
+        : openTasks[0] ?? null,
     [allTasks, openTasks, timerTaskId],
   );
 
@@ -552,7 +552,15 @@ function StudentPanel({ allTasks, subjects, getSubject, toggleTask, logTaskMinut
           utils.learning.dailyStudyPlan.invalidate(),
         ]);
       } catch {
-        logTaskMinutes(activeTimerTask.id, addedMinutes, markCompleted ? "completed" : "in_progress");
+        // نبقي المؤقت محفوظاً محلياً عند انقطاع الشبكة حتى لا يضيع وقت مذاكرة الطالب
+        setRunning(false);
+        persistTimerSnapshot({
+          taskId: activeTimerTask.id,
+          running: false,
+          accumulatedSeconds: elapsedSeconds,
+          startedAt: sessionStartedAt,
+        });
+        return;
       }
     } else {
       logTaskMinutes(activeTimerTask.id, addedMinutes, markCompleted ? "completed" : "in_progress");
@@ -592,18 +600,14 @@ function StudentPanel({ allTasks, subjects, getSubject, toggleTask, logTaskMinut
 
   const saveAttachment = async (taskId: string, attachmentUrl: string) => {
     if (DEMO_MODE) return;
-    try {
-      await recordSessionMutation.mutateAsync({
-        taskId,
-        startedAt: new Date(),
-        durationSeconds: 0,
-        markCompleted: false,
-        attachmentUrl,
-      });
-      await utils.tasks.myTasks.invalidate();
-    } catch {
-      // تجاهل صامت مع بقاء الواجهة مستقرة
-    }
+    await recordSessionMutation.mutateAsync({
+      taskId,
+      startedAt: new Date(),
+      durationSeconds: 0,
+      markCompleted: false,
+      attachmentUrl,
+    });
+    await utils.tasks.myTasks.invalidate();
   };
 
   const summary = summaryQuery.data;

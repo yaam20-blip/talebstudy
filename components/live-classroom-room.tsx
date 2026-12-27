@@ -12,7 +12,7 @@ import {
 } from "react-native";
 
 import { LiveSessionReportAndAiModal } from "@/components/live-classroom-enterprise-panels";
-import { LiveWebRtcMediaPanel, type IncomingRtcSignal } from "@/components/live-webrtc-media";
+import { LiveWebRtcMediaPanel, type QueuedRtcSignal } from "@/components/live-webrtc-media";
 import { SmartWhiteboardCanvas } from "@/components/smart-whiteboard-canvas";
 import { getApiBaseUrl } from "@/constants/oauth";
 import { trpc } from "@/lib/trpc";
@@ -105,7 +105,8 @@ export function LiveClassroomRoom({
     screenSharing: boolean;
     audioOnly: boolean;
   } | null>(null);
-  const [incomingSignal, setIncomingSignal] = useState<IncomingRtcSignal | null>(null);
+  const [incomingSignals, setIncomingSignals] = useState<QueuedRtcSignal[]>([]);
+  const signalSeqRef = useRef(0);
   const [remotePointer, setRemotePointer] = useState<{ x: number; y: number; active: boolean; senderName?: string } | null>(null);
   const [showReportModal, setShowReportModal] = useState(false);
   const [handRaised, setHandRaised] = useState(false);
@@ -294,7 +295,11 @@ export function LiveClassroomRoom({
             case "rtc.answer":
             case "rtc.ice":
             case "rtc.request_stream":
-              setIncomingSignal(msg);
+              signalSeqRef.current += 1;
+              {
+                const sid = signalSeqRef.current;
+                setIncomingSignals((queue) => [...queue, { sid, signal: msg }].slice(-200));
+              }
               break;
             case "error":
               setRoomBanner(msg.message);
@@ -561,7 +566,8 @@ export function LiveClassroomRoom({
         remoteMediaState={mediaState}
         recordingStatus={recordingStatus}
         savedRecordingUrl={data.session.recordingUrl}
-        incomingSignal={incomingSignal}
+        incomingSignals={incomingSignals}
+        hostUserId={data.session.teacherId}
         onRequestLiveKitToken={() => issueLiveKitMut.mutateAsync({ sessionId })}
         onSendWs={(m) => {
           sendWs(m);
@@ -998,7 +1004,8 @@ export function LiveClassroomRoom({
           />
         </View>
 
-        {!boardFocusMode && !isLandscapePhone ? sidePanel : null}
+        {/* نُخفي اللوحة الجانبية بدل فك تركيبها حتى لا ينقطع بث WebRTC/LiveKit والتسجيل */}
+        <View style={!boardFocusMode && !isLandscapePhone ? undefined : { display: "none" }}>{sidePanel}</View>
       </View>
 
       {isHost ? (

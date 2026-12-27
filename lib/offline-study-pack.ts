@@ -1,4 +1,4 @@
-import { getStudyStorageItem, setStudyStorageItem } from "@/lib/study-storage";
+import { getStudyStorageItem, removeStudyStorageItem, setStudyStorageItem } from "@/lib/study-storage";
 import type { StudyTask, Subject } from "@/lib/study-store";
 
 export const OFFLINE_PACK_KEY = "masari_offline_study_pack_v1";
@@ -68,4 +68,8 @@ export async function loadOfflineStudyPack(): Promise<OfflineStudyPack | null> {
   } catch {
     return null;
   }
+}
+
+export async function clearOfflineStudyPack(): Promise<void> {
+  await removeStudyStorageItem(OFFLINE_PACK_KEY);
 }

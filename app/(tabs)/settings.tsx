@@ -1,4 +1,5 @@
 import { MaterialIcons } from "@expo/vector-icons";
+import { useQueryClient } from "@tanstack/react-query";
 import * as Notifications from "expo-notifications";
 import { useRouter, type Href } from "expo-router";
 import { useState } from "react";
@@ -9,9 +10,11 @@ import { ScreenContainer } from "@/components/screen-container";
 import * as Api from "@/lib/_core/api";
 import * as Auth from "@/lib/_core/auth";
 import { cancelLocalStudyNotifications, scheduleTodayStudyNotifications } from "@/lib/local-notifications";
+import { clearOfflineStudyPack } from "@/lib/offline-study-pack";
 import { getCurrentExpoPushToken } from "@/lib/push-registration";
 import { useStudy } from "@/lib/study-store";
 import { useThemeContext } from "@/lib/theme-provider";
+import { clearPersistedTimerState } from "@/lib/timer-persistence";
 import { trpc } from "@/lib/trpc";
 
 const ink = "#12233B";
@@ -31,7 +34,8 @@ function nextOption<T extends readonly string[]>(options: T, current: string): s
 
 export default function NotificationSettingsScreen() {
   const router = useRouter();
-  const { tasks } = useStudy();
+  const queryClient = useQueryClient();
+  const { tasks, setRole } = useStudy();
   const { colorScheme, setColorScheme, fontScale, setFontScale } = useThemeContext();
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [showChangePassword, setShowChangePassword] = useState(false);
@@ -39,8 +43,6 @@ export default function NotificationSettingsScreen() {
   const [newPassword, setNewPassword] = useState("");
   const [changingPassword, setChangingPassword] = useState(false);
   const [inviteCode, setInviteCode] = useState("");
-  const [newSchoolName, setNewSchoolName] = useState("");
-  const [newSchoolCode, setNewSchoolCode] = useState("");
   const [draft, setDraft] = useState<{
     enabled?: boolean;
     minutesBeforeTask?: number;
@@ -61,7 +63,6 @@ export default function NotificationSettingsScreen() {
   const logoutMutation = trpc.auth.logout.useMutation();
   const deleteAccountMutation = trpc.auth.deleteAccount.useMutation();
   const redeemInviteMutation = trpc.school.redeemInviteCode.useMutation();
-  const createSchoolMutation = trpc.school.createSchool.useMutation();
   const utils = trpc.useUtils();
 
   const preferences = preferencesQuery.data;
@@ -136,33 +137,12 @@ export default function NotificationSettingsScreen() {
     } finally {
       await Auth.removeSessionToken();
       await Auth.clearUserInfo();
-      await utils.auth.me.invalidate();
-      await utils.tasks.myTasks.invalidate();
-      await utils.roles.profile.invalidate();
+      await clearOfflineStudyPack();
+      await clearPersistedTimerState();
+      setRole("student");
+      queryClient.clear();
       setConfirmDelete(false);
       setMessage("تم تسجيل الخروج من حسابك بنجاح.");
-    }
-  };
-
-  const handleCreateSchool = async () => {
-    if (newSchoolName.trim().length < 2 || newSchoolCode.trim().length < 3) {
-      setMessage("يرجى إدخال اسم المدرسة ورمز إنجليزي من 3 أحرف على الأقل.");
-      return;
-    }
-    try {
-      const created = await createSchoolMutation.mutateAsync({
-        name: newSchoolName.trim(),
-        code: newSchoolCode.trim(),
-      });
-      setNewSchoolName("");
-      setNewSchoolCode("");
-      await Promise.all([
-        utils.roles.profile.invalidate(),
-        utils.school.managedSchools.invalidate(),
-      ]);
-      setMessage(`تم إنشاء مدرسة «${created.name}» وتعيينك مديرًا لها بنجاح. افتح تبويب «إدارة المدرسة».`);
-    } catch (error) {
-      setMessage(error instanceof Error ? error.message : "تعذر إنشاء المدرسة حاليًا.");
     }
   };
 
@@ -220,9 +200,10 @@ export default function NotificationSettingsScreen() {
       await cancelLocalStudyNotifications();
       await Auth.removeSessionToken();
       await Auth.clearUserInfo();
-      await utils.auth.me.invalidate();
-      await utils.tasks.myTasks.invalidate();
-      await utils.roles.profile.invalidate();
+      await clearOfflineStudyPack();
+      await clearPersistedTimerState();
+      setRole("student");
+      queryClient.clear();
       setConfirmDelete(false);
       setMessage("تم حذف حسابك وبياناتك الشخصية نهائيًا.");
     } catch (error) {
@@ -441,44 +422,6 @@ export default function NotificationSettingsScreen() {
                 <MaterialIcons name="vpn-key" size={18} color="#fff" />
                 <Text style={styles.primaryText}>
                   {redeemInviteMutation.isPending ? "جارٍ الانضمام..." : "تفعيل رمز الدعوة"}
-                </Text>
-              </Pressable>
-            </View>
-
-            <View style={styles.card}>
-              <Text style={styles.cardTitle}>إنشاء مدرسة جديدة (لمدير المدرسة)</Text>
-              <Text style={styles.cardHint}>أنشئ مدرستك من الويب مباشرةً لتبدأ إعداد الصفوف والجداول ورموز الدعوة</Text>
-              <TextInput
-                value={newSchoolName}
-                onChangeText={setNewSchoolName}
-                placeholder="اسم المدرسة (مثال: ثانوية المستقبل الأهلية)"
-                placeholderTextColor="#8B9BB0"
-                textAlign="right"
-                style={styles.passwordInput}
-              />
-              <TextInput
-                value={newSchoolCode}
-                onChangeText={setNewSchoolCode}
-                placeholder="رمز مختصر بالإنجليزية (مثال: future-high)"
-                placeholderTextColor="#8B9BB0"
-                autoCapitalize="none"
-                autoCorrect={false}
-                textAlign="right"
-                style={styles.passwordInput}
-              />
-              <Pressable
-                onPress={handleCreateSchool}
-                disabled={createSchoolMutation.isPending || newSchoolName.trim().length < 2 || newSchoolCode.trim().length < 3}
-                style={[
-                  styles.secondary,
-                  { marginTop: 10 },
-                  (createSchoolMutation.isPending || newSchoolName.trim().length < 2 || newSchoolCode.trim().length < 3) && { opacity: 0.6 },
-                ]}
-                accessibilityRole="button"
-              >
-                <MaterialIcons name="domain-add" size={18} color={sky} />
-                <Text style={styles.secondaryText}>
-                  {createSchoolMutation.isPending ? "جارٍ إنشاء المدرسة..." : "إنشاء المدرسة وتفعيل لوحة الإدارة"}
                 </Text>
               </Pressable>
             </View>

@@ -72,22 +72,24 @@ export default function RootHtml({ children }: PropsWithChildren) {
               ::-webkit-scrollbar-thumb:hover {
                 background: #102A5C;
               }
-              html[data-theme="dark"] {
-                background-color: #091322;
-                filter: invert(0.91) hue-rotate(180deg);
+              html[data-theme="dark"],
+              html[data-theme="dark"] body,
+              html[data-theme="dark"] #root {
+                color-scheme: dark;
+                background-color: #0B1220;
+                color: #ECEDEE;
               }
-              html[data-theme="dark"] img,
-              html[data-theme="dark"] video,
-              html[data-theme="dark"] iframe,
-              html[data-theme="dark"] canvas,
-              html[data-theme="dark"] svg {
-                filter: invert(1) hue-rotate(180deg);
+              html[data-theme="dark"] ::-webkit-scrollbar-track {
+                background: #111B2E;
               }
-              html[data-font-scale="medium"] body {
-                zoom: 1.06;
+              html[data-theme="dark"] ::-webkit-scrollbar-thumb {
+                background: #2C3F60;
               }
-              html[data-font-scale="large"] body {
-                zoom: 1.13;
+              html[data-font-scale="medium"] {
+                font-size: 106%;
+              }
+              html[data-font-scale="large"] {
+                font-size: 113%;
               }
             `,
           }}

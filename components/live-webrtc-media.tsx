@@ -18,6 +18,8 @@ export type IncomingRtcSignal =
   | { type: "rtc.ice"; fromUserId: string; candidate: unknown }
   | { type: "rtc.request_stream"; fromUserId: string };
 
+export type QueuedRtcSignal = { sid: number; signal: IncomingRtcSignal };
+
 export function LiveWebRtcMediaPanel({
   sessionId,
   isHost,
@@ -30,7 +32,8 @@ export function LiveWebRtcMediaPanel({
   recordingStatus,
   recordingAllowed = true,
   savedRecordingUrl,
-  incomingSignal,
+  incomingSignals,
+  hostUserId,
   onRequestLiveKitToken,
   onSendWs,
   onRecordingStateChange,
@@ -46,7 +49,8 @@ export function LiveWebRtcMediaPanel({
   recordingStatus: "none" | "recording" | "available";
   recordingAllowed?: boolean;
   savedRecordingUrl?: string | null;
-  incomingSignal: IncomingRtcSignal | null;
+  incomingSignals: QueuedRtcSignal[];
+  hostUserId?: string | null;
   onRequestLiveKitToken?: () => Promise<{
     transport: "livekit_sfu" | "webrtc_p2p";
     livekitUrl: string | null;
@@ -132,11 +136,14 @@ export function LiveWebRtcMediaPanel({
     onSendWs({ type: "rtc.offer", targetUserId, sdp: offer });
   };
 
-  // معالجة إشارات WebRTC الواردة عبر WebSocket
-  useEffect(() => {
-    if (!incomingSignal || !isWebRtcSupported) return;
+  // معالجة إشارات WebRTC الواردة عبر WebSocket بالترتيب (طابور متسلسل حتى لا تضيع مرشحات ICE المتتابعة)
+  const lastSignalSidRef = useRef(0);
+  const signalChainRef = useRef<Promise<void>>(Promise.resolve());
 
-    void (async () => {
+  const handleSignal = async (incomingSignal: IncomingRtcSignal) => {
+    if (!isWebRtcSupported) return;
+    {
+      {
       try {
         if (incomingSignal.type === "rtc.request_stream" && isHost && localStreamRef.current) {
           await createOfferToPeer(incomingSignal.fromUserId);
@@ -149,11 +156,18 @@ export function LiveWebRtcMediaPanel({
 
           pc.ontrack = (ev) => {
             const stream = ev.streams[0];
-            if (stream) {
-              remoteStreamRef.current = stream;
-              setRemoteConnected(true);
-              attachVideoElement(stream, false);
+            if (!stream) return;
+            if (isHost) {
+              // المعلم يسمع صوت الطالب المصرح له دون استبدال معاينة الفيديو المحلية
+              if (audioElRef.current) {
+                audioElRef.current.srcObject = stream;
+                void audioElRef.current.play().catch(() => undefined);
+              }
+              return;
             }
+            remoteStreamRef.current = stream;
+            setRemoteConnected(true);
+            attachVideoElement(stream, false);
           };
 
           pc.onicecandidate = (ev) => {
@@ -190,9 +204,19 @@ export function LiveWebRtcMediaPanel({
       } catch {
         // تجاهل إشارات ICE المتأخرة بعد إغلاق الاتصال
       }
-    })();
+      }
+    }
+  };
+
+  useEffect(() => {
+    const fresh = incomingSignals.filter((s) => s.sid > lastSignalSidRef.current);
+    if (fresh.length === 0) return;
+    lastSignalSidRef.current = fresh[fresh.length - 1].sid;
+    signalChainRef.current = signalChainRef.current.then(async () => {
+      for (const item of fresh) await handleSignal(item.signal);
+    });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [incomingSignal]);
+  }, [incomingSignals]);
 
   // اتصال تلقائي بخادم LiveKit SFU عند تفعيله على الخادم (AUD-03) مع رجوع سلس لـ WebRTC P2P
   useEffect(() => {
@@ -365,6 +389,55 @@ export function LiveWebRtcMediaPanel({
     } catch {
       setMediaNotice("تعذر الوصول إلى الكاميرا أو الميكروفون. تحقق من أذونات المتصفح.");
     }
+  };
+
+  const startStudentMic = async () => {
+    if (!isWebRtcSupported) {
+      setMediaNotice("الميكروفون مدعوم على المتصفحات الحديثة فقط.");
+      return;
+    }
+    setMediaNotice(null);
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+        video: false,
+      });
+      localStreamRef.current = stream;
+      setMicOn(true);
+      if (sfuRoomRef.current && sfuConnected) {
+        try {
+          await sfuRoomRef.current.localParticipant.setMicrophoneEnabled(true);
+          return;
+        } catch {
+          // رجوع إلى P2P مع المعلم فقط
+        }
+      }
+      if (hostUserId) await createOfferToPeer(hostUserId);
+    } catch {
+      setMediaNotice("تعذّر الوصول إلى الميكروفون. تحقق من أذونات المتصفح.");
+    }
+  };
+
+  const stopStudentMic = () => {
+    if (sfuRoomRef.current) {
+      void sfuRoomRef.current.localParticipant.setMicrophoneEnabled(false).catch(() => undefined);
+    }
+    if (localStreamRef.current) {
+      for (const t of localStreamRef.current.getTracks()) t.stop();
+      localStreamRef.current = null;
+    }
+    if (hostUserId) {
+      const pc = pcsRef.current.get(hostUserId);
+      if (pc) {
+        try {
+          pc.close();
+        } catch {
+          // ignore
+        }
+        pcsRef.current.delete(hostUserId);
+      }
+    }
+    setMicOn(false);
   };
 
   const stopHostBroadcast = () => {
@@ -589,11 +662,13 @@ export function LiveWebRtcMediaPanel({
           </Pressable>
           {canSpeak ? (
             <Pressable
-              onPress={() => void startHostBroadcast({ video: false, audio: true })}
-              style={[styles.ctrlBtn, { backgroundColor: okGreen }]}
+              onPress={() => (micOn ? stopStudentMic() : void startStudentMic())}
+              style={[styles.ctrlBtn, { backgroundColor: micOn ? danger : okGreen }]}
+              accessibilityRole="button"
+              accessibilityLabel={micOn ? "إيقاف الميكروفون" : "تحدث الآن"}
             >
-              <MaterialIcons name="mic" size={16} color="#fff" />
-              <Text style={styles.ctrlText}>تحدث الآن</Text>
+              <MaterialIcons name={micOn ? "mic-off" : "mic"} size={16} color="#fff" />
+              <Text style={styles.ctrlText}>{micOn ? "إيقاف الميكروفون" : "تحدث الآن"}</Text>
             </Pressable>
           ) : null}
         </View>

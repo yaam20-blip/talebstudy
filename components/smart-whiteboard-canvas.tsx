@@ -145,9 +145,22 @@ export function SmartWhiteboardCanvas({
     const serializer = new XMLSerializer();
     const svgString = serializer.serializeToString(svgEl);
     if (format === "pdf") {
+      const escapeHtml = (raw: string) =>
+        raw
+          .replace(/&/g, "&amp;")
+          .replace(/</g, "&lt;")
+          .replace(/>/g, "&gt;")
+          .replace(/"/g, "&quot;")
+          .replace(/'/g, "&#39;");
+      const safeTitle = escapeHtml(sessionTitle);
       const w = window.open("", "_blank", "width=1100,height=780");
       if (!w) return;
-      w.document.write(`<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"/><title>${sessionTitle} - صفحة ${activePageIndex + 1}</title><style>body{font-family:Cairo,Tahoma,sans-serif;margin:20px;background:#fff;color:#102A5C}header{display:flex;justify-content:space-between;align-items:center;border-bottom:2px solid #C69214;padding-bottom:10px;margin-bottom:14px}svg{width:100%;height:auto;border:1px solid #D5DFEC;border-radius:12px}</style></head><body><header><div><strong>مدارس شام اليمن الحديثة — مساري التعليمي</strong><div>${sessionTitle} · الصفحة ${activePageIndex + 1}</div></div><div>${new Date().toLocaleDateString("ar-SA")}</div></header>${svgString}</body></html>`);
+      try {
+        w.opener = null;
+      } catch {
+        // ignore
+      }
+      w.document.write(`<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"/><title>${safeTitle} - صفحة ${activePageIndex + 1}</title><style>body{font-family:Cairo,Tahoma,sans-serif;margin:20px;background:#fff;color:#102A5C}header{display:flex;justify-content:space-between;align-items:center;border-bottom:2px solid #C69214;padding-bottom:10px;margin-bottom:14px}svg{width:100%;height:auto;border:1px solid #D5DFEC;border-radius:12px}</style></head><body><header><div><strong>مدارس شام اليمن الحديثة — مساري التعليمي</strong><div>${safeTitle} · الصفحة ${activePageIndex + 1}</div></div><div>${new Date().toLocaleDateString("ar-SA")}</div></header>${svgString}</body></html>`);
       w.document.close();
       setTimeout(() => w.print(), 300);
       return;
