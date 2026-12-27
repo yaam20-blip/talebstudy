@@ -1,43 +1,7 @@
-import pg from "pg";
-import { TRPCError } from "@trpc/server";
+import { getDbPool } from "./_core/pool";
 
-function readConnectionString() {
-  return (
-    process.env.SUPABASE_DATABASE_URL ??
-    process.env.POSTGRES_DATABASE_URL ??
-    process.env.DATABASE_URL ??
-    ""
-  );
-}
-let pool: pg.Pool | null = null;
-
-export function getNotificationPool() {
-  const connectionString = readConnectionString();
-  if (!connectionString) {
-    throw new TRPCError({ code: "PRECONDITION_FAILED", message: "خادم PostgreSQL غير مهيأ بعد." });
-  }
-  if (!pool) {
-    // التحقق من شهادة TLS مفعّل افتراضيًا؛ عطّله صراحةً فقط عبر PG_SSL_REJECT_UNAUTHORIZED=false.
-    const useSsl =
-      /supabase|neon|render|railway|koyeb|sslmode=require/i.test(connectionString) ||
-      process.env.PG_SSL === "true";
-    pool = new pg.Pool({
-      connectionString,
-      max: Number(process.env.PG_POOL_MAX ?? 10),
-      connectionTimeoutMillis: 5_000,
-      idleTimeoutMillis: 30_000,
-      statement_timeout: 15_000,
-      ssl: useSsl ? { rejectUnauthorized: process.env.PG_SSL_REJECT_UNAUTHORIZED !== "false" } : undefined,
-    });
-    // أخطاء الاتصالات الخاملة يجب ألا تُسقط عملية Node.
-    pool.on("error", (error) => {
-      console.error("[postgres] idle client error", error.message);
-    });
-  }
-  return pool;
-}
-
-const getPool = getNotificationPool;
+export const getNotificationPool = getDbPool;
+const getPool = getDbPool;
 
 export type NotificationPreferences = {
   enabled: boolean;

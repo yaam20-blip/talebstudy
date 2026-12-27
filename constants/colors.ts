@@ -41,3 +41,30 @@ export const ThemeColors = {
 
 export type ColorScheme = "light" | "dark";
 export type ThemeColorName = keyof typeof ThemeColors;
+
+/**
+ * لوحة الهوية البصرية الموحدة لمنصة مساري التعليمي (الأزرق الداكن والذهبي).
+ * تُستخدم كمصدر وحيد للألوان في المكونات والشاشات بدل تكرار الثوابت السداسية.
+ */
+export const AcademicPalette = {
+  navy: "#102A5C",
+  navyDark: "#0B1E45",
+  navySoft: "#EBF1FC",
+  gold: "#C69214",
+  goldDark: "#8A6200",
+  goldSoft: "#FDF6E3",
+  bg: "#F6F9FD",
+  surface: "#FFFFFF",
+  surfaceAlt: "#EFF4FA",
+  border: "#D5DFEC",
+  text: "#121C2D",
+  muted: "#4A586E",
+  success: "#157347",
+  successBg: "#E8F5EE",
+  warning: "#995C00",
+  warningBg: "#FFF4E0",
+  danger: "#BA1A1A",
+  dangerBg: "#FFDAD6",
+  purple: "#5B3CC4",
+  purpleBg: "#F3EEFF",
+} as const;
