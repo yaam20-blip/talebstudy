@@ -1098,15 +1098,50 @@ export async function deleteCustomRole(
  * 7. إنشاء المستخدمين بالجملة (Preview + Commit + Export CSV)
  * ========================================================================== */
 
-async function loadExistingIdentifiers() {
+function extractCandidateIdentifiersFromCsv(csvText: string): {
+  emails: string[];
+  identities: string[];
+} {
+  const emails = new Set<string>();
+  const identities = new Set<string>();
+  for (const rawLine of csvText.split(/\r?\n/)) {
+    const trimmed = rawLine.trim();
+    if (!trimmed) continue;
+    for (const token of trimmed.split(/[,;\t]/)) {
+      const clean = token.trim().replace(/^"|"$/g, "");
+      if (!clean) continue;
+      if (clean.includes("@")) {
+        emails.add(clean.toLowerCase());
+      } else if (/^[A-Za-z0-9_-]{4,40}$/.test(clean)) {
+        identities.add(clean);
+      }
+    }
+  }
+  return {
+    emails: Array.from(emails).slice(0, 5_000),
+    identities: Array.from(identities).slice(0, 5_000),
+  };
+}
+
+async function loadExistingIdentifiers(csvText: string) {
+  const { emails: candidateEmails, identities: candidateIds } = extractCandidateIdentifiersFromCsv(csvText);
+  const emails = new Set<string>();
+  const openIds = new Set<string>();
+  const identityNumbers = new Set<string>();
+  if (candidateEmails.length === 0 && candidateIds.length === 0) {
+    return { emails, openIds, identityNumbers };
+  }
   const res = await getNotificationPool().query<{
     email: string | null;
     openId: string;
     identityNumber: string | null;
-  }>(`SELECT LOWER(email) AS email, LOWER(open_id) AS "openId", identity_number AS "identityNumber" FROM app_users`);
-  const emails = new Set<string>();
-  const openIds = new Set<string>();
-  const identityNumbers = new Set<string>();
+  }>(
+    `SELECT LOWER(email) AS email, LOWER(open_id) AS "openId", identity_number AS "identityNumber"
+     FROM app_users
+     WHERE (array_length($1::text[], 1) IS NOT NULL AND (LOWER(email) = ANY($1::text[]) OR LOWER(open_id) = ANY($1::text[])))
+        OR (array_length($2::text[], 1) IS NOT NULL AND identity_number = ANY($2::text[]))`,
+    [candidateEmails, candidateIds],
+  );
   for (const r of res.rows) {
     if (r.email) emails.add(r.email);
     if (r.openId) openIds.add(r.openId);
@@ -1120,7 +1155,7 @@ export async function previewBulkUsersImport(
   input: { schoolId: string; csvText: string; defaultRole: "student" | "teacher" | "parent" },
 ) {
   await requireUserManager(user, input.schoolId, "create");
-  const existing = await loadExistingIdentifiers();
+  const existing = await loadExistingIdentifiers(input.csvText);
   return parseAndValidateBulkUsersCsv(input.csvText, input.defaultRole, existing);
 }
 
@@ -1135,7 +1170,7 @@ export async function commitBulkUsersImport(
 ) {
   const { actorId } = await requireUserManager(user, input.schoolId, "create");
   await assertSchoolActive(input.schoolId);
-  const existing = await loadExistingIdentifiers();
+  const existing = await loadExistingIdentifiers(input.csvText);
   const preview = parseAndValidateBulkUsersCsv(input.csvText, input.defaultRole, existing);
 
   if (preview.validRows.length === 0) {

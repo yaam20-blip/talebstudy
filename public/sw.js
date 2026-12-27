@@ -3,7 +3,7 @@
  * - يخزّن الأصول الثابتة (/_expo/static/* و/icons/* و/manifest.json) لتحسين السرعة وتثبيت PWA.
  * - يوفر صفحة بديلة لطيفة بالعربية عند انقطاع الاتصال أثناء التصفح.
  */
-const CACHE_NAME = "talebstudy-pwa-v2";
+const CACHE_NAME = "talebstudy-pwa-v3";
 const PRECACHE_URLS = ["/", "/manifest.json", "/icons/icon-192.png", "/icons/icon-512.png"];
 
 const OFFLINE_HTML = `<!doctype html>
@@ -45,6 +45,14 @@ self.addEventListener("activate", (event) => {
       .then((keys) => Promise.all(keys.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k))))
       .then(() => self.clients.claim()),
   );
+});
+
+self.addEventListener("message", (event) => {
+  if (event.data && event.data.type === "CLEAR_CACHE") {
+    event.waitUntil(
+      caches.keys().then((keys) => Promise.all(keys.map((k) => caches.delete(k)))),
+    );
+  }
 });
 
 self.addEventListener("fetch", (event) => {

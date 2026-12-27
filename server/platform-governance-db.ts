@@ -586,7 +586,7 @@ export async function updatePlatformSettings(
 
 export async function listPlatformSchools(
   user: LearningUser,
-  input?: { search?: string; status?: SchoolTenantStatus; planTier?: SchoolPlanTier },
+  input?: { search?: string; status?: SchoolTenantStatus; planTier?: SchoolPlanTier; limit?: number; offset?: number },
 ) {
   await requirePlatformCapability(user, "monitor_operations");
   const pool = getNotificationPool();
@@ -607,6 +607,11 @@ export async function listPlatformSchools(
   }
 
   const whereSql = clauses.length ? `WHERE ${clauses.join(" AND ")}` : "";
+  const limit = Math.min(500, Math.max(1, Number(input?.limit ?? 100)));
+  const offset = Math.max(0, Number(input?.offset ?? 0));
+  params.push(limit, offset);
+  const limitParamIdx = params.length - 1;
+  const offsetParamIdx = params.length;
 
   const res = await pool.query<{
     id: string;
@@ -658,7 +663,8 @@ export async function listPlatformSchools(
              LIMIT 1) AS "principalEmail"
      FROM schools s
      ${whereSql}
-     ORDER BY s.created_at DESC`,
+     ORDER BY s.created_at DESC
+     LIMIT $${limitParamIdx} OFFSET $${offsetParamIdx}`,
     params,
   );
 

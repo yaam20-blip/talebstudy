@@ -1,10 +1,10 @@
 import express, { type Express, type RequestHandler } from "express";
 import { randomUUID } from "node:crypto";
-import fs from "node:fs/promises";
 import path from "node:path";
 import { z } from "zod";
 import { ensureNotificationUser, getNotificationPool } from "./notifications-db";
 import { getRoleMemberships } from "./roles-db";
+import { deleteStoredObject, getStoredObject, putStoredObject } from "./_core/object-storage";
 import { sdk } from "./_core/sdk";
 
 export const MAX_UPLOAD_BYTES = 5 * 1024 * 1024; // 5 MB
@@ -196,8 +196,12 @@ export function registerUploadsRoutes(app: Express, rateLimiter?: RequestHandler
       const ext = MIME_TO_EXT[mimeType];
       const storageKey = `${fileId}.${ext}`;
       const uploadsDir = getUploadsDir();
-      await fs.mkdir(uploadsDir, { recursive: true });
-      await fs.writeFile(path.join(uploadsDir, storageKey), buffer);
+      await putStoredObject({
+        key: storageKey,
+        body: buffer,
+        contentType: mimeType,
+        localDir: uploadsDir,
+      });
 
       try {
         await pool.query(
@@ -206,7 +210,7 @@ export function registerUploadsRoutes(app: Express, rateLimiter?: RequestHandler
           [fileId, schoolId, actorId, taskId, scope, fileName.slice(0, 240), mimeType, buffer.length, storageKey],
         );
       } catch (err) {
-        await fs.unlink(path.join(uploadsDir, storageKey)).catch(() => undefined);
+        await deleteStoredObject({ key: storageKey, localDir: uploadsDir });
         throw err;
       }
 
@@ -294,11 +298,11 @@ export function registerUploadsRoutes(app: Express, rateLimiter?: RequestHandler
         return;
       }
 
-      const filePath = path.join(getUploadsDir(), path.basename(record.storageKey));
-      let data: Buffer;
-      try {
-        data = await fs.readFile(filePath);
-      } catch {
+      const data = await getStoredObject({
+        key: record.storageKey,
+        localDir: getUploadsDir(),
+      });
+      if (!data) {
         res.status(404).json({ error: "file_missing" });
         return;
       }

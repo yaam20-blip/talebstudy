@@ -1,5 +1,5 @@
 import { MaterialIcons } from "@expo/vector-icons";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Platform,
   Pressable,
@@ -53,6 +53,49 @@ function buildWebSocketUrl(sessionId: string, ticket?: string | null): string {
   if (ticket) q.set("ticket", ticket);
   return `${wsBase}/ws/live-classroom?${q.toString()}`;
 }
+
+function computeElapsedSec(startedAt?: string | null): number {
+  if (!startedAt) return 0;
+  const baseMs = Date.parse(startedAt);
+  if (!Number.isFinite(baseMs)) return 0;
+  return Math.max(0, Math.floor((Date.now() - baseMs) / 1000));
+}
+
+function formatElapsedClock(sec: number): string {
+  const m = Math.floor(sec / 60);
+  const s = sec % 60;
+  return `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
+}
+
+/**
+ * مؤقت معزول يحدّث مدة الحصة كل ثانية دون إعادة تصيير شجرة الفصل والسبورة بالكامل.
+ */
+const LiveElapsedTimerText = memo(function LiveElapsedTimerText({
+  startedAt,
+  wsState,
+}: {
+  startedAt?: string | null;
+  wsState: "connecting" | "connected" | "reconnecting";
+}) {
+  const [elapsedSec, setElapsedSec] = useState(() => computeElapsedSec(startedAt));
+
+  useEffect(() => {
+    if (!startedAt) {
+      setElapsedSec(0);
+      return;
+    }
+    const tick = () => setElapsedSec(computeElapsedSec(startedAt));
+    tick();
+    const t = setInterval(tick, 1000);
+    return () => clearInterval(t);
+  }, [startedAt]);
+
+  return (
+    <Text style={styles.timerText}>
+      {wsState === "connected" ? "متزامن مباشر" : "إعادة اتصال..."} • ⏱ {formatElapsedClock(elapsedSec)}
+    </Text>
+  );
+});
 
 export function LiveClassroomRoom({
   sessionId,
@@ -121,7 +164,6 @@ export function LiveClassroomRoom({
   const [chatInput, setChatInput] = useState("");
   const [chatKind, setChatKind] = useState<"chat" | "question">("chat");
   const [personalNotes, setPersonalNotes] = useState("");
-  const [elapsedSec, setElapsedSec] = useState(0);
 
   // نماذج المعلم: استطلاع سريع + مشاركة ملف PDF/صورة
   const [pollQuestion, setPollQuestion] = useState("");
@@ -174,18 +216,6 @@ export function LiveClassroomRoom({
       screenSharing: false,
       audioOnly: false,
     };
-
-  // مؤقت مدة الحصة الحقيقي
-  useEffect(() => {
-    const started = roomQuery.data?.session.startedAt;
-    if (!started) return;
-    const baseMs = Date.parse(started);
-    if (!Number.isFinite(baseMs)) return;
-    const tick = () => setElapsedSec(Math.max(0, Math.floor((Date.now() - baseMs) / 1000)));
-    tick();
-    const t = setInterval(tick, 1000);
-    return () => clearInterval(t);
-  }, [roomQuery.data?.session.startedAt]);
 
   const sendWs = useCallback((msg: LiveWsClientMessage) => {
     if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
@@ -579,7 +609,7 @@ export function LiveClassroomRoom({
             status,
             consent,
             recordingUrl: localUrl ?? null,
-            durationSec: elapsedSec,
+            durationSec: computeElapsedSec(data.session.startedAt),
           });
         }}
       />
@@ -943,10 +973,12 @@ export function LiveClassroomRoom({
           ) : (
             <Pressable
               onPress={() =>
-                void endMut.mutateAsync({ sessionId, recordingDurationSec: elapsedSec }).then(() => {
-                  void roomQuery.refetch();
-                  onLeave();
-                })
+                void endMut
+                  .mutateAsync({ sessionId, recordingDurationSec: computeElapsedSec(data.session.startedAt) })
+                  .then(() => {
+                    void roomQuery.refetch();
+                    onLeave();
+                  })
               }
               style={[styles.handBtn, { backgroundColor: danger }]}
             >
@@ -958,9 +990,7 @@ export function LiveClassroomRoom({
         <View style={styles.topInfo}>
           <View style={styles.statusRow}>
             <View style={[styles.wsDot, { backgroundColor: wsState === "connected" ? "#22C55E" : gold }]} />
-            <Text style={styles.timerText}>
-              {wsState === "connected" ? "متزامن مباشر" : "إعادة اتصال..."} • ⏱ {formatDuration(elapsedSec)}
-            </Text>
+            <LiveElapsedTimerText startedAt={data.session.startedAt} wsState={wsState} />
             <View style={[styles.statusBadge, { backgroundColor: stMeta.bg }]}>
               <Text style={[styles.statusText, { color: stMeta.color }]}>{stMeta.label}</Text>
             </View>
