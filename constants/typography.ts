@@ -1,4 +1,6 @@
-import { Platform } from "react-native";
+import { Platform, type TextStyle } from "react-native";
+
+export type TypographyVariant = "display" | "headline" | "title" | "body" | "label" | "mono";
 
 export const FontFamilies = {
   display: "Cairo",
@@ -11,6 +13,7 @@ export const FontFamilies = {
 
 export const FontAssets = {
   CairoBold: "Cairo-Bold.ttf",
+  CairoExtraBold: "Cairo-ExtraBold.ttf",
   IBMPlexArabicRegular: "IBMPlexSansArabic-Regular.ttf",
   IBMPlexArabicMedium: "IBMPlexSansArabic-Medium.ttf",
   IBMPlexArabicSemiBold: "IBMPlexSansArabic-SemiBold.ttf",
@@ -43,6 +46,7 @@ export const AppFonts = Platform.select({
     sansSemiBold: "IBMPlexArabicSemiBold",
     sansBold: "IBMPlexArabicBold",
     heading: "CairoBold",
+    display: "CairoExtraBold",
     serif: "ui-serif",
     rounded: "ui-rounded",
     mono: "IBMPlexMonoMedium",
@@ -53,6 +57,7 @@ export const AppFonts = Platform.select({
     sansSemiBold: "IBMPlexArabicSemiBold",
     sansBold: "IBMPlexArabicBold",
     heading: "CairoBold",
+    display: "CairoExtraBold",
     serif: "serif",
     rounded: "normal",
     mono: "IBMPlexMonoMedium",
@@ -63,8 +68,45 @@ export const AppFonts = Platform.select({
     sansSemiBold: "IBMPlexArabicSemiBold",
     sansBold: "IBMPlexArabicBold",
     heading: "CairoBold",
+    display: "CairoExtraBold",
     serif: "Georgia, 'Times New Roman', serif",
     rounded: "'SF Pro Rounded', sans-serif",
     mono: "IBMPlexMonoMedium",
   },
 });
+
+/**
+ * يختار ملف الخط العربي المحمّل المناسب لوزن النص ونوعه على iOS وAndroid والويب،
+ * لأن Android وiOS لا يركّبان الأوزان تلقائياً بدون تحديد اسم الخط الثابت.
+ */
+export function getArabicFontFamily(
+  weight?: TextStyle["fontWeight"],
+  variant: TypographyVariant = "body",
+): string {
+  if (variant === "mono") return "IBMPlexMonoMedium";
+  if (variant === "display") return "CairoExtraBold";
+  if (variant === "headline") {
+    return weight === "800" || weight === "900" || weight === 800 || weight === 900
+      ? "CairoExtraBold"
+      : "CairoBold";
+  }
+
+  const normalized = weight !== undefined ? String(weight) : "";
+  if (normalized === "800" || normalized === "900") return "CairoExtraBold";
+  if (normalized === "700" || normalized === "bold") return "IBMPlexArabicBold";
+  if (normalized === "600") return "IBMPlexArabicSemiBold";
+  if (normalized === "500") return "IBMPlexArabicMedium";
+
+  if (variant === "title") return "IBMPlexArabicSemiBold";
+  if (variant === "label") return "IBMPlexArabicMedium";
+  return "IBMPlexArabicRegular";
+}
+
+export const TypographyPresets: Record<TypographyVariant, TextStyle> = {
+  display: { fontFamily: "CairoExtraBold", fontSize: FontSizes.displayLg },
+  headline: { fontFamily: "CairoBold", fontSize: FontSizes.headlineMd },
+  title: { fontFamily: "IBMPlexArabicSemiBold", fontSize: FontSizes.titleMd },
+  body: { fontFamily: "IBMPlexArabicRegular", fontSize: FontSizes.bodyMd },
+  label: { fontFamily: "IBMPlexArabicMedium", fontSize: FontSizes.labelMd },
+  mono: { fontFamily: "IBMPlexMonoMedium", fontSize: FontSizes.monoMd },
+};

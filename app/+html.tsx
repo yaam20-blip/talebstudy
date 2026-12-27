@@ -27,10 +27,73 @@ export default function RootHtml({ children }: PropsWithChildren) {
         <link rel="icon" type="image/png" href="/icons/icon-192.png" />
         <link rel="apple-touch-icon" href="/icons/icon-192.png" />
         <link rel="manifest" href="/manifest.json" />
+        <link
+          rel="preload"
+          href="/fonts/IBMPlexSansArabic-Regular.woff"
+          as="font"
+          type="font/woff"
+          crossOrigin="anonymous"
+        />
+        <link
+          rel="preload"
+          href="/fonts/Cairo-Bold.woff"
+          as="font"
+          type="font/woff"
+          crossOrigin="anonymous"
+        />
         <ScrollViewStyleReset />
         <style
           dangerouslySetInnerHTML={{
             __html: `
+              @font-face {
+                font-family: "CairoBold";
+                src: url("/fonts/Cairo-Bold.woff") format("woff");
+                font-weight: 700;
+                font-style: normal;
+                font-display: swap;
+              }
+              @font-face {
+                font-family: "CairoExtraBold";
+                src: url("/fonts/Cairo-ExtraBold.woff") format("woff");
+                font-weight: 800;
+                font-style: normal;
+                font-display: swap;
+              }
+              @font-face {
+                font-family: "IBMPlexArabicRegular";
+                src: url("/fonts/IBMPlexSansArabic-Regular.woff") format("woff");
+                font-weight: 400;
+                font-style: normal;
+                font-display: swap;
+              }
+              @font-face {
+                font-family: "IBMPlexArabicMedium";
+                src: url("/fonts/IBMPlexSansArabic-Medium.woff") format("woff");
+                font-weight: 500;
+                font-style: normal;
+                font-display: swap;
+              }
+              @font-face {
+                font-family: "IBMPlexArabicSemiBold";
+                src: url("/fonts/IBMPlexSansArabic-SemiBold.woff") format("woff");
+                font-weight: 600;
+                font-style: normal;
+                font-display: swap;
+              }
+              @font-face {
+                font-family: "IBMPlexArabicBold";
+                src: url("/fonts/IBMPlexSansArabic-Bold.woff") format("woff");
+                font-weight: 700;
+                font-style: normal;
+                font-display: swap;
+              }
+              @font-face {
+                font-family: "IBMPlexMonoMedium";
+                src: url("/fonts/IBMPlexMono-Medium.woff") format("woff");
+                font-weight: 500;
+                font-style: normal;
+                font-display: swap;
+              }
               html, body, #root {
                 height: 100%;
                 margin: 0;
@@ -48,7 +111,10 @@ export default function RootHtml({ children }: PropsWithChildren) {
               body, button, input, select, textarea {
                 font-family: "IBMPlexArabicRegular", "Segoe UI", Tahoma, "Noto Sans Arabic", Arial, sans-serif;
               }
-              h1, h2, h3, h4, h5, h6 {
+              h1 {
+                font-family: "CairoExtraBold", "CairoBold", "IBMPlexArabicBold", sans-serif;
+              }
+              h2, h3, h4, h5, h6 {
                 font-family: "CairoBold", "IBMPlexArabicBold", sans-serif;
               }
               code, pre {

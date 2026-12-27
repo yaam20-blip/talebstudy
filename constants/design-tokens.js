@@ -40,7 +40,8 @@ const ThemeColors = {
 };
 
 const FontFamilies = {
-  display: ["CairoBold", "Cairo", "sans-serif"],
+  sans: ["IBMPlexArabicRegular", "IBM Plex Sans Arabic", "sans-serif"],
+  display: ["CairoExtraBold", "CairoBold", "Cairo", "sans-serif"],
   headline: ["CairoBold", "Cairo", "sans-serif"],
   title: ["IBMPlexArabicSemiBold", "IBM Plex Sans Arabic", "sans-serif"],
   body: ["IBMPlexArabicRegular", "IBM Plex Sans Arabic", "sans-serif"],

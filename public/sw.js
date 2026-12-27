@@ -3,7 +3,7 @@
  * - يخزّن الأصول الثابتة (/_expo/static/* و/icons/* و/manifest.json) لتحسين السرعة وتثبيت PWA.
  * - يوفر صفحة بديلة لطيفة بالعربية عند انقطاع الاتصال أثناء التصفح.
  */
-const CACHE_NAME = "talebstudy-pwa-v1";
+const CACHE_NAME = "talebstudy-pwa-v2";
 const PRECACHE_URLS = ["/", "/manifest.json", "/icons/icon-192.png", "/icons/icon-512.png"];
 
 const OFFLINE_HTML = `<!doctype html>
@@ -66,6 +66,7 @@ self.addEventListener("fetch", (event) => {
   // للأصول الثابتة المجزأة: Cache-First مع تحديث بالشبكة عند عدم الوجود.
   if (
     url.pathname.startsWith("/_expo/static/") ||
+    url.pathname.startsWith("/fonts/") ||
     url.pathname.startsWith("/icons/") ||
     url.pathname === "/manifest.json"
   ) {

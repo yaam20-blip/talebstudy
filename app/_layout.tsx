@@ -36,16 +36,25 @@ export const unstable_settings = {
   anchor: "(tabs)",
 };
 
+const NATIVE_FONTS = {
+  ...MaterialIcons.font,
+  CairoBold: require("../assets/fonts/Cairo-Bold.ttf"),
+  CairoExtraBold: require("../assets/fonts/Cairo-ExtraBold.ttf"),
+  IBMPlexArabicRegular: require("../assets/fonts/IBMPlexSansArabic-Regular.ttf"),
+  IBMPlexArabicMedium: require("../assets/fonts/IBMPlexSansArabic-Medium.ttf"),
+  IBMPlexArabicSemiBold: require("../assets/fonts/IBMPlexSansArabic-SemiBold.ttf"),
+  IBMPlexArabicBold: require("../assets/fonts/IBMPlexSansArabic-Bold.ttf"),
+  IBMPlexMonoMedium: require("../assets/fonts/IBMPlexMono-Medium.ttf"),
+};
+
+// على الويب تُحمَّل الخطوط العربية المضغوطة (WOFF، أصغر بنسبة 54%) مباشرة من +html.tsx
+// بينما نُبقي MaterialIcons.font محمّلاً عبر useFonts لمنع ظهور المربعات.
+const WEB_FONTS = {
+  ...MaterialIcons.font,
+};
+
 export default function RootLayout() {
-  const [fontsLoaded, fontError] = useFonts({
-    ...MaterialIcons.font,
-    CairoBold: require("../assets/fonts/Cairo-Bold.ttf"),
-    IBMPlexArabicRegular: require("../assets/fonts/IBMPlexSansArabic-Regular.ttf"),
-    IBMPlexArabicMedium: require("../assets/fonts/IBMPlexSansArabic-Medium.ttf"),
-    IBMPlexArabicSemiBold: require("../assets/fonts/IBMPlexSansArabic-SemiBold.ttf"),
-    IBMPlexArabicBold: require("../assets/fonts/IBMPlexSansArabic-Bold.ttf"),
-    IBMPlexMonoMedium: require("../assets/fonts/IBMPlexMono-Medium.ttf"),
-  });
+  const [fontsLoaded, fontError] = useFonts(Platform.OS === "web" ? WEB_FONTS : NATIVE_FONTS);
 
   useEffect(() => {
     if (fontsLoaded || fontError) {
