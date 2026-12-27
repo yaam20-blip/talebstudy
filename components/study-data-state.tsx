@@ -1,20 +1,37 @@
 import { MaterialIcons } from "@expo/vector-icons";
 import { useRouter, type Href } from "expo-router";
+import { useState } from "react";
 import { ActivityIndicator, Platform, Pressable, StyleSheet, Text, View } from "react-native";
 
 import type { StudyDataState } from "@/lib/study-store";
+import { trpc } from "@/lib/trpc";
 import { ROLE_PORTALS, ROLE_PORTAL_ORDER } from "@/shared/role-portals";
 
-const navy = "#0D2747";
-const deepNavy = "#0A1E38";
+const navy = "#102A5C";
+const deepNavy = "#0B1E42";
 const sky = "#1D5FAF";
-const gold = "#F5C451";
-const muted = "#52657D";
+const gold = "#C69214";
+const muted = "#4A586E";
 
 export function StudyDataStateCard({ dataState }: { dataState: StudyDataState }) {
   const router = useRouter();
+  const utils = trpc.useUtils();
+  const [retrying, setRetrying] = useState(false);
 
   if (dataState === "ready" || dataState === "demo") return null;
+
+  const handleRetry = async () => {
+    setRetrying(true);
+    try {
+      await Promise.all([
+        utils.auth.me.invalidate(),
+        utils.tasks.myTasks.invalidate(),
+        utils.roles.profile.invalidate(),
+      ]);
+    } finally {
+      setRetrying(false);
+    }
+  };
 
   if (dataState === "loading") {
     return (
@@ -28,84 +45,98 @@ export function StudyDataStateCard({ dataState }: { dataState: StudyDataState })
     );
   }
 
-  if (dataState === "signed-out") {
-    return (
-      <View style={styles.portalWrap}>
-        {/* الترويسة الكحلية والذهبية */}
-        <View style={styles.welcomeHero}>
-          <View style={styles.welcomeTop}>
-            <View style={styles.crest}>
-              <MaterialIcons name="school" size={30} color={deepNavy} />
+  return (
+    <View style={styles.portalWrap}>
+      {dataState === "error" ? (
+        <View style={styles.errorCard}>
+          <Pressable
+            onPress={() => void handleRetry()}
+            disabled={retrying}
+            style={[styles.retryBtn, retrying && { opacity: 0.7 }]}
+            accessibilityRole="button"
+            accessibilityLabel="إعادة محاولة الاتصال بالخادم"
+          >
+            {retrying ? (
+              <ActivityIndicator size="small" color="#FFFFFF" />
+            ) : (
+              <MaterialIcons name="refresh" size={16} color="#FFFFFF" />
+            )}
+            <Text style={styles.retryBtnText}>{retrying ? "جارٍ الفحص..." : "إعادة المحاولة"}</Text>
+          </Pressable>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.errorTitle}>تعذر الاتصال بخادم المنصة حالياً</Text>
+            <Text style={styles.errorText}>
+              تحقق من تشغيل الخادم واتصال الشبكة ثم اضغط «إعادة المحاولة».
+            </Text>
+          </View>
+          <MaterialIcons name="cloud-off" size={26} color="#B42318" />
+        </View>
+      ) : null}
+
+      {/* الترويسة الكحلية والذهبية */}
+      <View style={styles.welcomeHero}>
+        <View style={styles.welcomeTop}>
+          <View style={styles.crest}>
+            <MaterialIcons name="school" size={30} color={deepNavy} />
+          </View>
+          <View style={styles.welcomeCopy}>
+            <View style={styles.badge}>
+              <Text style={styles.badgeText}>منصة مساري التعليمي · 4 بوابات مستقلة</Text>
             </View>
-            <View style={styles.welcomeCopy}>
-              <View style={styles.badge}>
-                <Text style={styles.badgeText}>منصة مساري التعليمي · 4 بوابات مستقلة</Text>
-              </View>
-              <Text style={styles.welcomeTitle}>وقتك منظم، تعلمك مستمر، ومستقبلك أوضح</Text>
-              <Text style={styles.welcomeSub}>
-                اختر بوابتك الخاصة أدناه لتسجيل الدخول إلى واجهتك المستقلة المصممة خصيصاً لدورك داخل المدرسة.
-              </Text>
-            </View>
+            <Text style={styles.welcomeTitle}>وقتك منظم، تعلمك مستمر، ومستقبلك أوضح</Text>
+            <Text style={styles.welcomeSub}>
+              اختر بوابتك الخاصة أدناه لتسجيل الدخول إلى واجهتك المستقلة المصممة خصيصاً لدورك داخل المدرسة.
+            </Text>
           </View>
         </View>
-
-        {/* شبكة البوابات الأربع المستقلة */}
-        <View style={styles.portalsGrid}>
-          {ROLE_PORTAL_ORDER.map((r) => {
-            const p = ROLE_PORTALS[r];
-            return (
-              <Pressable
-                key={r}
-                onPress={() => router.push(`/login?portal=${r}` as Href)}
-                style={({ pressed }) => [
-                  styles.portalCard,
-                  { borderTopColor: p.accent },
-                  pressed && { opacity: 0.9, transform: [{ scale: 0.99 }] },
-                ]}
-                accessibilityRole="button"
-                accessibilityLabel={`الدخول إلى ${p.portalName}`}
-              >
-                <View style={styles.portalCardHead}>
-                  <View style={[styles.portalIconBox, { backgroundColor: p.accentSoft }]}>
-                    <MaterialIcons
-                      name={p.icon as keyof typeof MaterialIcons.glyphMap}
-                      size={24}
-                      color={p.accent}
-                    />
-                  </View>
-                  <View style={{ flex: 1 }}>
-                    <Text style={styles.portalTitle}>{p.portalName}</Text>
-                    <Text style={styles.portalTagline}>{p.tagline}</Text>
-                  </View>
-                </View>
-
-                <View style={styles.highlightsList}>
-                  {p.highlights.map((h) => (
-                    <View key={h} style={styles.highlightRow}>
-                      <MaterialIcons name="check-circle" size={14} color={p.accent} />
-                      <Text style={styles.highlightText}>{h}</Text>
-                    </View>
-                  ))}
-                </View>
-
-                <View style={[styles.portalEnterBtn, { backgroundColor: p.accent }]}>
-                  <MaterialIcons name="login" size={16} color="#FFFFFF" />
-                  <Text style={styles.portalEnterText}>دخول {p.portalName}</Text>
-                </View>
-              </Pressable>
-            );
-          })}
-        </View>
       </View>
-    );
-  }
 
-  return (
-    <View style={styles.errorCard}>
-      <MaterialIcons name="cloud-off" size={26} color="#B42318" />
-      <View style={{ flex: 1 }}>
-        <Text style={styles.errorTitle}>تعذر الاتصال بخادم المنصة حالياً</Text>
-        <Text style={styles.errorText}>تحقق من اتصال الإنترنت أو تشغيل الخادم ثم أعد المحاولة.</Text>
+      {/* شبكة البوابات الأربع المستقلة */}
+      <View style={styles.portalsGrid}>
+        {ROLE_PORTAL_ORDER.map((r) => {
+          const p = ROLE_PORTALS[r];
+          return (
+            <Pressable
+              key={r}
+              onPress={() => router.push(`/login?portal=${r}` as Href)}
+              style={({ pressed }) => [
+                styles.portalCard,
+                { borderTopColor: p.accent },
+                pressed && { opacity: 0.9, transform: [{ scale: 0.99 }] },
+              ]}
+              accessibilityRole="button"
+              accessibilityLabel={`الدخول إلى ${p.portalName}`}
+            >
+              <View style={styles.portalCardHead}>
+                <View style={[styles.portalIconBox, { backgroundColor: p.accentSoft }]}>
+                  <MaterialIcons
+                    name={p.icon as keyof typeof MaterialIcons.glyphMap}
+                    size={24}
+                    color={p.accent}
+                  />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.portalTitle}>{p.portalName}</Text>
+                  <Text style={styles.portalTagline}>{p.tagline}</Text>
+                </View>
+              </View>
+
+              <View style={styles.highlightsList}>
+                {p.highlights.map((h) => (
+                  <View key={h} style={styles.highlightRow}>
+                    <MaterialIcons name="check-circle" size={14} color={p.accent} />
+                    <Text style={styles.highlightText}>{h}</Text>
+                  </View>
+                ))}
+              </View>
+
+              <View style={[styles.portalEnterBtn, { backgroundColor: p.accent }]}>
+                <MaterialIcons name="login" size={16} color="#FFFFFF" />
+                <Text style={styles.portalEnterText}>دخول {p.portalName}</Text>
+              </View>
+            </Pressable>
+          );
+        })}
       </View>
     </View>
   );
@@ -218,4 +249,14 @@ const styles = StyleSheet.create({
   },
   errorTitle: { color: "#B42318", fontSize: 14, fontWeight: "900", textAlign: "right" },
   errorText: { color: "#7A271A", fontSize: 12, textAlign: "right", marginTop: 3 },
+  retryBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    backgroundColor: "#B42318",
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+  },
+  retryBtnText: { color: "#FFFFFF", fontSize: 12, fontWeight: "800" },
 });

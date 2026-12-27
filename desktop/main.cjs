@@ -5,6 +5,7 @@ const https = require("node:https");
 const path = require("node:path");
 
 const DEFAULT_SERVER_URL = process.env.MASARI_SERVER_URL || "http://localhost:8081";
+const DEFAULT_LOCAL_API_URL = process.env.MASARI_API_URL || "http://localhost:3000";
 const CONFIG_FILE = () => path.join(app.getPath("userData"), "masari-desktop-config.json");
 
 let mainWindow = null;
@@ -160,7 +161,11 @@ function ensureEmbeddedServer() {
         // تمرير جميع طلبات /api/* إلى الخادم الحقيقي تلقائياً حتى يعمل تسجيل الدخول والبيانات حتى في الوضع المدمج
         if (rawUrl.startsWith("/api/")) {
           const cfg = loadConfig();
-          proxyApiToServer(req, res, cfg.serverUrl || DEFAULT_SERVER_URL);
+          const configured = cfg.serverUrl || DEFAULT_SERVER_URL;
+          const apiTarget = /^http:\/\/(localhost|127\.0\.0\.1):8081\/?$/i.test(configured)
+            ? DEFAULT_LOCAL_API_URL
+            : configured;
+          proxyApiToServer(req, res, apiTarget);
           return;
         }
         const reqPath = decodeURIComponent(rawUrl.split("?")[0]);

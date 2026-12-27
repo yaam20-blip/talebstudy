@@ -244,7 +244,7 @@ describe.skipIf(!hasTestDb)("phase 32: Live Virtual Classroom, Whiteboard Sync, 
       sessionId,
       title: "ورقة عمل الفيزياء PDF",
       fileType: "pdf",
-      fileUrl: "/uploads/physics-sheet.pdf",
+      fileUrl: "/api/uploads/11111111-1111-4111-8111-111111111111",
       pageCount: 4,
       setAsBoardPage: true,
     });
@@ -383,7 +383,7 @@ describe.skipIf(!hasTestDb)("phase 32: Live Virtual Classroom, Whiteboard Sync, 
     const tCaller = makeCaller(teacher);
     const ended = await tCaller.liveClassroom.endSession({
       sessionId,
-      recordingUrl: "/uploads/session-rec.webm",
+      recordingUrl: `/api/live-recordings/${sessionId}/stream`,
       recordingDurationSec: 120,
     });
     expect(ended.status).toBe("ended");

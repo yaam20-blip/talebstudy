@@ -34,18 +34,22 @@ export const API_BASE_URL = env.apiBaseUrl;
  * URL pattern: https://PORT-sandboxid.region.domain
  */
 export function getApiBaseUrl(): string {
-  // على الويب وسطح المكتب: إذا كانت الصفحة تُخدم من نفس النطاق (Nginx Staging / الإنتاج / Electron المدمج)
-  // نتجنب توجيه الطلبات عبر CORS إلى http://localhost:3000 المنسوخ من ملف .env المحلي.
+  // على الويب وسطح المكتب:
   if (ReactNative.Platform.OS === "web" && typeof window !== "undefined" && window.location) {
-    const { protocol, hostname } = window.location;
+    const { protocol, hostname, port } = window.location;
     // Pattern: 8081-sandboxid.region.domain -> 3000-sandboxid.region.domain
     const apiHostname = hostname.replace(/^8081-/, "3000-");
     if (apiHostname !== hostname) {
       return `${protocol}//${apiHostname}`;
     }
     const configured = API_BASE_URL.replace(/\/$/, "");
+    const isLocalExpoWebDev = (hostname === "localhost" || hostname === "127.0.0.1") && port === "8081";
+    // في التطوير المحلي على Metro (منفذ 8081) لا يوجد وكيل /api، لذا نتصل مباشرة بخادم Express على المنفذ 3000.
+    if (isLocalExpoWebDev) {
+      return configured || `${protocol}//${hostname}:3000`;
+    }
     if (!configured) return "";
-    // إذا كان الرابط المضبوط هو localhost:3000 الافتراضي للتطوير المحلي، استخدم المسار النسبي /api على نفس الأصل
+    // على الإنتاج أو Electron المدمج (نفس الأصل عبر Nginx/Caddy/Embedded Proxy): استخدم المسار النسبي /api
     if (/^https?:\/\/(localhost|127\.0\.0\.1):3000$/i.test(configured)) {
       return "";
     }

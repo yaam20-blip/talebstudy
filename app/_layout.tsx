@@ -1,4 +1,5 @@
 import "@/global.css";
+import { MaterialIcons } from "@expo/vector-icons";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Stack } from "expo-router";
 import { useFonts } from "expo-font";
@@ -37,6 +38,7 @@ export const unstable_settings = {
 
 export default function RootLayout() {
   const [fontsLoaded, fontError] = useFonts({
+    ...MaterialIcons.font,
     CairoBold: require("../assets/fonts/Cairo-Bold.ttf"),
     IBMPlexArabicRegular: require("../assets/fonts/IBMPlexSansArabic-Regular.ttf"),
     IBMPlexArabicMedium: require("../assets/fonts/IBMPlexSansArabic-Medium.ttf"),
@@ -144,7 +146,8 @@ export default function RootLayout() {
     </AppErrorBoundary>
   );
 
-  if (!fontsLoaded && !fontError) return null;
+  // على الويب يُصيَّر HTML ساكناً مسبقاً؛ إرجاع null أثناء تحميل الخطوط يكسر التطابق (React Hydration #418).
+  if (Platform.OS !== "web" && !fontsLoaded && !fontError) return null;
 
   const shouldOverrideSafeArea = Platform.OS === "web";
 
