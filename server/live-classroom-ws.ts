@@ -11,6 +11,7 @@ import {
   consumeLiveWsTicket,
   getOrCreateLiveRoom,
   isUserConnectedToLiveRoom,
+  nextLiveRoomSeq,
   removePeerFromLiveRoom,
   schedulePresenceBroadcast,
   sendToUserInLiveRoom,
@@ -203,9 +204,9 @@ export function attachLiveClassroomWebSocket(server: Server) {
           });
           return;
         }
-        room.localSeq += 1;
+        const seq = nextLiveRoomSeq(room);
         const fastOp: WhiteboardOpRecord = {
-          seq: room.localSeq,
+          seq,
           opId: msg.opId,
           pageIndex: msg.pageIndex,
           actorUserId: peer.userId,

@@ -94,6 +94,104 @@ export function verifyTotpCode(secret: string, rawCode: string, nowMs = Date.now
   return false;
 }
 
+/* ============================================================================
+ * حماية إضافية ضد إعادة استخدام الرمز (Replay 90s) وهجمات التخمين (Lockout بعد 5 محاولات)
+ * ========================================================================== */
+
+export const MFA_REPLAY_WINDOW_MS = 90_000;
+export const MFA_MAX_FAILED_ATTEMPTS = 5;
+export const MFA_LOCKOUT_MS = 15 * 60_000;
+
+const usedTotpCodes = new Map<string, number>(); // `${userId}:${code}` -> expiresAtMs
+const mfaFailures = new Map<string, { count: number; lockedUntilMs: number }>();
+
+function pruneMfaMaps(nowMs: number) {
+  if (usedTotpCodes.size > 5_000) {
+    for (const [k, exp] of usedTotpCodes.entries()) {
+      if (exp <= nowMs) usedTotpCodes.delete(k);
+    }
+  }
+  if (mfaFailures.size > 5_000) {
+    for (const [k, rec] of mfaFailures.entries()) {
+      if (rec.lockedUntilMs > 0 && rec.lockedUntilMs <= nowMs) mfaFailures.delete(k);
+    }
+  }
+}
+
+export function checkMfaLockout(
+  userId: string,
+  nowMs = Date.now(),
+): { locked: boolean; retryAfterSec: number } {
+  const rec = mfaFailures.get(userId);
+  if (!rec || rec.lockedUntilMs <= nowMs) {
+    if (rec && rec.lockedUntilMs > 0 && rec.lockedUntilMs <= nowMs) {
+      mfaFailures.delete(userId);
+    }
+    return { locked: false, retryAfterSec: 0 };
+  }
+  return {
+    locked: true,
+    retryAfterSec: Math.max(1, Math.ceil((rec.lockedUntilMs - nowMs) / 1000)),
+  };
+}
+
+export function recordMfaFailure(
+  userId: string,
+  nowMs = Date.now(),
+): { locked: boolean; attemptsRemaining: number; retryAfterSec: number } {
+  pruneMfaMaps(nowMs);
+  const current = mfaFailures.get(userId);
+  const prevCount = current && (current.lockedUntilMs === 0 || current.lockedUntilMs > nowMs) ? current.count : 0;
+  const nextCount = prevCount + 1;
+  if (nextCount >= MFA_MAX_FAILED_ATTEMPTS) {
+    const lockedUntilMs = nowMs + MFA_LOCKOUT_MS;
+    mfaFailures.set(userId, { count: nextCount, lockedUntilMs });
+    return {
+      locked: true,
+      attemptsRemaining: 0,
+      retryAfterSec: Math.ceil(MFA_LOCKOUT_MS / 1000),
+    };
+  }
+  mfaFailures.set(userId, { count: nextCount, lockedUntilMs: 0 });
+  return {
+    locked: false,
+    attemptsRemaining: MFA_MAX_FAILED_ATTEMPTS - nextCount,
+    retryAfterSec: 0,
+  };
+}
+
+export function clearMfaFailures(userId: string): void {
+  mfaFailures.delete(userId);
+}
+
+/**
+ * يتحقق من رمز TOTP ويمنع إعادة استخدام نفس الرمز خلال نافذة 90 ثانية للحساب نفسه.
+ */
+export function verifyTotpCodeWithReplayGuard(
+  userId: string,
+  secret: string,
+  rawCode: string,
+  nowMs = Date.now(),
+): { ok: boolean; reason?: "invalid" | "replayed" } {
+  const code = rawCode.replace(/\s|-/g, "");
+  if (!verifyTotpCode(secret, code, nowMs)) {
+    return { ok: false, reason: "invalid" };
+  }
+  pruneMfaMaps(nowMs);
+  const key = `${userId}:${code}`;
+  const existingExp = usedTotpCodes.get(key);
+  if (existingExp && existingExp > nowMs) {
+    return { ok: false, reason: "replayed" };
+  }
+  usedTotpCodes.set(key, nowMs + MFA_REPLAY_WINDOW_MS);
+  return { ok: true };
+}
+
+export function resetMfaSecurityStateForTests(): void {
+  usedTotpCodes.clear();
+  mfaFailures.clear();
+}
+
 export function generateRecoveryCodes(count = 6): string[] {
   const codes: string[] = [];
   for (let i = 0; i < count; i++) {

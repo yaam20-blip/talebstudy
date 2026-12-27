@@ -102,6 +102,7 @@ export function syncLiveRoomMemoryState(
     studentDrawExpiresAtMs: number | null;
     studentMicUserId: string | null;
     chatEnabled: boolean;
+    minSeq: number;
   }>,
 ) {
   const room = rooms.get(sessionId);
@@ -111,6 +112,19 @@ export function syncLiveRoomMemoryState(
   if (patch.studentDrawExpiresAtMs !== undefined) room.studentDrawExpiresAtMs = patch.studentDrawExpiresAtMs;
   if (patch.studentMicUserId !== undefined) room.studentMicUserId = patch.studentMicUserId;
   if (patch.chatEnabled !== undefined) room.chatEnabled = patch.chatEnabled;
+  if (patch.minSeq !== undefined && Number.isFinite(patch.minSeq) && patch.minSeq > room.localSeq) {
+    room.localSeq = patch.minSeq;
+  }
+}
+
+/**
+ * يولّد رقم تسلسل متصاعداً بشكل صارم (Monotonic) لكل عملية سبورة في الغرفة
+ * بحيث لا يتصادم أبداً مع أرقام seq المحفوظة سابقاً أو عمليات نفس الميلي-ثانية.
+ */
+export function nextLiveRoomSeq(room: LiveRoomState): number {
+  const now = Date.now();
+  room.localSeq = room.localSeq >= now ? room.localSeq + 1 : now;
+  return room.localSeq;
 }
 
 export function getLiveRoom(sessionId: string): LiveRoomState | undefined {

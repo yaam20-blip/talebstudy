@@ -5,6 +5,7 @@ import type { Request } from "express";
 import { SignJWT, jwtVerify } from "jose";
 import type { User } from "../../drizzle/postgres-schema";
 import * as db from "../db";
+import { getRuntimeSecurityPolicy } from "../platform-governance-db";
 import { ENV } from "./env";
 import { currentSessionCookie } from "./cookies";
 import type {
@@ -253,7 +254,10 @@ class SDKServer {
     await db.revokeSessionToken(token, session.openId, new Date(Date.now() + SESSION_TTL_MS));
   }
 
-  async authenticateRequest(req: Request): Promise<AuthenticatedUser> {
+  async authenticateRequest(
+    req: Request,
+    options?: { allowPasswordChangePending?: boolean },
+  ): Promise<AuthenticatedUser> {
     const sessionCookie = this.extractSessionToken(req);
     const session = await this.verifySession(sessionCookie);
 
@@ -272,6 +276,15 @@ class SDKServer {
         throw ForbiddenError("Cron session missing task_uid");
       }
       return buildCronUser(userInfo);
+    }
+
+    // تطبيق مهلة انتهاء الجلسة من إعدادات سياسات الأمان للمنصة وقت التشغيل
+    if (session.iatMs > 0) {
+      const securityPolicy = await getRuntimeSecurityPolicy();
+      const maxSessionAgeMs = securityPolicy.sessionTimeoutHours * 3600_000;
+      if (Date.now() - session.iatMs > maxSessionAgeMs) {
+        throw ForbiddenError("Session expired by platform security policy");
+      }
     }
 
     const sessionUserId = session.openId;
@@ -302,6 +315,14 @@ class SDKServer {
 
     if ((user as { accountStatus?: string }).accountStatus === "suspended") {
       throw ForbiddenError("Account has been suspended");
+    }
+
+    // إجبار تغيير كلمة المرور المؤقتة قبل السماح بأي عملية أخرى على المنصة
+    if (
+      (user as { mustChangePassword?: boolean }).mustChangePassword &&
+      !options?.allowPasswordChangePending
+    ) {
+      throw ForbiddenError("PASSWORD_CHANGE_REQUIRED");
     }
 
     // إبطال شامل لأي جلسة صدرت قبل آخر تغيير/استعادة لكلمة المرور أو إبطال جماعي.

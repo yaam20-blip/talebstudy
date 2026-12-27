@@ -16,9 +16,19 @@ import { sendPasswordResetEmail } from "./mailer";
 import { captureServerException } from "./observability";
 import { DUMMY_PASSWORD_HASH, hashPassword, verifyPassword } from "./password";
 import { getNotificationPool } from "../notifications-db";
-import { verifyUserLoginMfa } from "../platform-governance-db";
+import {
+  getRuntimeSecurityPolicy,
+  isSensitiveRoleUser,
+  validatePasswordAgainstPolicy,
+  verifyUserLoginMfa,
+} from "../platform-governance-db";
 import { checkLoginPlatformAndTenantAccess } from "../tenant-guards";
 import { sdk } from "./sdk";
+
+function resolvePolicySessionTtlMs(sessionTimeoutHours: number): number {
+  const policyMs = sessionTimeoutHours * 3600_000;
+  return Math.max(3600_000, Math.min(SESSION_TTL_MS, policyMs));
+}
 
 const registerSchema = z.object({
   name: z
@@ -94,6 +104,13 @@ export function registerLocalAuthRoutes(app: Express) {
     }
 
     try {
+      const securityPolicy = await getRuntimeSecurityPolicy();
+      const pwCheck = validatePasswordAgainstPolicy(parsed.data.password, securityPolicy.enforceStrongPasswords);
+      if (!pwCheck.ok) {
+        res.status(400).json({ error: "weak_password", message: pwCheck.message });
+        return;
+      }
+
       const passwordHash = await hashPassword(parsed.data.password);
       const user = await createLocalUser({
         name: parsed.data.name,
@@ -101,15 +118,16 @@ export function registerLocalAuthRoutes(app: Express) {
         passwordHash,
       });
 
+      const sessionTtlMs = resolvePolicySessionTtlMs(securityPolicy.sessionTimeoutHours);
       const sessionToken = await sdk.createSessionToken(user.openId, {
         name: user.name ?? "",
-        expiresInMs: SESSION_TTL_MS,
+        expiresInMs: sessionTtlMs,
       });
 
       const cookieOptions = getSessionCookieOptions(req);
       res.cookie(getSessionCookieName(req), sessionToken, {
         ...cookieOptions,
-        maxAge: SESSION_TTL_MS,
+        maxAge: sessionTtlMs,
       });
 
       res.status(201).json({
@@ -176,6 +194,15 @@ export function registerLocalAuthRoutes(app: Express) {
 
       // التحقق من المصادقة متعددة العوامل TOTP MFA للحسابات المفعّلة
       const mfaCheck = await verifyUserLoginMfa(record.id, parsed.data.mfaCode);
+      if (mfaCheck.status === "locked") {
+        res.status(429).json({
+          error: "mfa_locked",
+          mfaRequired: true,
+          retryAfterSec: mfaCheck.retryAfterSec ?? 900,
+          message: "تم قفل التحقق مؤقتاً بسبب تكرار المحاولات الخاطئة. يرجى المحاولة لاحقاً.",
+        });
+        return;
+      }
       if (mfaCheck.status === "required") {
         res.status(401).json({
           error: "mfa_required",
@@ -186,12 +213,21 @@ export function registerLocalAuthRoutes(app: Express) {
       }
       if (mfaCheck.status === "invalid") {
         res.status(401).json({
-          error: "invalid_mfa_code",
+          error: mfaCheck.replayed ? "mfa_code_replayed" : "invalid_mfa_code",
           mfaRequired: true,
-          message: "رمز المصادقة متعددة العوامل غير صحيح أو منتهي الصلاحية.",
+          message: mfaCheck.replayed
+            ? "تم استخدام هذا الرمز مسبقاً. يرجى انتظار الرمز الجديد من تطبيق المصادقة."
+            : "رمز المصادقة متعددة العوامل غير صحيح أو منتهي الصلاحية.",
         });
         return;
       }
+
+      const securityPolicy = await getRuntimeSecurityPolicy();
+      const mfaEnrollmentRequired =
+        securityPolicy.requireMfaForSensitiveRoles &&
+        mfaCheck.status === "not_enabled" &&
+        (await isSensitiveRoleUser(record.id));
+      const mustChangePassword = Boolean(statusCheck.rows[0]?.mustChangePassword);
 
       const signedInAt = new Date();
       await upsertUser({
@@ -202,20 +238,23 @@ export function registerLocalAuthRoutes(app: Express) {
       const minIssuedAt = record.sessionValidAfter
         ? new Date(record.sessionValidAfter).getTime() + 1
         : 0;
+      const sessionTtlMs = resolvePolicySessionTtlMs(securityPolicy.sessionTimeoutHours);
       const sessionToken = await sdk.createSessionToken(record.openId, {
         name: record.name ?? "",
-        expiresInMs: SESSION_TTL_MS,
+        expiresInMs: sessionTtlMs,
         issuedAtMs: Math.max(Date.now(), minIssuedAt),
       });
 
       const cookieOptions = getSessionCookieOptions(req);
       res.cookie(getSessionCookieName(req), sessionToken, {
         ...cookieOptions,
-        maxAge: SESSION_TTL_MS,
+        maxAge: sessionTtlMs,
       });
 
       res.json({
         app_session_id: sessionToken,
+        mustChangePassword,
+        mfaEnrollmentRequired,
         user: formatPublicUser({ ...record, lastSignedIn: signedInAt }),
       });
     } catch (error) {
@@ -227,7 +266,7 @@ export function registerLocalAuthRoutes(app: Express) {
   app.post("/api/auth/change-password", async (req: Request, res: Response) => {
     let user;
     try {
-      user = await sdk.authenticateRequest(req);
+      user = await sdk.authenticateRequest(req, { allowPasswordChangePending: true });
     } catch {
       res.status(401).json({ error: "unauthorized", message: "يرجى تسجيل الدخول أولًا." });
       return;
@@ -261,20 +300,28 @@ export function registerLocalAuthRoutes(app: Express) {
         }
       }
 
+      const securityPolicy = await getRuntimeSecurityPolicy();
+      const pwCheck = validatePasswordAgainstPolicy(parsed.data.newPassword, securityPolicy.enforceStrongPasswords);
+      if (!pwCheck.ok) {
+        res.status(400).json({ error: "weak_password", message: pwCheck.message });
+        return;
+      }
+
       const newHash = await hashPassword(parsed.data.newPassword);
       const invalidatedAt = await updateLocalUserPassword(record.openId, newHash);
 
       // إبطال الجلسة السابقة وجميع جلسات الأجهزة الأخرى ثم إصدار جلسة جديدة نظيفة.
       await sdk.revokeRequestSession(req).catch(() => undefined);
+      const sessionTtlMs = resolvePolicySessionTtlMs(securityPolicy.sessionTimeoutHours);
       const freshToken = await sdk.createSessionToken(record.openId, {
         name: record.name ?? "",
-        expiresInMs: SESSION_TTL_MS,
+        expiresInMs: sessionTtlMs,
         issuedAtMs: Math.max(Date.now(), invalidatedAt.getTime() + 1),
       });
       const cookieOptions = getSessionCookieOptions(req);
       res.cookie(getSessionCookieName(req), freshToken, {
         ...cookieOptions,
-        maxAge: SESSION_TTL_MS,
+        maxAge: sessionTtlMs,
       });
 
       res.json({
@@ -329,6 +376,12 @@ export function registerLocalAuthRoutes(app: Express) {
     }
 
     try {
+      const securityPolicy = await getRuntimeSecurityPolicy();
+      const pwCheck = validatePasswordAgainstPolicy(parsed.data.newPassword, securityPolicy.enforceStrongPasswords);
+      if (!pwCheck.ok) {
+        res.status(400).json({ error: "weak_password", message: pwCheck.message });
+        return;
+      }
       const newPasswordHash = await hashPassword(parsed.data.newPassword);
       const result = await consumePasswordResetToken({
         email: parsed.data.email,

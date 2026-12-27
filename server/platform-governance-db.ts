@@ -20,11 +20,15 @@ import { hasRbacPermission, type RbacAction, type RbacModule, type RbacPermissio
 import { hashPassword, normalizeEmail } from "./_core/password";
 import {
   buildOtpAuthUri,
+  checkMfaLockout,
+  clearMfaFailures,
   consumeRecoveryCode,
   generateRecoveryCodes,
   generateTotpSecret,
   hashRecoveryCode,
+  recordMfaFailure,
   verifyTotpCode,
+  verifyTotpCodeWithReplayGuard,
 } from "./_core/totp";
 import { writeAuditLog } from "./audit-db";
 import type { LearningUser } from "./learning-shared";
@@ -412,6 +416,95 @@ export async function upsertPlatformAdmin(
  * 3. الإعدادات العامة للمنصة (System Owner للتحكم والتعديل)
  * ========================================================================== */
 
+export type RuntimeSecurityPolicy = {
+  requireMfaForSensitiveRoles: boolean;
+  sessionTimeoutHours: number;
+  enforceStrongPasswords: boolean;
+};
+
+const DEFAULT_RUNTIME_SECURITY_POLICY: RuntimeSecurityPolicy = {
+  requireMfaForSensitiveRoles: false,
+  sessionTimeoutHours: 168,
+  enforceStrongPasswords: false,
+};
+
+let cachedSecurityPolicy: { value: RuntimeSecurityPolicy; expiresAtMs: number } | null = null;
+
+export function invalidateRuntimeSecurityPolicyCache(): void {
+  cachedSecurityPolicy = null;
+}
+
+export async function getRuntimeSecurityPolicy(): Promise<RuntimeSecurityPolicy> {
+  const now = Date.now();
+  if (cachedSecurityPolicy && cachedSecurityPolicy.expiresAtMs > now) {
+    return cachedSecurityPolicy.value;
+  }
+  try {
+    const pool = getNotificationPool();
+    const res = await pool.query<{ value: Partial<RuntimeSecurityPolicy> | null }>(
+      `SELECT value FROM platform_settings WHERE key = 'security_policy' LIMIT 1`,
+    );
+    const raw = res.rows[0]?.value ?? {};
+    const rawHours = Number(raw.sessionTimeoutHours);
+    const sessionTimeoutHours =
+      Number.isFinite(rawHours) && rawHours >= 1 && rawHours <= 720
+        ? Math.floor(rawHours)
+        : DEFAULT_RUNTIME_SECURITY_POLICY.sessionTimeoutHours;
+    const resolved: RuntimeSecurityPolicy = {
+      requireMfaForSensitiveRoles: Boolean(raw.requireMfaForSensitiveRoles),
+      sessionTimeoutHours,
+      enforceStrongPasswords: Boolean(raw.enforceStrongPasswords),
+    };
+    cachedSecurityPolicy = { value: resolved, expiresAtMs: now + 15_000 };
+    return resolved;
+  } catch {
+    return DEFAULT_RUNTIME_SECURITY_POLICY;
+  }
+}
+
+export function validatePasswordAgainstPolicy(
+  password: string,
+  enforceStrongPasswords: boolean,
+): { ok: boolean; message?: string } {
+  if (password.length < 8 || password.length > 128) {
+    return { ok: false, message: "كلمة المرور يجب أن تكون بين 8 و128 حرفاً." };
+  }
+  if (!enforceStrongPasswords) return { ok: true };
+  const hasLower = /[a-z]/.test(password);
+  const hasUpper = /[A-Z]/.test(password);
+  const hasDigit = /\d/.test(password);
+  const hasSymbol = /[^A-Za-z0-9]/.test(password);
+  if (!hasLower || !hasUpper || !hasDigit || !hasSymbol) {
+    return {
+      ok: false,
+      message: "سياسة الأمان تتطلب كلمة مرور قوية تحتوي على حرف كبير وصغير ورقم ورمز خاص.",
+    };
+  }
+  return { ok: true };
+}
+
+export async function isSensitiveRoleUser(userId: string): Promise<boolean> {
+  const pool = getNotificationPool();
+  const [platRes, adminRes] = await Promise.all([
+    pool.query<{ platformRole: string | null }>(
+      `SELECT platform_role AS "platformRole" FROM app_users WHERE id = $1 LIMIT 1`,
+      [userId],
+    ),
+    pool.query<{ adminSubRole: string | null }>(
+      `SELECT COALESCE(admin_sub_role, 'principal') AS "adminSubRole"
+       FROM school_memberships
+       WHERE user_id = $1 AND role = 'school_admin' AND active = true
+       LIMIT 1`,
+      [userId],
+    ),
+  ]);
+  const platformRole = platRes.rows[0]?.platformRole ?? null;
+  return isSensitiveAccount({
+    platformRole: isPlatformRole(platformRole) ? platformRole : null,
+    adminSubRole: adminRes.rows[0]?.adminSubRole ?? null,
+  });
+}
+
 export async function updatePlatformSettings(
   user: LearningUser,
   input: {
@@ -478,6 +571,8 @@ export async function updatePlatformSettings(
     before: current,
     after: { security_policy: nextSecurity, platform_defaults: nextDefaults },
   });
+
+  invalidateRuntimeSecurityPolicyCache();
 
   return {
     security_policy: nextSecurity,
@@ -1443,7 +1538,11 @@ export async function disableMfa(user: LearningUser, input: { code: string }) {
 export async function verifyUserLoginMfa(
   userId: string,
   mfaCode?: string,
-): Promise<{ status: "not_enabled" | "verified" | "required" | "invalid" }> {
+): Promise<{
+  status: "not_enabled" | "verified" | "required" | "invalid" | "locked";
+  retryAfterSec?: number;
+  replayed?: boolean;
+}> {
   const pool = getNotificationPool();
   const res = await pool.query<{
     mfaEnabled: boolean;
@@ -1460,20 +1559,31 @@ export async function verifyUserLoginMfa(
   if (!row || !row.mfaEnabled || !row.mfaSecret) {
     return { status: "not_enabled" };
   }
+  const lockout = checkMfaLockout(userId);
+  if (lockout.locked) {
+    return { status: "locked", retryAfterSec: lockout.retryAfterSec };
+  }
   if (!mfaCode || !mfaCode.trim()) {
     return { status: "required" };
   }
-  if (verifyTotpCode(row.mfaSecret, mfaCode)) {
+  const totpResult = verifyTotpCodeWithReplayGuard(userId, row.mfaSecret, mfaCode);
+  if (totpResult.ok) {
+    clearMfaFailures(userId);
     return { status: "verified" };
   }
   const hashes = Array.isArray(row.mfaRecoveryHashes) ? row.mfaRecoveryHashes : [];
   const rc = consumeRecoveryCode(mfaCode, hashes);
   if (rc.matched) {
+    clearMfaFailures(userId);
     await pool.query(
       `UPDATE app_users SET mfa_recovery_hashes = $2::jsonb, updated_at = now() WHERE id = $1`,
       [userId, JSON.stringify(rc.remainingHashes)],
     );
     return { status: "verified" };
   }
-  return { status: "invalid" };
+  const failure = recordMfaFailure(userId);
+  if (failure.locked) {
+    return { status: "locked", retryAfterSec: failure.retryAfterSec };
+  }
+  return { status: "invalid", replayed: totpResult.reason === "replayed" };
 }

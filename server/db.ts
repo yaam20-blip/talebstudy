@@ -98,9 +98,10 @@ export async function getUserByOpenId(openId: string): Promise<User | undefined>
     return undefined;
   }
 
-  const result = await pool.query<User & { accountStatus?: string }>(
+  const result = await pool.query<User & { accountStatus?: string; mustChangePassword?: boolean }>(
     `SELECT id, open_id AS "openId", name, email, login_method AS "loginMethod", role,
             COALESCE(account_status, 'active') AS "accountStatus",
+            COALESCE(must_change_password, false) AS "mustChangePassword",
             session_valid_after AS "sessionValidAfter",
             created_at AS "createdAt", updated_at AS "updatedAt", last_signed_in AS "lastSignedIn"
      FROM app_users
@@ -180,6 +181,7 @@ export async function updateLocalUserPassword(
     `UPDATE app_users
      SET password_hash = $2,
          session_valid_after = $3,
+         must_change_password = false,
          login_method = COALESCE(login_method, 'email'),
          updated_at = now()
      WHERE open_id = $1`,
@@ -259,6 +261,7 @@ export async function consumePasswordResetToken(input: {
       `UPDATE app_users
        SET password_hash = $2,
            session_valid_after = $3,
+           must_change_password = false,
            login_method = COALESCE(login_method, 'email'),
            updated_at = now()
        WHERE id = $1`,

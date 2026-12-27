@@ -16,6 +16,21 @@ import {
   type LearningUser,
 } from "./learning-shared";
 import { ensureNotificationUser, getNotificationPool } from "./notifications-db";
+import { checkSchoolModulePermission } from "./platform-governance-db";
+import type { RbacAction, RbacModule } from "../shared/user-management";
+
+const ADMIN_CAPABILITY_TO_RBAC: Record<AdminCapability, [RbacModule, RbacAction]> = {
+  view_command_center: ["dashboard", "view"],
+  supervise_teachers: ["teachers", "view"],
+  supervise_curriculum: ["study_plans", "view"],
+  supervise_students: ["students", "view"],
+  supervise_parents: ["parents", "view"],
+  manage_exams_oversight: ["exams", "manage"],
+  manage_timetable_oversight: ["timetables", "manage"],
+  manage_actions: ["students", "edit"],
+  publish_announcements: ["notifications", "create"],
+  manage_sub_roles: ["user_management", "manage"],
+};
 
 async function requireAdminCapability(
   user: LearningUser,
@@ -31,17 +46,26 @@ async function requireAdminCapability(
     [actorId, schoolId],
   );
   const row = res.rows[0];
-  if (!row) {
-    throw new TRPCError({ code: "FORBIDDEN", message: "هذه العملية مخصصة لإدارة المدرسة فقط." });
+  if (row) {
+    const subRole = (row.adminSubRole || "principal") as AdminSubRole;
+    if (hasAdminCapability(subRole, capability)) {
+      return { actorId, subRole };
+    }
   }
-  const subRole = (row.adminSubRole || "principal") as AdminSubRole;
-  if (!hasAdminCapability(subRole, capability)) {
-    throw new TRPCError({
-      code: "FORBIDDEN",
-      message: "صلاحيتك الإدارية الفرعية لا تشمل تنفيذ هذه العملية.",
-    });
+  const [mod, act] = ADMIN_CAPABILITY_TO_RBAC[capability] ?? ["dashboard", "view"];
+  const delegatedOrCustomAllowed = await checkSchoolModulePermission(actorId, schoolId, mod, act);
+  if (delegatedOrCustomAllowed) {
+    return {
+      actorId,
+      subRole: (row?.adminSubRole || "supervisor") as AdminSubRole,
+    };
   }
-  return { actorId, subRole };
+  throw new TRPCError({
+    code: "FORBIDDEN",
+    message: row
+      ? "صلاحيتك الإدارية الفرعية لا تشمل تنفيذ هذه العملية."
+      : "هذه العملية مخصصة لإدارة المدرسة أو أصحاب التفويض المعتمد فقط.",
+  });
 }
 
 function addDays(dateStr: string, delta: number): string {

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { router, schoolAdminProcedure } from "./_core/trpc";
+import { router, schoolScopedProcedure } from "./_core/trpc";
 import {
   cloneCustomRole,
   commitBulkUsersImport,
@@ -27,11 +27,11 @@ const rbacActionEnum = z.enum(["view", "create", "edit", "delete", "approve", "e
 const permissionsMatrixSchema = z.record(z.string(), z.array(rbacActionEnum));
 
 export const userManagementRouter = router({
-  stats: schoolAdminProcedure
+  stats: schoolScopedProcedure("user_management", "view")
     .input(z.object({ schoolId: uuid }))
     .query(({ ctx, input }) => getUserManagementStats(ctx.user, input)),
 
-  list: schoolAdminProcedure
+  list: schoolScopedProcedure("user_management", "view")
     .input(
       z.object({
         schoolId: uuid,
@@ -47,11 +47,11 @@ export const userManagementRouter = router({
     )
     .query(({ ctx, input }) => listSchoolUsersDirectory(ctx.user, input)),
 
-  profile: schoolAdminProcedure
+  profile: schoolScopedProcedure("user_management", "view")
     .input(z.object({ schoolId: uuid, userId: uuid }))
     .query(({ ctx, input }) => getManagedUserProfile(ctx.user, input)),
 
-  create: schoolAdminProcedure
+  create: schoolScopedProcedure("user_management", "create")
     .input(
       z.object({
         schoolId: uuid,
@@ -92,7 +92,7 @@ export const userManagementRouter = router({
     )
     .mutation(({ ctx, input }) => createManagedUser(ctx.user, input)),
 
-  update: schoolAdminProcedure
+  update: schoolScopedProcedure("user_management", "edit")
     .input(
       z.object({
         schoolId: uuid,
@@ -119,7 +119,7 @@ export const userManagementRouter = router({
     )
     .mutation(({ ctx, input }) => updateManagedUser(ctx.user, input)),
 
-  setStatus: schoolAdminProcedure
+  setStatus: schoolScopedProcedure("user_management", "edit")
     .input(
       z.object({
         schoolId: uuid,
@@ -129,7 +129,7 @@ export const userManagementRouter = router({
     )
     .mutation(({ ctx, input }) => setManagedAccountsStatus(ctx.user, input)),
 
-  resetPassword: schoolAdminProcedure
+  resetPassword: schoolScopedProcedure("user_management", "manage")
     .input(
       z.object({
         schoolId: uuid,
@@ -140,15 +140,15 @@ export const userManagementRouter = router({
     )
     .mutation(({ ctx, input }) => resetManagedUserPassword(ctx.user, input)),
 
-  revokeSessions: schoolAdminProcedure
+  revokeSessions: schoolScopedProcedure("user_management", "manage")
     .input(z.object({ schoolId: uuid, userId: uuid }))
     .mutation(({ ctx, input }) => revokeManagedUserSessions(ctx.user, input)),
 
-  transferStudentClass: schoolAdminProcedure
+  transferStudentClass: schoolScopedProcedure("user_management", "edit")
     .input(z.object({ schoolId: uuid, studentId: uuid, toClassId: uuid }))
     .mutation(({ ctx, input }) => transferStudentClass(ctx.user, input)),
 
-  manageParentRelation: schoolAdminProcedure
+  manageParentRelation: schoolScopedProcedure("user_management", "edit")
     .input(
       z.object({
         schoolId: uuid,
@@ -161,11 +161,11 @@ export const userManagementRouter = router({
     .mutation(({ ctx, input }) => manageParentStudentRelation(ctx.user, input)),
 
   /* مركز الأدوار والصلاحيات المخصصة */
-  listRoles: schoolAdminProcedure
+  listRoles: schoolScopedProcedure("user_management", "view")
     .input(z.object({ schoolId: uuid }))
     .query(({ ctx, input }) => listCustomRoles(ctx.user, input)),
 
-  upsertRole: schoolAdminProcedure
+  upsertRole: schoolScopedProcedure("user_management", "manage")
     .input(
       z.object({
         schoolId: uuid,
@@ -178,16 +178,16 @@ export const userManagementRouter = router({
     )
     .mutation(({ ctx, input }) => upsertCustomRole(ctx.user, input)),
 
-  cloneRole: schoolAdminProcedure
+  cloneRole: schoolScopedProcedure("user_management", "manage")
     .input(z.object({ schoolId: uuid, sourceRoleId: uuid, newName: z.string().trim().min(2).max(120) }))
     .mutation(({ ctx, input }) => cloneCustomRole(ctx.user, input)),
 
-  deleteRole: schoolAdminProcedure
+  deleteRole: schoolScopedProcedure("user_management", "manage")
     .input(z.object({ schoolId: uuid, roleId: uuid }))
     .mutation(({ ctx, input }) => deleteCustomRole(ctx.user, input)),
 
   /* الاستيراد بالجملة والتصدير */
-  previewBulkImport: schoolAdminProcedure
+  previewBulkImport: schoolScopedProcedure("user_management", "create")
     .input(
       z.object({
         schoolId: uuid,
@@ -197,7 +197,7 @@ export const userManagementRouter = router({
     )
     .mutation(({ ctx, input }) => previewBulkUsersImport(ctx.user, input)),
 
-  commitBulkImport: schoolAdminProcedure
+  commitBulkImport: schoolScopedProcedure("user_management", "create")
     .input(
       z.object({
         schoolId: uuid,
@@ -208,7 +208,7 @@ export const userManagementRouter = router({
     )
     .mutation(({ ctx, input }) => commitBulkUsersImport(ctx.user, input)),
 
-  exportCsv: schoolAdminProcedure
+  exportCsv: schoolScopedProcedure("user_management", "export")
     .input(
       z.object({
         schoolId: uuid,

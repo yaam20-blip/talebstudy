@@ -8,6 +8,9 @@ const MAX_FRAME_BYTES = 2 * 1024 * 1024; // 2MB حد أقصى لحماية ال�
 export class SimpleWsConnection {
   private socket: Duplex;
   private buffer: Buffer = Buffer.alloc(0);
+  private fragmentOpcode: number | null = null;
+  private fragmentChunks: Buffer[] = [];
+  private fragmentBytes = 0;
   private closed = false;
   private messageHandlers: ((text: string) => void)[] = [];
   private closeHandlers: (() => void)[] = [];
@@ -101,6 +104,7 @@ export class SimpleWsConnection {
     while (this.buffer.length >= 2) {
       const byte1 = this.buffer[0];
       const byte2 = this.buffer[1];
+      const fin = (byte1 & 0x80) !== 0;
       const opcode = byte1 & 0x0f;
       const masked = (byte2 & 0x80) !== 0;
       let payloadLen = byte2 & 0x7f;
@@ -139,27 +143,84 @@ export class SimpleWsConnection {
 
       this.buffer = this.buffer.subarray(totalLen);
 
-      if (opcode === 0x8) {
-        this.close(1000);
+      // إطارات التحكم (RFC 6455 §5.5) قد تتخلل الرسائل المجزأة ويجب ألا تكون مجزأة
+      if (opcode >= 0x8) {
+        if (!fin || payloadLen > 125) {
+          this.close(1002, "Protocol error");
+          return;
+        }
+        if (opcode === 0x8) {
+          this.close(1000);
+          return;
+        }
+        if (opcode === 0x9) {
+          this.writeFrame(0xa, payload);
+          continue;
+        }
+        if (opcode === 0xa) {
+          this.lastPongAt = Date.now();
+          continue;
+        }
+        this.close(1002, "Unsupported control opcode");
         return;
       }
-      if (opcode === 0x9) {
-        this.writeFrame(0xa, payload);
-        continue;
-      }
-      if (opcode === 0xa) {
-        this.lastPongAt = Date.now();
-        continue;
-      }
-      if (opcode === 0x1) {
-        const text = payload.toString("utf8");
-        for (const h of this.messageHandlers) {
-          try {
-            h(text);
-          } catch {
-            // keep socket alive on single handler error
+
+      // تجميع الإطارات المجزأة وفق RFC 6455 §5.4 (FIN=0 ثم Continuation opcode=0x0 حتى FIN=1)
+      if (opcode === 0x0) {
+        if (this.fragmentOpcode === null) {
+          this.close(1002, "Unexpected continuation frame");
+          return;
+        }
+        if (this.fragmentBytes + payload.length > MAX_FRAME_BYTES) {
+          this.fragmentOpcode = null;
+          this.fragmentChunks = [];
+          this.fragmentBytes = 0;
+          this.close(1009, "Message too big");
+          return;
+        }
+        this.fragmentChunks.push(Buffer.from(payload));
+        this.fragmentBytes += payload.length;
+        if (fin) {
+          const origOpcode = this.fragmentOpcode;
+          const assembled = Buffer.concat(this.fragmentChunks, this.fragmentBytes);
+          this.fragmentOpcode = null;
+          this.fragmentChunks = [];
+          this.fragmentBytes = 0;
+          if (origOpcode === 0x1) {
+            this.dispatchText(assembled.toString("utf8"));
           }
         }
+        continue;
+      }
+
+      if (opcode === 0x1 || opcode === 0x2) {
+        if (this.fragmentOpcode !== null) {
+          this.close(1002, "Expected continuation frame");
+          return;
+        }
+        if (!fin) {
+          this.fragmentOpcode = opcode;
+          this.fragmentChunks = [Buffer.from(payload)];
+          this.fragmentBytes = payload.length;
+          continue;
+        }
+        if (opcode === 0x1) {
+          this.dispatchText(payload.toString("utf8"));
+        }
+        continue;
+      }
+
+      this.close(1002, "Unsupported opcode");
+      return;
+    }
+  }
+
+  private dispatchText(text: string) {
+    for (const h of this.messageHandlers) {
+      try {
+        h(text);
+      } catch {
+        // keep socket alive on single handler error
       }
     }
   }

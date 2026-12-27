@@ -2,7 +2,9 @@ const { app, BrowserWindow, Menu, desktopCapturer, ipcMain, session, shell } = r
 const fs = require("node:fs");
 const http = require("node:http");
 const https = require("node:https");
+const net = require("node:net");
 const path = require("node:path");
+const tls = require("node:tls");
 
 const DEFAULT_SERVER_URL = process.env.MASARI_SERVER_URL || "http://localhost:8081";
 const DEFAULT_LOCAL_API_URL = process.env.MASARI_API_URL || "http://localhost:3000";
@@ -149,6 +151,59 @@ function proxyApiToServer(req, res, targetBaseUrl) {
   }
 }
 
+function resolveEmbeddedApiTarget() {
+  const cfg = loadConfig();
+  const configured = cfg.serverUrl || DEFAULT_SERVER_URL;
+  return /^http:\/\/(localhost|127\.0\.0\.1):8081\/?$/i.test(configured)
+    ? DEFAULT_LOCAL_API_URL
+    : configured;
+}
+
+function proxyUpgradeToServer(req, clientSocket, head, targetBaseUrl) {
+  try {
+    const target = new URL(req.url || "/", targetBaseUrl);
+    const isTls = target.protocol === "https:";
+    const port = Number(target.port || (isTls ? 443 : 80));
+    const upstream = isTls
+      ? tls.connect({ host: target.hostname, port, servername: target.hostname })
+      : net.connect({ host: target.hostname, port });
+
+    upstream.on("connect", () => {
+      const headerLines = [`${req.method || "GET"} ${target.pathname}${target.search} HTTP/1.1`];
+      const headers = { ...req.headers, host: target.host, origin: target.origin };
+      for (const [k, v] of Object.entries(headers)) {
+        if (v === undefined) continue;
+        if (Array.isArray(v)) {
+          for (const item of v) headerLines.push(`${k}: ${item}`);
+        } else {
+          headerLines.push(`${k}: ${v}`);
+        }
+      }
+      upstream.write(`${headerLines.join("\r\n")}\r\n\r\n`);
+      if (head && head.length > 0) upstream.write(head);
+      upstream.pipe(clientSocket);
+      clientSocket.pipe(upstream);
+    });
+
+    const cleanup = () => {
+      try {
+        upstream.destroy();
+      } catch {}
+      try {
+        clientSocket.destroy();
+      } catch {}
+    };
+    upstream.on("error", cleanup);
+    clientSocket.on("error", cleanup);
+    upstream.on("close", cleanup);
+    clientSocket.on("close", cleanup);
+  } catch {
+    try {
+      clientSocket.destroy();
+    } catch {}
+  }
+}
+
 function ensureEmbeddedServer() {
   if (embeddedBaseUrl) return Promise.resolve(embeddedBaseUrl);
   const distDir = getEmbeddedDistDir();
@@ -160,12 +215,7 @@ function ensureEmbeddedServer() {
         const rawUrl = req.url || "/";
         // تمرير جميع طلبات /api/* إلى الخادم الحقيقي تلقائياً حتى يعمل تسجيل الدخول والبيانات حتى في الوضع المدمج
         if (rawUrl.startsWith("/api/")) {
-          const cfg = loadConfig();
-          const configured = cfg.serverUrl || DEFAULT_SERVER_URL;
-          const apiTarget = /^http:\/\/(localhost|127\.0\.0\.1):8081\/?$/i.test(configured)
-            ? DEFAULT_LOCAL_API_URL
-            : configured;
-          proxyApiToServer(req, res, apiTarget);
+          proxyApiToServer(req, res, resolveEmbeddedApiTarget());
           return;
         }
         const reqPath = decodeURIComponent(rawUrl.split("?")[0]);
@@ -197,6 +247,16 @@ function ensureEmbeddedServer() {
       } catch {
         res.writeHead(500);
         res.end("Server Error");
+      }
+    });
+
+    // تمرير ترقيات WebSocket (مثل السبورة والفصل المباشر) في الوضع المدمج إلى الخادم الحقيقي
+    server.on("upgrade", (req, socket, head) => {
+      const rawUrl = req.url || "/";
+      if (rawUrl.startsWith("/api/")) {
+        proxyUpgradeToServer(req, socket, head, resolveEmbeddedApiTarget());
+      } else {
+        socket.destroy();
       }
     });
 

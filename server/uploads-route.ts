@@ -8,6 +8,12 @@ import { getRoleMemberships } from "./roles-db";
 import { sdk } from "./_core/sdk";
 
 export const MAX_UPLOAD_BYTES = 5 * 1024 * 1024; // 5 MB
+export const DEFAULT_MAX_USER_STORAGE_BYTES = 100 * 1024 * 1024; // 100 MB لكل مستخدم
+
+export function getMaxUserStorageBytes(): number {
+  const raw = Number(process.env.MAX_USER_STORAGE_BYTES);
+  return Number.isFinite(raw) && raw >= MAX_UPLOAD_BYTES ? raw : DEFAULT_MAX_USER_STORAGE_BYTES;
+}
 
 export const ALLOWED_UPLOAD_MIMES = [
   "image/jpeg",
@@ -159,6 +165,31 @@ export function registerUploadsRoutes(app: Express, rateLimiter?: RequestHandler
           return;
         }
         schoolId = taskRes.rows[0].schoolId;
+      } else if (schoolId) {
+        // منع رفع مرفق باسم مدرسة لا ينتمي إليها المستخدم (Multi-Tenant Guard)
+        const memberships = await getRoleMemberships(user);
+        const belongsToSchool = memberships.some((m) => m.schoolId === schoolId);
+        if (!belongsToSchool) {
+          res.status(403).json({ error: "forbidden", message: "لا يمكنك رفع ملف إلى مدرسة لا تنتمي إليها." });
+          return;
+        }
+      }
+
+      // سقف تخزين لكل مستخدم لمنع استنزاف القرص (Per-User Storage Quota)
+      const maxUserStorageBytes = getMaxUserStorageBytes();
+      const quotaRes = await pool.query<{ usedBytes: string }>(
+        `SELECT COALESCE(SUM(size_bytes), 0)::text AS "usedBytes"
+         FROM uploaded_files
+         WHERE owner_user_id = $1`,
+        [actorId],
+      );
+      const usedBytes = Number(quotaRes.rows[0]?.usedBytes ?? "0");
+      if (usedBytes + buffer.length > maxUserStorageBytes) {
+        res.status(413).json({
+          error: "storage_quota_exceeded",
+          message: "تجاوزت الحد الأقصى لمساحة التخزين المسموحة لحسابك.",
+        });
+        return;
       }
 
       const fileId = randomUUID();
@@ -274,6 +305,11 @@ export function registerUploadsRoutes(app: Express, rateLimiter?: RequestHandler
 
       res.setHeader("Content-Type", record.mimeType);
       res.setHeader("X-Content-Type-Options", "nosniff");
+      if (record.mimeType === "application/pdf") {
+        // عزل ملفات PDF لمنع تنفيذ أي نصوص برمجية مضمنة داخلها
+        res.setHeader("Content-Security-Policy", "sandbox");
+        res.setHeader("X-Frame-Options", "SAMEORIGIN");
+      }
       res.setHeader("Cache-Control", "private, max-age=3600");
       res.setHeader("Content-Disposition", buildContentDisposition(record.originalName));
       res.send(data);
