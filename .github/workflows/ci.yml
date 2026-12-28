@@ -59,6 +59,12 @@ jobs:
       - name: Lint
         run: pnpm lint
 
+      - name: Desktop main syntax check
+        run: node --check desktop/main.cjs
+
+      - name: Production dependency security audit
+        run: pnpm audit --prod --audit-level=high
+
       - name: Prepare test database
         run: pnpm test:db:phase6
 
@@ -70,3 +76,6 @@ jobs:
 
       - name: Production web build
         run: pnpm build:web
+
+      - name: Verify production readiness
+        run: pnpm verify:prod

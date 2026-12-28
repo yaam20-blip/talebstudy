@@ -1,0 +1,4 @@
+FROM postgres:16-alpine
+
+# تثبيت rclone لتمكين النسخ الاحتياطي التلقائي خارج الخادم (Off-site S3 / Cloudflare R2)
+RUN apk add --no-cache rclone ca-certificates

@@ -104,7 +104,9 @@ services:
       - talebstudy_caddy_config:/config
 
   backup:
-    image: postgres:16-alpine
+    build:
+      context: ./deploy
+      dockerfile: Dockerfile.backup
     restart: unless-stopped
     depends_on:
       db:
