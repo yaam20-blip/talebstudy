@@ -1,3 +1,4 @@
+import AsyncStorage from "@react-native-async-storage/async-storage";
 import { MaterialIcons } from "@expo/vector-icons";
 import { useRouter, type Href } from "expo-router";
 import { useEffect, useRef, useState } from "react";
@@ -451,16 +452,20 @@ function formatCountdown(seconds: number): string {
   return `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
 }
 
+const examDraftKey = (examId: string) => `masari_exam_draft:${examId}`;
+
 function StudentExamRunner({ examId, onSubmitted }: { examId: string; onSubmitted: () => void }) {
   const detailsQuery = trpc.exams.details.useQuery({ examId }, { retry: false });
   const startMutation = trpc.exams.startAttempt.useMutation();
   const submitMutation = trpc.exams.submitAttempt.useMutation();
   const utils = trpc.useUtils();
   const [answers, setAnswers] = useState<Record<string, string>>({});
+  const [draftLoaded, setDraftLoaded] = useState(false);
   const [resultMsg, setResultMsg] = useState<string | null>(null);
   const [startedExpiresAtMs, setStartedExpiresAtMs] = useState<number | null>(null);
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
   const startedRef = useRef(false);
+  const autoSubmittedRef = useRef(false);
 
   const data = detailsQuery.data;
   const submitted = Boolean(data?.myAttempt && data.myAttempt.status !== "in_progress");
@@ -469,6 +474,33 @@ function StudentExamRunner({ examId, onSubmitted }: { examId: string; onSubmitte
     : startedExpiresAtMs;
   const remainingSeconds =
     effectiveExpiresAtMs !== null ? Math.max(0, Math.floor((effectiveExpiresAtMs - nowMs) / 1000)) : null;
+
+  // استعادة مسودة إجابات الطالب تلقائياً عند العودة أو إعادة التحميل لمنع فقدان الإجابات
+  useEffect(() => {
+    let active = true;
+    setDraftLoaded(false);
+    void AsyncStorage.getItem(examDraftKey(examId))
+      .then((raw) => {
+        if (!active || !raw) return;
+        const parsed = JSON.parse(raw) as Record<string, string>;
+        if (parsed && typeof parsed === "object") {
+          setAnswers(parsed);
+        }
+      })
+      .catch(() => undefined)
+      .finally(() => {
+        if (active) setDraftLoaded(true);
+      });
+    return () => {
+      active = false;
+    };
+  }, [examId]);
+
+  // حفظ مسودة الإجابات تلقائياً عند كل تعديل قبل التسليم
+  useEffect(() => {
+    if (!draftLoaded || submitted) return;
+    void AsyncStorage.setItem(examDraftKey(examId), JSON.stringify(answers)).catch(() => undefined);
+  }, [answers, draftLoaded, examId, submitted]);
 
   useEffect(() => {
     if (!data || submitted || data.myAttempt?.expiresAt || startedRef.current) return;
@@ -490,14 +522,13 @@ function StudentExamRunner({ examId, onSubmitted }: { examId: string; onSubmitte
     return () => clearInterval(timer);
   }, [effectiveExpiresAtMs, submitted]);
 
-  if (detailsQuery.isLoading) return <Text style={styles.muted}>جارٍ تحميل الأسئلة...</Text>;
-  if (!data) return null;
-
-  const handleSubmit = async () => {
+  const handleSubmit = async (autoTriggered = false) => {
+    if (submitMutation.isPending) return;
     try {
       const res = await submitMutation.mutateAsync({ examId, answers });
+      await AsyncStorage.removeItem(examDraftKey(examId)).catch(() => undefined);
       setResultMsg(
-        `تم التسليم! الدرجة التلقائية: ${res.autoScore}/${res.maxScore} (${res.percent}%)${res.remedialTaskIds.length ? ` — أُضيفت ${res.remedialTaskIds.length} مهام علاجية تلقائياً لخطتك المنزلية.` : ""}`,
+        `${autoTriggered ? "انتهى الوقت وتم التسليم تلقائياً! " : "تم التسليم! "}الدرجة التلقائية: ${res.autoScore}/${res.maxScore} (${res.percent}%)${res.remedialTaskIds.length ? ` — أُضيفت ${res.remedialTaskIds.length} مهام علاجية تلقائياً لخطتك المنزلية.` : ""}`,
       );
       await Promise.all([
         detailsQuery.refetch(),
@@ -509,6 +540,24 @@ function StudentExamRunner({ examId, onSubmitted }: { examId: string; onSubmitte
       setResultMsg(error instanceof Error ? error.message : "تعذر تسليم الاختبار.");
     }
   };
+
+  // التسليم الآلي الموثوق فور وصول العداد إلى الصفر
+  useEffect(() => {
+    if (
+      !data ||
+      submitted ||
+      remainingSeconds !== 0 ||
+      autoSubmittedRef.current ||
+      submitMutation.isPending
+    ) {
+      return;
+    }
+    autoSubmittedRef.current = true;
+    void handleSubmit(true);
+  }, [data, remainingSeconds, submitted, submitMutation.isPending]);
+
+  if (detailsQuery.isLoading) return <Text style={styles.muted}>جارٍ تحميل الأسئلة...</Text>;
+  if (!data) return null;
 
   return (
     <View style={styles.runnerBox}>

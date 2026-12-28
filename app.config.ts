@@ -59,19 +59,22 @@ const config: ExpoConfig = {
   version: "1.2.0",
   extra: {
     ...publicRuntime,
+    supportsRTL: true,
     eas: { projectId: publicRuntime.expoProjectId },
   },
   orientation: "portrait",
   icon: "./assets/images/icon.png",
   scheme: env.scheme,
-  userInterfaceStyle: "light",
+  userInterfaceStyle: "automatic",
   ios: {
     supportsTablet: true,
     bundleIdentifier: env.iosBundleId,
     buildNumber: "3",
-    "infoPlist": {
-        "ITSAppUsesNonExemptEncryption": false
-      }
+    infoPlist: {
+      ITSAppUsesNonExemptEncryption: false,
+      CFBundleDevelopmentRegion: "ar",
+      CFBundleLocalizations: ["ar"],
+    },
   },
   android: {
     versionCode: 3,

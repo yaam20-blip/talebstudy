@@ -591,7 +591,9 @@ export function SmartWhiteboardCanvas({
                   key={btn.id}
                   onPress={() => setTool(btn.id)}
                   style={[styles.toolBtn, active && styles.toolBtnActive]}
+                  accessibilityRole="button"
                   accessibilityLabel={btn.label}
+                  accessibilityState={{ selected: active }}
                 >
                   <MaterialIcons name={btn.icon} size={17} color={active ? navy : "#fff"} />
                   {!compact ? (
@@ -600,16 +602,28 @@ export function SmartWhiteboardCanvas({
                 </Pressable>
               );
             })}
-            <Pressable onPress={() => onEmitOp(genOpId(), "undo", {})} style={styles.toolBtn}>
+            <Pressable
+              onPress={() => onEmitOp(genOpId(), "undo", {})}
+              style={styles.toolBtn}
+              accessibilityRole="button"
+              accessibilityLabel="تراجع عن آخر خطوة"
+            >
               <MaterialIcons name="undo" size={17} color="#fff" />
             </Pressable>
-            <Pressable onPress={() => onEmitOp(genOpId(), "redo", {})} style={styles.toolBtn}>
+            <Pressable
+              onPress={() => onEmitOp(genOpId(), "redo", {})}
+              style={styles.toolBtn}
+              accessibilityRole="button"
+              accessibilityLabel="إعادة الخطوة المتراجع عنها"
+            >
               <MaterialIcons name="redo" size={17} color="#fff" />
             </Pressable>
             {isHost ? (
               <Pressable
                 onPress={() => onEmitOp(genOpId(), "clear_page", {})}
                 style={[styles.toolBtn, { backgroundColor: danger }]}
+                accessibilityRole="button"
+                accessibilityLabel="مسح الصفحة بالكامل"
               >
                 <MaterialIcons name="delete-sweep" size={17} color="#fff" />
                 {!compact ? <Text style={styles.toolLabel}>مسح الكل</Text> : null}
@@ -962,10 +976,13 @@ const styles = StyleSheet.create({
   toolBtn: {
     flexDirection: "row",
     alignItems: "center",
+    justifyContent: "center",
+    minWidth: 44,
+    minHeight: 44,
     gap: 4,
     backgroundColor: "rgba(255,255,255,0.12)",
     borderRadius: 9,
-    paddingHorizontal: 9,
+    paddingHorizontal: 10,
     paddingVertical: 6,
   },
   toolBtnActive: { backgroundColor: gold },
