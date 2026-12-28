@@ -5,6 +5,20 @@ on:
     tags:
       - "v*"
   workflow_dispatch:
+    inputs:
+      android_profile:
+        description: "Android EAS build profile (preview = APK مباشر للتجربة، production = AAB لمتجر Google Play)"
+        required: true
+        default: "preview"
+        type: choice
+        options:
+          - preview
+          - production
+      api_base_url:
+        description: "رابط الخادم العام (اختياري، مثل https://app.yourdomain.com)"
+        required: false
+        default: ""
+        type: string
 
 permissions:
   contents: write
@@ -89,5 +103,8 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Trigger EAS Android production AAB build
-        run: eas build --platform android --profile production --non-interactive --no-wait
+      - name: Trigger EAS Android build (APK or AAB)
+        env:
+          EXPO_PUBLIC_API_BASE_URL: ${{ github.event.inputs.api_base_url || secrets.EXPO_PUBLIC_API_BASE_URL || '' }}
+          ANDROID_PROFILE: ${{ github.event.inputs.android_profile || 'production' }}
+        run: eas build --platform android --profile "$ANDROID_PROFILE" --non-interactive --no-wait
