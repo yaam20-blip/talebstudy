@@ -31,6 +31,7 @@
     "db:seed:staging": "tsx scripts/seed-staging-showcase.ts",
     "bootstrap:school": "tsx scripts/bootstrap-school.ts",
     "bootstrap:owner": "tsx scripts/bootstrap-platform-owner.ts",
+    "pilot:prepare": "tsx scripts/prepare-pilot-school.ts",
     "db:push:notifications": "tsx scripts/migrate-notifications.ts",
     "android": "expo start --android",
     "ios": "expo start --ios",

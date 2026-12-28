@@ -1,0 +1,5 @@
+name,email,role,phone,identity_number,parent_email
+أحمد محمد السالم,ahmed.salem@pilot.masari.edu,student,770000101,STD-2026-001,salem.parent@pilot.masari.edu
+فاطمة علي الحسن,fatima.hassan@pilot.masari.edu,student,770000102,STD-2026-002,hassan.parent@pilot.masari.edu
+أ. يوسف عبدالكريم,youssef.teacher@pilot.masari.edu,teacher,770000201,TCH-2026-001,
+سالم محمد (ولي أمر),salem.parent@pilot.masari.edu,parent,770000301,PAR-2026-001,
