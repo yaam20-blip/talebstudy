@@ -41,10 +41,24 @@ export default function RootHtml({ children }: PropsWithChildren) {
           type="font/woff"
           crossOrigin="anonymous"
         />
+        <link
+          rel="preload"
+          href="/fonts/MaterialIcons.ttf"
+          as="font"
+          type="font/ttf"
+          crossOrigin="anonymous"
+        />
         <ScrollViewStyleReset />
         <style
           dangerouslySetInnerHTML={{
             __html: `
+              @font-face {
+                font-family: "material";
+                src: url("/fonts/MaterialIcons.ttf") format("truetype");
+                font-weight: normal;
+                font-style: normal;
+                font-display: block;
+              }
               @font-face {
                 font-family: "CairoBold";
                 src: url("/fonts/Cairo-Bold.woff") format("woff");

@@ -47,11 +47,9 @@ const NATIVE_FONTS = {
   IBMPlexMonoMedium: require("../assets/fonts/IBMPlexMono-Medium.ttf"),
 };
 
-// على الويب تُحمَّل الخطوط العربية المضغوطة (WOFF، أصغر بنسبة 54%) مباشرة من +html.tsx
-// بينما نُبقي MaterialIcons.font محمّلاً عبر useFonts لمنع ظهور المربعات.
-const WEB_FONTS = {
-  ...MaterialIcons.font,
-};
+// على الويب وElectron تُحمَّل الخطوط العربية المضغوطة (.woff) وخط أيقونات MaterialIcons
+// مباشرة من /fonts/* في +html.tsx لتجنب استبعاد electron-builder لمجلد assets/node_modules.
+const WEB_FONTS: Record<string, number> = {};
 
 export default function RootLayout() {
   const [fontsLoaded, fontError] = useFonts(Platform.OS === "web" ? WEB_FONTS : NATIVE_FONTS);

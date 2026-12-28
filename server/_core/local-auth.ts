@@ -30,6 +30,67 @@ function resolvePolicySessionTtlMs(sessionTimeoutHours: number): number {
   return Math.max(3600_000, Math.min(SESSION_TTL_MS, policyMs));
 }
 
+/* ============================================================================
+ * قفل مؤقت لكل حساب بريد إلكتروني ضد هجمات تخمين كلمة المرور الموزّعة
+ * ========================================================================== */
+
+export const LOGIN_MAX_FAILED_ATTEMPTS = 10;
+export const LOGIN_LOCKOUT_MS = 15 * 60_000;
+
+const loginFailuresByEmail = new Map<string, { count: number; lockedUntilMs: number }>();
+
+function normalizeLoginKey(email: string): string {
+  return email.trim().toLowerCase();
+}
+
+export function checkLoginLockout(
+  email: string,
+  nowMs = Date.now(),
+): { locked: boolean; retryAfterSec: number } {
+  const key = normalizeLoginKey(email);
+  const rec = loginFailuresByEmail.get(key);
+  if (!rec || rec.lockedUntilMs <= nowMs) {
+    if (rec && rec.lockedUntilMs > 0 && rec.lockedUntilMs <= nowMs) {
+      loginFailuresByEmail.delete(key);
+    }
+    return { locked: false, retryAfterSec: 0 };
+  }
+  return {
+    locked: true,
+    retryAfterSec: Math.max(1, Math.ceil((rec.lockedUntilMs - nowMs) / 1000)),
+  };
+}
+
+export function recordLoginFailure(
+  email: string,
+  nowMs = Date.now(),
+): { locked: boolean; retryAfterSec: number } {
+  if (loginFailuresByEmail.size > 10_000) {
+    for (const [k, v] of loginFailuresByEmail.entries()) {
+      if (v.lockedUntilMs > 0 && v.lockedUntilMs <= nowMs) loginFailuresByEmail.delete(k);
+    }
+  }
+  const key = normalizeLoginKey(email);
+  const current = loginFailuresByEmail.get(key);
+  const prevCount = current && (current.lockedUntilMs === 0 || current.lockedUntilMs > nowMs) ? current.count : 0;
+  const nextCount = prevCount + 1;
+  if (nextCount >= LOGIN_MAX_FAILED_ATTEMPTS) {
+    const lockedUntilMs = nowMs + LOGIN_LOCKOUT_MS;
+    loginFailuresByEmail.set(key, { count: nextCount, lockedUntilMs });
+    return { locked: true, retryAfterSec: Math.ceil(LOGIN_LOCKOUT_MS / 1000) };
+  }
+  loginFailuresByEmail.set(key, { count: nextCount, lockedUntilMs: 0 });
+  return { locked: false, retryAfterSec: 0 };
+}
+
+export function clearLoginFailures(email: string): void {
+  loginFailuresByEmail.delete(normalizeLoginKey(email));
+}
+
+export function resetLoginLockoutForTests(): void {
+  loginFailuresByEmail.clear();
+}
+
 const registerSchema = z.object({
   name: z
     .string()
@@ -155,17 +216,38 @@ export function registerLocalAuthRoutes(app: Express) {
     }
 
     try {
+      const loginLock = checkLoginLockout(parsed.data.email);
+      if (loginLock.locked) {
+        res.status(429).json({
+          error: "account_temporarily_locked",
+          retryAfterSec: loginLock.retryAfterSec,
+          message: "تم قفل محاولات الدخول لهذا الحساب مؤقتاً بسبب تكرار كلمة المرور الخاطئة. يرجى المحاولة لاحقاً.",
+        });
+        return;
+      }
+
       const record = await getLocalUserByEmail(parsed.data.email);
       const hashToCheck = record?.passwordHash ?? DUMMY_PASSWORD_HASH;
       const passwordMatches = await verifyPassword(parsed.data.password, hashToCheck);
 
       if (!record || !record.passwordHash || !passwordMatches) {
+        const fail = recordLoginFailure(parsed.data.email);
+        if (fail.locked) {
+          res.status(429).json({
+            error: "account_temporarily_locked",
+            retryAfterSec: fail.retryAfterSec,
+            message: "تم قفل محاولات الدخول لهذا الحساب مؤقتاً بسبب تكرار كلمة المرور الخاطئة. يرجى المحاولة لاحقاً.",
+          });
+          return;
+        }
         res.status(401).json({
           error: "invalid_credentials",
           message: "البريد الإلكتروني أو كلمة المرور غير صحيحة.",
         });
         return;
       }
+
+      clearLoginFailures(parsed.data.email);
 
       // التحقق من عدم إيقاف الحساب على مستوى الخادم (Fail-Closed: أي خطأ في قاعدة البيانات يمنع الدخول)
       const statusCheck = await getNotificationPool().query<{ accountStatus: string; mustChangePassword: boolean }>(

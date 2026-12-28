@@ -1,6 +1,6 @@
 import MaterialIcons from "@expo/vector-icons/MaterialIcons";
 import { Tabs } from "expo-router";
-import { useEffect, useMemo } from "react";
+import { useEffect, useMemo, useSyncExternalStore } from "react";
 import { Platform, View, useWindowDimensions } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -12,10 +12,17 @@ import { useStudy } from "@/lib/study-store";
 import { trpc } from "@/lib/trpc";
 import { ROLE_PORTALS, type PortalTabName } from "@/shared/role-portals";
 
+const emptySubscribe = () => () => {};
+
 export default function TabLayout() {
   const { role, setRole, dataState } = useStudy();
   const { width } = useWindowDimensions();
-  const isDesktopWeb = Platform.OS === "web" && width >= 900;
+  const hydrated = useSyncExternalStore(
+    emptySubscribe,
+    () => true,
+    () => false,
+  );
+  const isDesktopWeb = hydrated && Platform.OS === "web" && width >= 900;
 
   const roleProfile = trpc.roles.profile.useQuery(undefined, {
     enabled: !DEMO_MODE && (dataState === "ready" || dataState === "loading"),

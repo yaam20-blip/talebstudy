@@ -1,6 +1,6 @@
 import { MaterialIcons } from "@expo/vector-icons";
 import { useRouter, type Href } from "expo-router";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Pressable, ScrollView, Text, TextInput, View, useWindowDimensions } from "react-native";
 import { SelectDropdown } from "@/components/select-dropdown";
 import { SmartCalendarBar } from "@/components/smart-calendar-bar";
@@ -54,11 +54,18 @@ import {
 } from "./home-shared";
 import { ink, muted, navy, neutral, sky, skyText, styles } from "./home-styles";
 
+const emptySubscribe = () => () => {};
+
 export function StudentPanel({ allTasks, subjects, getSubject, toggleTask, logTaskMinutes, rescheduleDemoTask }: TaskViewProps) {
   const router = useRouter();
   const utils = trpc.useUtils();
   const { width } = useWindowDimensions();
-  const isWideDesktop = width >= 1024;
+  const hydrated = useSyncExternalStore(
+    emptySubscribe,
+    () => true,
+    () => false,
+  );
+  const isWideDesktop = hydrated && width >= 1024;
   const todayKey = useMemo(() => toLocalDateKey(new Date()), []);
   const [selectedDate, setSelectedDate] = useState<string>(todayKey);
   const [filters, setFilters] = useState<StudentTaskFilters>(DEFAULT_STUDENT_TASK_FILTERS);

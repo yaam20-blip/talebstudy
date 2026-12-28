@@ -1,4 +1,4 @@
-import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
+import { createCipheriv, createDecipheriv, createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 
 const BASE32_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
 
@@ -190,6 +190,53 @@ export function verifyTotpCodeWithReplayGuard(
 export function resetMfaSecurityStateForTests(): void {
   usedTotpCodes.clear();
   mfaFailures.clear();
+}
+
+/* ============================================================================
+ * تشفير سر الـ TOTP قبل تخزينه في قاعدة البيانات (AES-256-GCM)
+ * متوافق عكسياً مع الأسرار القديمة المخزنة بترميز Base32 قبل الترقية.
+ * ========================================================================== */
+
+const MFA_ENC_PREFIX = "enc:v1:";
+
+function deriveMfaEncryptionKey(): Buffer {
+  const raw =
+    process.env.MFA_ENCRYPTION_KEY?.trim() ||
+    process.env.JWT_SECRET?.trim() ||
+    process.env.MANUS_JWT_SECRET?.trim() ||
+    "";
+  if (!raw && process.env.NODE_ENV === "production") {
+    throw new Error("MFA_ENCRYPTION_KEY or JWT_SECRET is required in production");
+  }
+  return createHash("sha256")
+    .update(`masari-mfa-aes256:${raw || "dev-local-mfa-fallback-key"}`, "utf8")
+    .digest();
+}
+
+export function encryptMfaSecret(plainSecret: string): string {
+  if (plainSecret.startsWith(MFA_ENC_PREFIX)) return plainSecret;
+  const key = deriveMfaEncryptionKey();
+  const iv = randomBytes(12);
+  const cipher = createCipheriv("aes-256-gcm", key, iv);
+  const encrypted = Buffer.concat([cipher.update(plainSecret, "utf8"), cipher.final()]);
+  const tag = cipher.getAuthTag();
+  return `${MFA_ENC_PREFIX}${iv.toString("base64")}:${tag.toString("base64")}:${encrypted.toString("base64")}`;
+}
+
+export function decryptMfaSecret(storedSecret: string): string {
+  if (!storedSecret.startsWith(MFA_ENC_PREFIX)) {
+    return storedSecret;
+  }
+  const parts = storedSecret.slice(MFA_ENC_PREFIX.length).split(":");
+  if (parts.length !== 3) {
+    throw new Error("Malformed encrypted MFA secret");
+  }
+  const [ivB64, tagB64, dataB64] = parts;
+  const key = deriveMfaEncryptionKey();
+  const decipher = createDecipheriv("aes-256-gcm", key, Buffer.from(ivB64, "base64"));
+  decipher.setAuthTag(Buffer.from(tagB64, "base64"));
+  const decrypted = Buffer.concat([decipher.update(Buffer.from(dataB64, "base64")), decipher.final()]);
+  return decrypted.toString("utf8");
 }
 
 export function generateRecoveryCodes(count = 6): string[] {

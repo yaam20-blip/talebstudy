@@ -3,6 +3,8 @@ import { afterEach, describe, expect, it } from "vitest";
 import {
   checkMfaLockout,
   clearMfaFailures,
+  decryptMfaSecret,
+  encryptMfaSecret,
   generateTotpCode,
   generateTotpSecret,
   MFA_MAX_FAILED_ATTEMPTS,
@@ -10,6 +12,13 @@ import {
   resetMfaSecurityStateForTests,
   verifyTotpCodeWithReplayGuard,
 } from "../server/_core/totp";
+import {
+  checkLoginLockout,
+  clearLoginFailures,
+  LOGIN_MAX_FAILED_ATTEMPTS,
+  recordLoginFailure,
+  resetLoginLockoutForTests,
+} from "../server/_core/local-auth";
 import { SimpleWsConnection } from "../server/_core/ws-server";
 import {
   getOrCreateLiveRoom,
@@ -56,6 +65,7 @@ function buildMaskedWsFrame(fin: boolean, opcode: number, payload: Buffer): Buff
 describe("Phase 1 Security Hardening: Policy, MFA, Uploads Quota, and RFC 6455 WS", () => {
   afterEach(() => {
     resetMfaSecurityStateForTests();
+    resetLoginLockoutForTests();
   });
 
   it("enforces strong password policy when enabled and allows standard passwords when disabled", () => {
@@ -142,5 +152,29 @@ describe("Phase 1 Security Hardening: Policy, MFA, Uploads Quota, and RFC 6455 W
 
   it("exposes safe per-user upload storage quota defaults", () => {
     expect(getMaxUserStorageBytes()).toBe(DEFAULT_MAX_USER_STORAGE_BYTES);
+  });
+
+  it("encrypts TOTP MFA secrets at rest with AES-256-GCM and remains backward-compatible with legacy plaintext", () => {
+    const plain = generateTotpSecret();
+    const encrypted = encryptMfaSecret(plain);
+    expect(encrypted.startsWith("enc:v1:")).toBe(true);
+    expect(encrypted).not.toContain(plain);
+    expect(decryptMfaSecret(encrypted)).toBe(plain);
+    // Legacy plaintext Base32 secret passes through cleanly
+    expect(decryptMfaSecret(plain)).toBe(plain);
+  });
+
+  it("locks an email account after 10 consecutive failed password logins and clears on success", () => {
+    const email = "Admin@Masari.Edu";
+    const t0 = 1_750_000_000_000;
+    for (let i = 1; i < LOGIN_MAX_FAILED_ATTEMPTS; i++) {
+      expect(recordLoginFailure(email, t0 + i * 1000).locked).toBe(false);
+    }
+    const tenth = recordLoginFailure(email, t0 + 10_000);
+    expect(tenth.locked).toBe(true);
+    expect(checkLoginLockout("admin@masari.edu", t0 + 11_000).locked).toBe(true);
+
+    clearLoginFailures(email);
+    expect(checkLoginLockout(email, t0 + 12_000).locked).toBe(false);
   });
 });

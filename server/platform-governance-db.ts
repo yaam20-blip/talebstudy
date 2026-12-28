@@ -23,6 +23,8 @@ import {
   checkMfaLockout,
   clearMfaFailures,
   consumeRecoveryCode,
+  decryptMfaSecret,
+  encryptMfaSecret,
   generateRecoveryCodes,
   generateTotpSecret,
   hashRecoveryCode,
@@ -87,6 +89,13 @@ export async function requirePlatformCapability(
     throw new TRPCError({
       code: "FORBIDDEN",
       message: "لا تملك صلاحية على مستوى إدارة المنصة لتنفيذ هذا الإجراء.",
+    });
+  }
+  const securityPolicy = await getRuntimeSecurityPolicy();
+  if (securityPolicy.requireMfaForSensitiveRoles && !ctx.mfaEnabled) {
+    throw new TRPCError({
+      code: "FORBIDDEN",
+      message: "سياسة الأمان تفرض تفعيل المصادقة الثنائية (MFA) قبل تنفيذ إجراءات قيادة المنصة. يرجى تفعيلها من الإعدادات أولاً.",
     });
   }
   return { userId: ctx.userId, platformRole: ctx.platformRole };
@@ -1426,6 +1435,7 @@ export async function beginMfaEnrollment(user: LearningUser) {
     });
   }
   const secret = generateTotpSecret();
+  const encryptedSecret = encryptMfaSecret(secret);
   const accountLabel = user.email || user.openId;
 
   await pool.query(
@@ -1433,7 +1443,7 @@ export async function beginMfaEnrollment(user: LearningUser) {
      SET mfa_secret = $2,
          updated_at = now()
      WHERE id = $1`,
-    [userId, secret],
+    [userId, encryptedSecret],
   );
 
   return {
@@ -1450,10 +1460,11 @@ export async function confirmMfaEnrollment(user: LearningUser, input: { code: st
     `SELECT mfa_secret AS "mfaSecret" FROM app_users WHERE id = $1 LIMIT 1`,
     [userId],
   );
-  const secret = res.rows[0]?.mfaSecret;
-  if (!secret) {
+  const storedSecret = res.rows[0]?.mfaSecret;
+  if (!storedSecret) {
     throw new TRPCError({ code: "BAD_REQUEST", message: "يرجى بدء إعداد المصادقة الثنائية أولاً لتوليد المفتاح السري." });
   }
+  const secret = decryptMfaSecret(storedSecret);
   if (!verifyTotpCode(secret, input.code)) {
     throw new TRPCError({ code: "BAD_REQUEST", message: "رمز التحقق غير صحيح أو منتهي الصلاحية. حاول برمز حديث من التطبيق." });
   }
@@ -1506,7 +1517,7 @@ export async function disableMfa(user: LearningUser, input: { code: string }) {
     return { disabled: true as const };
   }
 
-  const totpOk = verifyTotpCode(row.mfaSecret, input.code);
+  const totpOk = verifyTotpCode(decryptMfaSecret(row.mfaSecret), input.code);
   const rc = totpOk
     ? { matched: true, remainingHashes: row.mfaRecoveryHashes ?? [] }
     : consumeRecoveryCode(input.code, Array.isArray(row.mfaRecoveryHashes) ? row.mfaRecoveryHashes : []);
@@ -1572,7 +1583,7 @@ export async function verifyUserLoginMfa(
   if (!mfaCode || !mfaCode.trim()) {
     return { status: "required" };
   }
-  const totpResult = verifyTotpCodeWithReplayGuard(userId, row.mfaSecret, mfaCode);
+  const totpResult = verifyTotpCodeWithReplayGuard(userId, decryptMfaSecret(row.mfaSecret), mfaCode);
   if (totpResult.ok) {
     clearMfaFailures(userId);
     return { status: "verified" };
