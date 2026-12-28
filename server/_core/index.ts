@@ -17,11 +17,13 @@ import { createCorsMiddleware } from "./cors";
 import { clearLegacySessionCookie } from "./cookies";
 import { isValidCronSecret } from "./cron-auth";
 import { ENV } from "./env";
-import { captureServerException, serverLogger } from "./observability";
+import { captureServerException, installProcessErrorHandlers, serverLogger } from "./observability";
 import { sdk } from "./sdk";
 import { runNotificationWorker } from "../notification-worker";
 import { getNotificationPool } from "../notifications-db";
 import { attachLiveClassroomWebSocket } from "../live-classroom-ws";
+
+installProcessErrorHandlers();
 
 const BODY_LIMIT = "1mb";
 const SAFE_REQUEST_ID = /^[a-zA-Z0-9._-]{1,128}$/;

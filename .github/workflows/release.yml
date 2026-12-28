@@ -43,7 +43,12 @@ jobs:
         env:
           CSC_LINK: ${{ secrets.WIN_CSC_LINK }}
           CSC_KEY_PASSWORD: ${{ secrets.WIN_CSC_KEY_PASSWORD }}
-        run: pnpm desktop:build:win
+        run: |
+          if ("$env:CSC_LINK" -ne "") {
+            npm --prefix desktop run build:win:signed
+          } else {
+            pnpm desktop:build:win
+          }
 
       - name: Upload Windows release artifact
         uses: actions/upload-artifact@v4
@@ -57,3 +62,32 @@ jobs:
         with:
           files: desktop/release/*.exe
           generate_release_notes: true
+
+  build-android-eas:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    if: ${{ secrets.EXPO_TOKEN != '' }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9.12.0
+          run_install: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - uses: expo/expo-github-action@v8
+        with:
+          eas-version: latest
+          token: ${{ secrets.EXPO_TOKEN }}
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Trigger EAS Android production AAB build
+        run: eas build --platform android --profile production --non-interactive --no-wait

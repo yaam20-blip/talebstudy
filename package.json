@@ -16,6 +16,7 @@
     "start": "NODE_ENV=production node dist/index.js",
     "db:migrate:prod": "node dist/migrate.js",
     "verify:prod": "node scripts/verify-prod-readiness.mjs",
+    "verify:sentry": "tsx scripts/verify-sentry.ts",
     "check": "tsc --noEmit",
     "lint": "expo lint",
     "format": "prettier --write .",

@@ -116,3 +116,19 @@ export async function captureServerException(
     return false;
   }
 }
+
+let processHandlersInstalled = false;
+
+/**
+ * يلتقط الأخطاء غير المعالجة على مستوى عملية Node ويرسلها إلى Sentry والسجلات المنظمة.
+ */
+export function installProcessErrorHandlers(): void {
+  if (processHandlersInstalled) return;
+  processHandlersInstalled = true;
+  process.on("unhandledRejection", (reason) => {
+    void captureServerException(reason, { tags: { source: "unhandledRejection" } });
+  });
+  process.on("uncaughtException", (error) => {
+    void captureServerException(error, { tags: { source: "uncaughtException" } });
+  });
+}
