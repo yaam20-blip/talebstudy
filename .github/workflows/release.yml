@@ -80,31 +80,48 @@ jobs:
   build-android-eas:
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    if: ${{ secrets.EXPO_TOKEN != '' }}
 
     steps:
+      - name: Check EXPO_TOKEN availability
+        id: check_token
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+        run: |
+          if [ -n "$EXPO_TOKEN" ]; then
+            echo "has_token=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "has_token=false" >> "$GITHUB_OUTPUT"
+            echo "EXPO_TOKEN is not configured in repository secrets — skipping Android EAS build."
+          fi
+
       - uses: actions/checkout@v4
+        if: steps.check_token.outputs.has_token == 'true'
 
       - uses: pnpm/action-setup@v4
+        if: steps.check_token.outputs.has_token == 'true'
         with:
           version: 9.12.0
           run_install: false
 
       - uses: actions/setup-node@v4
+        if: steps.check_token.outputs.has_token == 'true'
         with:
           node-version: 22
           cache: pnpm
 
       - uses: expo/expo-github-action@v8
+        if: steps.check_token.outputs.has_token == 'true'
         with:
           eas-version: latest
           token: ${{ secrets.EXPO_TOKEN }}
 
       - name: Install dependencies
+        if: steps.check_token.outputs.has_token == 'true'
         run: pnpm install --frozen-lockfile
 
       - name: Trigger EAS Android build (APK or AAB)
+        if: steps.check_token.outputs.has_token == 'true'
         env:
-          EXPO_PUBLIC_API_BASE_URL: ${{ github.event.inputs.api_base_url || secrets.EXPO_PUBLIC_API_BASE_URL || '' }}
-          ANDROID_PROFILE: ${{ github.event.inputs.android_profile || 'production' }}
+          EXPO_PUBLIC_API_BASE_URL: ${{ inputs.api_base_url || secrets.EXPO_PUBLIC_API_BASE_URL || '' }}
+          ANDROID_PROFILE: ${{ inputs.android_profile || 'production' }}
         run: eas build --platform android --profile "$ANDROID_PROFILE" --non-interactive --no-wait
