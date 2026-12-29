@@ -142,15 +142,19 @@ function proxyApiToServer(req, res, targetBaseUrl) {
     const headers = { ...req.headers, host: target.host };
     delete headers.origin;
     delete headers.referer;
+    if (typeof headers.cookie === "string" && headers.cookie.includes("masari_proxy_host_")) {
+      headers.cookie = headers.cookie.replace(/masari_proxy_host_/g, "__Host-");
+    }
     const proxyReq = client.request(
       target,
       { method: req.method, headers },
       (proxyRes) => {
         const outHeaders = { ...proxyRes.headers };
-        // تطبيع كوكيز الجلسة القادمة من خادم HTTPS لتعمل بسلاسة على وكيل 127.0.0.1 المحلي (نفس الأصل)
+        // تطبيع كوكيز الجلسة القادمة من خادم HTTPS (بما فيها __Host-) لتعمل بسلاسة على وكيل 127.0.0.1 المحلي
         if (Array.isArray(outHeaders["set-cookie"])) {
           outHeaders["set-cookie"] = outHeaders["set-cookie"].map((cookieStr) =>
             String(cookieStr)
+              .replace(/^__Host-/i, "masari_proxy_host_")
               .replace(/;\s*Domain=[^;]+/gi, "")
               .replace(/;\s*Secure/gi, "")
               .replace(/;\s*SameSite=None/gi, "; SameSite=Lax"),
@@ -197,6 +201,9 @@ function proxyUpgradeToServer(req, clientSocket, head, targetBaseUrl) {
     upstream.on("connect", () => {
       const headerLines = [`${req.method || "GET"} ${target.pathname}${target.search} HTTP/1.1`];
       const headers = { ...req.headers, host: target.host, origin: target.origin };
+      if (typeof headers.cookie === "string" && headers.cookie.includes("masari_proxy_host_")) {
+        headers.cookie = headers.cookie.replace(/masari_proxy_host_/g, "__Host-");
+      }
       for (const [k, v] of Object.entries(headers)) {
         if (v === undefined) continue;
         if (Array.isArray(v)) {
