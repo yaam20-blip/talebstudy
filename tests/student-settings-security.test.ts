@@ -72,9 +72,13 @@ describe.skipIf(!hasTestDb)("Student account security guards & Admin MFA reset",
 
     await pool.query(
       `INSERT INTO school_memberships (school_id, user_id, role, active, admin_sub_role)
-       VALUES ($1, $2, 'school_admin', true, 'principal'),
-              ($1, $3, 'student', true, NULL)`,
-      [schoolId, adminUser.id, studentUser.id],
+       VALUES ($1, $2, 'school_admin', true, 'principal')`,
+      [schoolId, adminUser.id],
+    );
+    await pool.query(
+      `INSERT INTO school_memberships (school_id, user_id, role, active)
+       VALUES ($1, $2, 'student', true)`,
+      [schoolId, studentUser.id],
     );
 
     const adminCaller = makeCaller(adminUser);
