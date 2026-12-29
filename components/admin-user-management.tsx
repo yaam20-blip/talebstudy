@@ -66,6 +66,7 @@ export function AdminUserManagementCenter({ schoolId }: { schoolId: string }) {
   const [profileUserId, setProfileUserId] = useState<string | null>(null);
   const [transferClassId, setTransferClassId] = useState<string | null>(null);
   const [resetTempPass, setResetTempPass] = useState<string | null>(null);
+  const [profileNotice, setProfileNotice] = useState<{ kind: "error" | "success"; text: string } | null>(null);
   const [editSubRole, setEditSubRole] = useState<AdminSubRole>("principal");
   const [editCustomRoleId, setEditCustomRoleId] = useState<string | null>(null);
 
@@ -575,7 +576,14 @@ export function AdminUserManagementCenter({ schoolId }: { schoolId: string }) {
           <View style={styles.modalSheet}>
             <View style={styles.headerRow}>
               <Text style={styles.title}>الملف الشخصي والتحكم بالحساب</Text>
-              <Pressable onPress={() => setProfileUserId(null)} style={styles.outlineMiniBtn}>
+              <Pressable
+                onPress={() => {
+                  setProfileUserId(null);
+                  setResetTempPass(null);
+                  setProfileNotice(null);
+                }}
+                style={styles.outlineMiniBtn}
+              >
                 <Text style={styles.outlineMiniText}>إغلاق</Text>
               </Pressable>
             </View>
@@ -602,22 +610,28 @@ export function AdminUserManagementCenter({ schoolId }: { schoolId: string }) {
                 {/* إجراءات الحساب والأمان */}
                 <View style={styles.rowGap}>
                   <Pressable
+                    disabled={statusMutation.isPending}
                     onPress={async () => {
                       const next: AccountStatus =
                         profileQuery.data!.user.accountStatus === "active" ? "suspended" : "active";
+                      setProfileNotice(null);
                       try {
                         await statusMutation.mutateAsync({
                           schoolId,
                           userIds: [profileQuery.data!.user.userId],
                           status: next,
                         });
-                        setBanner(`تم تحديث حالة الحساب إلى ${ACCOUNT_STATUS_META[next].label}.`);
+                        const msg = `تم تحديث حالة الحساب إلى ${ACCOUNT_STATUS_META[next].label}.`;
+                        setBanner(msg);
+                        setProfileNotice({ kind: "success", text: msg });
                         await refreshAll();
                       } catch (err) {
-                        setBanner(err instanceof Error ? err.message : "تعذر تغيير حالة الحساب.");
+                        const msg = err instanceof Error ? err.message : "تعذر تغيير حالة الحساب.";
+                        setBanner(msg);
+                        setProfileNotice({ kind: "error", text: msg });
                       }
                     }}
-                    style={styles.outlineMiniBtn}
+                    style={[styles.outlineMiniBtn, statusMutation.isPending && { opacity: 0.6 }]}
                   >
                     <Text
                       style={[
@@ -629,29 +643,76 @@ export function AdminUserManagementCenter({ schoolId }: { schoolId: string }) {
                     </Text>
                   </Pressable>
                   <Pressable
+                    disabled={resetPwdMutation.isPending}
                     onPress={async () => {
-                      const res = await resetPwdMutation.mutateAsync({
-                        schoolId,
-                        userId: profileQuery.data!.user.userId,
-                        forceChangeOnLogin: true,
-                      });
-                      setResetTempPass(res.temporaryPassword);
-                      await refreshAll();
+                      setProfileNotice(null);
+                      setResetTempPass(null);
+                      try {
+                        const res = await resetPwdMutation.mutateAsync({
+                          schoolId,
+                          userId: profileQuery.data!.user.userId,
+                          forceChangeOnLogin: true,
+                        });
+                        setResetTempPass(res.temporaryPassword);
+                        setProfileNotice({
+                          kind: "success",
+                          text: "تمت إعادة تعيين كلمة المرور بنجاح وإلغاء الجلسات السابقة.",
+                        });
+                        await refreshAll();
+                      } catch (err) {
+                        const msg = err instanceof Error ? err.message : "تعذر إعادة تعيين كلمة المرور.";
+                        setBanner(msg);
+                        setProfileNotice({ kind: "error", text: msg });
+                      }
                     }}
-                    style={styles.outlineMiniBtn}
+                    style={[styles.outlineMiniBtn, resetPwdMutation.isPending && { opacity: 0.6 }]}
                   >
-                    <Text style={styles.outlineMiniText}>إعادة تعيين كلمة المرور</Text>
+                    <Text style={styles.outlineMiniText}>
+                      {resetPwdMutation.isPending ? "جارٍ إعادة التعيين..." : "إعادة تعيين كلمة المرور"}
+                    </Text>
                   </Pressable>
                   <Pressable
+                    disabled={revokeMutation.isPending}
                     onPress={async () => {
-                      await revokeMutation.mutateAsync({ schoolId, userId: profileQuery.data!.user.userId });
-                      setBanner("تم إلغاء جميع الجلسات النشطة لهذا المستخدم.");
+                      setProfileNotice(null);
+                      try {
+                        await revokeMutation.mutateAsync({ schoolId, userId: profileQuery.data!.user.userId });
+                        const msg = "تم إلغاء جميع الجلسات النشطة لهذا المستخدم.";
+                        setBanner(msg);
+                        setProfileNotice({ kind: "success", text: msg });
+                      } catch (err) {
+                        const msg = err instanceof Error ? err.message : "تعذر إلغاء جلسات المستخدم.";
+                        setBanner(msg);
+                        setProfileNotice({ kind: "error", text: msg });
+                      }
                     }}
-                    style={styles.outlineMiniBtn}
+                    style={[styles.outlineMiniBtn, revokeMutation.isPending && { opacity: 0.6 }]}
                   >
-                    <Text style={[styles.outlineMiniText, { color: orange }]}>إلغاء الجلسات</Text>
+                    <Text style={[styles.outlineMiniText, { color: orange }]}>
+                      {revokeMutation.isPending ? "جارٍ الإلغاء..." : "إلغاء الجلسات"}
+                    </Text>
                   </Pressable>
                 </View>
+
+                {profileNotice ? (
+                  <View
+                    style={[
+                      styles.credBanner,
+                      profileNotice.kind === "error"
+                        ? { backgroundColor: "#FEF3F2", borderColor: "#FECDCA" }
+                        : { backgroundColor: "#ECFDF3", borderColor: "#ABEFC6" },
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.credTitle,
+                        { color: profileNotice.kind === "error" ? red : green },
+                      ]}
+                    >
+                      {profileNotice.text}
+                    </Text>
+                  </View>
+                ) : null}
 
                 {resetTempPass ? (
                   <View style={styles.credBanner}>
