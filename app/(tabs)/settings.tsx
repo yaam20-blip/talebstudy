@@ -53,6 +53,15 @@ export default function NotificationSettingsScreen() {
   }>({});
   const [message, setMessage] = useState("يمكنك تخصيص التنبيهات من هذه الشاشة.");
   const meQuery = trpc.auth.me.useQuery(undefined, { retry: false });
+  const roleProfileQuery = trpc.roles.profile.useQuery(undefined, {
+    enabled: Boolean(meQuery.data),
+    retry: false,
+  });
+  const userRoles = roleProfileQuery.data?.roles ?? [];
+  const isStudentOnly =
+    userRoles.includes("student") &&
+    !userRoles.some((r) => r !== "student") &&
+    !roleProfileQuery.data?.platformRole;
   const preferencesQuery = trpc.notifications.getPreferences.useQuery(undefined, {
     enabled: Boolean(meQuery.data),
     retry: false,
@@ -242,17 +251,17 @@ export default function NotificationSettingsScreen() {
           </View>
         </View>
 
-        {meQuery.data ? <MfaSecurityCard /> : null}
+        {meQuery.data && (!isStudentOnly || roleProfileQuery.data?.mfaEnabled) ? <MfaSecurityCard /> : null}
 
         {!meQuery.data ? (
           <Pressable
             onPress={() => router.push("/login" as Href)}
             style={styles.loginCardBtn}
             accessibilityRole="button"
-            accessibilityLabel="تسجيل الدخول أو إنشاء حساب"
+            accessibilityLabel="تسجيل الدخول"
           >
             <MaterialIcons name="login" size={19} color="#fff" />
-            <Text style={styles.primaryText}>تسجيل الدخول أو إنشاء حساب</Text>
+            <Text style={styles.primaryText}>تسجيل الدخول</Text>
           </Pressable>
         ) : null}
 
@@ -396,35 +405,37 @@ export default function NotificationSettingsScreen() {
 
         {meQuery.data ? (
           <>
-            <View style={styles.card}>
-              <Text style={styles.cardTitle}>الانضمام إلى مدرسة برمز دعوة</Text>
-              <Text style={styles.cardHint}>أدخل الرمز الذي حصلت عليه من إدارة المدرسة للانضمام الفوري</Text>
-              <TextInput
-                value={inviteCode}
-                onChangeText={setInviteCode}
-                placeholder="مثال: ABCD-2345"
-                placeholderTextColor="#8B9BB0"
-                autoCapitalize="characters"
-                autoCorrect={false}
-                textAlign="right"
-                style={styles.passwordInput}
-              />
-              <Pressable
-                onPress={handleRedeemInvite}
-                disabled={redeemInviteMutation.isPending || inviteCode.trim().length < 6}
-                style={[
-                  styles.primary,
-                  { marginTop: 10, paddingVertical: 11 },
-                  (redeemInviteMutation.isPending || inviteCode.trim().length < 6) && { opacity: 0.6 },
-                ]}
-                accessibilityRole="button"
-              >
-                <MaterialIcons name="vpn-key" size={18} color="#fff" />
-                <Text style={styles.primaryText}>
-                  {redeemInviteMutation.isPending ? "جارٍ الانضمام..." : "تفعيل رمز الدعوة"}
-                </Text>
-              </Pressable>
-            </View>
+            {!isStudentOnly ? (
+              <View style={styles.card}>
+                <Text style={styles.cardTitle}>الانضمام إلى مدرسة برمز دعوة</Text>
+                <Text style={styles.cardHint}>أدخل الرمز الذي حصلت عليه من إدارة المدرسة للانضمام الفوري</Text>
+                <TextInput
+                  value={inviteCode}
+                  onChangeText={setInviteCode}
+                  placeholder="مثال: ABCD-2345"
+                  placeholderTextColor="#8B9BB0"
+                  autoCapitalize="characters"
+                  autoCorrect={false}
+                  textAlign="right"
+                  style={styles.passwordInput}
+                />
+                <Pressable
+                  onPress={handleRedeemInvite}
+                  disabled={redeemInviteMutation.isPending || inviteCode.trim().length < 6}
+                  style={[
+                    styles.primary,
+                    { marginTop: 10, paddingVertical: 11 },
+                    (redeemInviteMutation.isPending || inviteCode.trim().length < 6) && { opacity: 0.6 },
+                  ]}
+                  accessibilityRole="button"
+                >
+                  <MaterialIcons name="vpn-key" size={18} color="#fff" />
+                  <Text style={styles.primaryText}>
+                    {redeemInviteMutation.isPending ? "جارٍ الانضمام..." : "تفعيل رمز الدعوة"}
+                  </Text>
+                </Pressable>
+              </View>
+            ) : null}
 
             {showChangePassword ? (
               <View style={styles.card}>
@@ -496,7 +507,11 @@ export default function NotificationSettingsScreen() {
               </Text>
             </Pressable>
 
-            {confirmDelete ? (
+            {isStudentOnly ? (
+              <Text style={[styles.cardHint, { textAlign: "center", marginTop: 6 }]}>
+                حساب الطالب مُدار عبر إدارة المدرسة — لطلب تعديل الصف أو إيقاف الحساب يرجى التواصل مع الإدارة.
+              </Text>
+            ) : confirmDelete ? (
               <View style={styles.dangerCard}>
                 <Text style={styles.dangerTitle}>تأكيد حذف الحساب نهائيًا</Text>
                 <Text style={styles.dangerHint}>

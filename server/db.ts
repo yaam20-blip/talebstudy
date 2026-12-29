@@ -342,6 +342,22 @@ export async function deleteUserAccount(openId: string): Promise<{ deleted: true
       return { deleted: true, mode: "hard" };
     }
 
+    // منع الطالب في المنصة المدرسية الخاصة من حذف حسابه وسجلاته الدراسية ذاتياً.
+    const studentOnlyCheck = await client.query<{ isStudentOnly: boolean }>(
+      `SELECT (
+         EXISTS (SELECT 1 FROM school_memberships WHERE user_id = $1 AND role = 'student' AND active = true)
+         AND NOT EXISTS (SELECT 1 FROM school_memberships WHERE user_id = $1 AND role <> 'student' AND active = true)
+         AND (SELECT platform_role FROM app_users WHERE id = $1) IS NULL
+       ) AS "isStudentOnly"`,
+      [userId],
+    );
+    if (studentOnlyCheck.rows[0]?.isStudentOnly) {
+      throw new TRPCError({
+        code: "FORBIDDEN",
+        message: "لا يُسمح لحساب الطالب بحذف حسابه ذاتياً في المنصة المدرسية الخاصة. يرجى التواصل مع إدارة المدرسة.",
+      });
+    }
+
     // منع حذف آخر مدير نشط لمدرسة ما زال بها أعضاء نشطون آخرون.
     const soleAdmin = await client.query<{ schoolId: string }>(
       `SELECT sm.school_id AS "schoolId"

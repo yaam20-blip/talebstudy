@@ -102,6 +102,7 @@ export function AdminUserManagementCenter({ schoolId }: { schoolId: string }) {
   const updateMutation = trpc.userManagement.update.useMutation();
   const statusMutation = trpc.userManagement.setStatus.useMutation();
   const resetPwdMutation = trpc.userManagement.resetPassword.useMutation();
+  const resetMfaMutation = trpc.userManagement.resetMfa.useMutation();
   const revokeMutation = trpc.userManagement.revokeSessions.useMutation();
   const transferMutation = trpc.userManagement.transferStudentClass.useMutation();
   const exportMutation = trpc.userManagement.exportCsv.useMutation();
@@ -669,6 +670,31 @@ export function AdminUserManagementCenter({ schoolId }: { schoolId: string }) {
                   >
                     <Text style={styles.outlineMiniText}>
                       {resetPwdMutation.isPending ? "جارٍ إعادة التعيين..." : "إعادة تعيين كلمة المرور"}
+                    </Text>
+                  </Pressable>
+                  <Pressable
+                    disabled={resetMfaMutation.isPending}
+                    onPress={async () => {
+                      setProfileNotice(null);
+                      try {
+                        await resetMfaMutation.mutateAsync({
+                          schoolId,
+                          userId: profileQuery.data!.user.userId,
+                        });
+                        const msg = "تمت إعادة ضبط المصادقة متعددة العوامل (MFA) لهذا المستخدم بنجاح.";
+                        setBanner(msg);
+                        setProfileNotice({ kind: "success", text: msg });
+                        await refreshAll();
+                      } catch (err) {
+                        const msg = err instanceof Error ? err.message : "تعذر إعادة ضبط MFA للمستخدم.";
+                        setBanner(msg);
+                        setProfileNotice({ kind: "error", text: msg });
+                      }
+                    }}
+                    style={[styles.outlineMiniBtn, resetMfaMutation.isPending && { opacity: 0.6 }]}
+                  >
+                    <Text style={styles.outlineMiniText}>
+                      {resetMfaMutation.isPending ? "جارٍ ضبط MFA..." : "إعادة ضبط MFA"}
                     </Text>
                   </Pressable>
                   <Pressable

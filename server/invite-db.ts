@@ -271,6 +271,34 @@ export async function redeemSchoolInviteCode(
     }
 
     const alreadyMember = wasActiveMember && wasInClass;
+
+    // منع تصعيد الصلاحيات: لا يُسمح لحساب الطالب المرتبط بمدرسة بتفعيل رموز دعوة لأدوار أو صفوف أخرى.
+    if (!alreadyMember) {
+      const callerRolesRes = await client.query<{ roles: string[]; platformRole: string | null }>(
+        `SELECT
+           COALESCE(array_agg(DISTINCT sm.role::text) FILTER (WHERE sm.active = true), ARRAY[]::text[]) AS roles,
+           MAX(au.platform_role) AS "platformRole"
+         FROM app_users au
+         LEFT JOIN school_memberships sm ON sm.user_id = au.id
+         WHERE au.id = $1
+         GROUP BY au.id`,
+        [appUserId],
+      );
+      const callerRoles = callerRolesRes.rows[0]?.roles ?? [];
+      const callerPlatformRole = callerRolesRes.rows[0]?.platformRole ?? null;
+      const isStudentOnlyAccount =
+        callerRoles.includes("student") &&
+        !callerRoles.some((r) => r !== "student") &&
+        !callerPlatformRole;
+      if (isStudentOnlyAccount) {
+        throw new TRPCError({
+          code: "FORBIDDEN",
+          message:
+            "لا يُسمح لحساب الطالب بترقية صلاحياته أو استخدام رموز الدعوة. يتم تعديل الأدوار والصفوف عبر إدارة المدرسة فقط.",
+        });
+      }
+    }
+
     if (!alreadyMember && invite.usesCount >= invite.maxUses) {
       throw new TRPCError({ code: "BAD_REQUEST", message: "بلغ رمز الدعوة الحد الأقصى للاستخدام." });
     }

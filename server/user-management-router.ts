@@ -12,6 +12,7 @@ import {
   listSchoolUsersDirectory,
   manageParentStudentRelation,
   previewBulkUsersImport,
+  resetManagedUserMfa,
   resetManagedUserPassword,
   revokeManagedUserSessions,
   setManagedAccountsStatus,
@@ -139,6 +140,10 @@ export const userManagementRouter = router({
       }),
     )
     .mutation(({ ctx, input }) => resetManagedUserPassword(ctx.user, input)),
+
+  resetMfa: schoolScopedProcedure("user_management", "manage")
+    .input(z.object({ schoolId: uuid, userId: uuid }))
+    .mutation(({ ctx, input }) => resetManagedUserMfa(ctx.user, input)),
 
   revokeSessions: schoolScopedProcedure("user_management", "manage")
     .input(z.object({ schoolId: uuid, userId: uuid }))

@@ -834,6 +834,37 @@ export async function resetManagedUserPassword(
   return { userId: input.userId, temporaryPassword: rawPassword };
 }
 
+export async function resetManagedUserMfa(
+  user: LearningUser,
+  input: { schoolId: string; userId: string },
+) {
+  const { actorId } = await requireUserManager(user, input.schoolId, "manage");
+  await assertTargetsBelongToSchool(input.schoolId, [input.userId]);
+  const res = await getNotificationPool().query<{ id: string }>(
+    `UPDATE app_users
+     SET mfa_enabled = false,
+         mfa_secret = NULL,
+         mfa_recovery_hashes = '[]'::jsonb,
+         updated_at = now()
+     WHERE id = $1
+     RETURNING id`,
+    [input.userId],
+  );
+  if (!res.rows[0]) {
+    throw new TRPCError({ code: "NOT_FOUND", message: "المستخدم غير موجود." });
+  }
+  await writeAuditLog({
+    schoolId: input.schoolId,
+    actorOpenId: user.openId,
+    actorUserId: actorId,
+    action: "user.mfa_reset",
+    targetType: "user",
+    targetId: input.userId,
+    after: { mfaEnabled: false },
+  });
+  return { userId: input.userId, mfaReset: true };
+}
+
 export async function revokeManagedUserSessions(
   user: LearningUser,
   input: { schoolId: string; userId: string },

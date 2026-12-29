@@ -58,8 +58,8 @@ export const appRouter = router({
       } as const;
     }),
     deleteAccount: protectedProcedure.mutation(async ({ ctx }) => {
-      await sdk.revokeRequestSession(ctx.req).catch(() => undefined);
       const result = await deleteUserAccount(ctx.user.openId);
+      await sdk.revokeRequestSession(ctx.req).catch(() => undefined);
       const cookieOptions = getSessionCookieOptions(ctx.req);
       ctx.res.clearCookie(getSessionCookieName(ctx.req), {
         ...cookieOptions,
