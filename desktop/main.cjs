@@ -33,17 +33,32 @@ const MIME_TYPES = {
   ".wasm": "application/wasm",
 };
 
+function getBundledApiBaseUrl() {
+  try {
+    const distDir = getEmbeddedDistDir();
+    if (!distDir) return "";
+    const runtimeFile = path.join(distDir, "desktop-runtime.json");
+    if (!fs.existsSync(runtimeFile)) return "";
+    const parsed = JSON.parse(fs.readFileSync(runtimeFile, "utf8"));
+    return typeof parsed.apiBaseUrl === "string" ? parsed.apiBaseUrl.trim().replace(/\/+$/, "") : "";
+  } catch {
+    return "";
+  }
+}
+
 function loadConfig() {
+  const defaultMode = getEmbeddedDistDir() ? "embedded" : "server";
+  const defaultUrl = getBundledApiBaseUrl() || DEFAULT_SERVER_URL;
   try {
     const raw = fs.readFileSync(CONFIG_FILE(), "utf8");
     const parsed = JSON.parse(raw);
     return {
-      serverUrl: typeof parsed.serverUrl === "string" && parsed.serverUrl.trim() ? parsed.serverUrl.trim() : DEFAULT_SERVER_URL,
-      mode: parsed.mode === "embedded" ? "embedded" : "server",
+      serverUrl: typeof parsed.serverUrl === "string" && parsed.serverUrl.trim() ? parsed.serverUrl.trim() : defaultUrl,
+      mode: parsed.mode === "embedded" || parsed.mode === "server" ? parsed.mode : defaultMode,
       bounds: parsed.bounds && typeof parsed.bounds === "object" ? parsed.bounds : null,
     };
   } catch {
-    return { serverUrl: DEFAULT_SERVER_URL, mode: "server", bounds: null };
+    return { serverUrl: defaultUrl, mode: defaultMode, bounds: null };
   }
 }
 
@@ -153,10 +168,11 @@ function proxyApiToServer(req, res, targetBaseUrl) {
 
 function resolveEmbeddedApiTarget() {
   const cfg = loadConfig();
-  const configured = cfg.serverUrl || DEFAULT_SERVER_URL;
-  return /^http:\/\/(localhost|127\.0\.0\.1):8081\/?$/i.test(configured)
-    ? DEFAULT_LOCAL_API_URL
-    : configured;
+  const configured = cfg.serverUrl || "";
+  if (configured && !/^http:\/\/(localhost|127\.0\.0\.1):8081\/?$/i.test(configured)) {
+    return configured;
+  }
+  return getBundledApiBaseUrl() || DEFAULT_LOCAL_API_URL;
 }
 
 function proxyUpgradeToServer(req, clientSocket, head, targetBaseUrl) {
@@ -298,11 +314,12 @@ async function navigateToAppPath(routePath = "/") {
   if (!mainWindow) return;
   let cfg = loadConfig();
 
-  // إذا كان المستخدم عالقاً في الوضع المدمج بينما الخادم الحقيقي يعمل الآن، نعيد ربطه تلقائياً بالخادم الحي
-  if (cfg.mode === "embedded") {
-    const serverUp = await probeServerReady(cfg.serverUrl || DEFAULT_SERVER_URL);
-    if (serverUp) {
-      cfg = saveConfig({ mode: "server" });
+  // إذا كان التطبيق مضبوطاً على خادم تطوير محلي متوقف (localhost:8081)، نتحقق فعلياً قبل loadURL
+  // لتجنب تحميل HTML قديم من كاش Service Worker ثم فشل تحميل الحزم (AsyncRequireError).
+  if (cfg.mode === "server" && /^http:\/\/(localhost|127\.0\.0\.1):8081\/?$/i.test(cfg.serverUrl || "")) {
+    const devUp = await probeServerReady(cfg.serverUrl, 1200);
+    if (!devUp && getEmbeddedDistDir()) {
+      cfg = saveConfig({ mode: "embedded", serverUrl: getBundledApiBaseUrl() || DEFAULT_LOCAL_API_URL });
     }
   }
 

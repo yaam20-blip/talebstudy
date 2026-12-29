@@ -72,4 +72,10 @@ if (!fs.existsSync(path.join(srcWebBuild, "index.html"))) {
 }
 fs.rmSync(destWebDist, { recursive: true, force: true });
 fs.cpSync(srcWebBuild, destWebDist, { recursive: true });
-console.log(`[desktop] copied web-build -> desktop/web-dist`);
+const bundledApiBaseUrl = (process.env.EXPO_PUBLIC_API_BASE_URL || process.env.MASARI_API_URL || "").trim().replace(/\/+$/, "");
+fs.writeFileSync(
+  path.join(destWebDist, "desktop-runtime.json"),
+  JSON.stringify({ apiBaseUrl: bundledApiBaseUrl }, null, 2) + "\n",
+  "utf8",
+);
+console.log(`[desktop] copied web-build -> desktop/web-dist (apiBaseUrl=${bundledApiBaseUrl || "default"})`);
