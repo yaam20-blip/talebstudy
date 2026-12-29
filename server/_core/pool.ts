@@ -3,9 +3,9 @@ import { TRPCError } from "@trpc/server";
 
 export function readDatabaseConnectionString(): string {
   return (
-    process.env.SUPABASE_DATABASE_URL ??
-    process.env.POSTGRES_DATABASE_URL ??
-    process.env.DATABASE_URL ??
+    process.env.SUPABASE_DATABASE_URL?.trim() ||
+    process.env.POSTGRES_DATABASE_URL?.trim() ||
+    process.env.DATABASE_URL?.trim() ||
     ""
   );
 }
@@ -22,9 +22,14 @@ export function getDbPool(): pg.Pool {
     throw new TRPCError({ code: "PRECONDITION_FAILED", message: "خادم PostgreSQL غير مهيأ بعد." });
   }
   if (!sharedPool) {
+    const isInternalPrivateNetwork = /\.railway\.internal\b/i.test(connectionString);
     const useSsl =
-      /supabase|neon|render|railway|koyeb|sslmode=require/i.test(connectionString) ||
-      process.env.PG_SSL === "true";
+      process.env.PG_SSL === "false"
+        ? false
+        : process.env.PG_SSL === "true"
+          ? true
+          : !isInternalPrivateNetwork &&
+            /supabase|neon|render|railway|rlwy\.net|koyeb|sslmode=require/i.test(connectionString);
     sharedPool = new pg.Pool({
       connectionString,
       max: Number(process.env.PG_POOL_MAX ?? 10),
