@@ -44,8 +44,10 @@ describe.skipIf(!hasTestDb)("phase 9: school invite codes & password reset (Post
   let baseUrl = "";
   let closeServer: (() => Promise<void>) | null = null;
   const createdInviteIds: string[] = [];
+  const prevAllowPublicReg = process.env.ALLOW_PUBLIC_REGISTRATION;
 
   beforeAll(async () => {
+    process.env.ALLOW_PUBLIC_REGISTRATION = "true";
     const pool = getNotificationPool();
     const school = await pool.query<{ id: string }>(
       `SELECT id FROM schools WHERE code = 'phase6-test-school' LIMIT 1`,
@@ -72,6 +74,8 @@ describe.skipIf(!hasTestDb)("phase 9: school invite codes & password reset (Post
   });
 
   afterAll(async () => {
+    if (prevAllowPublicReg === undefined) delete process.env.ALLOW_PUBLIC_REGISTRATION;
+    else process.env.ALLOW_PUBLIC_REGISTRATION = prevAllowPublicReg;
     if (closeServer) {
       await closeServer();
     }

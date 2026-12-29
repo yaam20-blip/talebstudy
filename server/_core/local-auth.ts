@@ -153,8 +153,21 @@ function formatPublicUser(user: {
   };
 }
 
+export function isPublicRegistrationAllowed(): boolean {
+  return process.env.ALLOW_PUBLIC_REGISTRATION === "true";
+}
+
 export function registerLocalAuthRoutes(app: Express) {
   app.post("/api/auth/register", async (req: Request, res: Response) => {
+    if (!isPublicRegistrationAllowed()) {
+      res.status(403).json({
+        error: "registration_disabled",
+        message:
+          "التسجيل الذاتي العام معطّل في منصة مدارس شام اليمن الحديثة الخاصة. يرجى التواصل مع إدارة المدرسة لإنشاء وتفعيل حسابك.",
+      });
+      return;
+    }
+
     const parsed = registerSchema.safeParse(req.body);
     if (!parsed.success) {
       res.status(400).json({
@@ -256,10 +269,18 @@ export function registerLocalAuthRoutes(app: Express) {
          FROM app_users WHERE id = $1 LIMIT 1`,
         [record.id],
       );
-      if (statusCheck.rows[0]?.accountStatus === "suspended") {
+      const accountStatus = statusCheck.rows[0]?.accountStatus ?? "active";
+      if (accountStatus === "suspended") {
         res.status(403).json({
           error: "account_suspended",
           message: "تم إيقاف هذا الحساب من قِبل إدارة المدرسة. يرجى التواصل مع الإدارة لإعادة التفعيل.",
+        });
+        return;
+      }
+      if (accountStatus === "pending_activation") {
+        res.status(403).json({
+          error: "account_pending_activation",
+          message: "هذا الحساب بانتظار التفعيل من قِبل إدارة المدرسة. يرجى التواصل مع الإدارة.",
         });
         return;
       }

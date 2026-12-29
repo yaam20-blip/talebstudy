@@ -10,6 +10,7 @@ import { isAllowedRedirectUri, signOAuthState, verifyOAuthState } from "./oauth-
 import { sdk } from "./sdk";
 import { getNotificationPool } from "../notifications-db";
 import { verifyUserLoginMfa } from "../platform-governance-db";
+import { isPublicRegistrationAllowed } from "./local-auth";
 import { checkLoginPlatformAndTenantAccess } from "../tenant-guards";
 
 /**
@@ -25,8 +26,12 @@ async function checkOAuthLoginAllowed(
     `SELECT COALESCE(account_status, 'active') AS "accountStatus" FROM app_users WHERE id = $1 LIMIT 1`,
     [user.id],
   );
-  if (statusRes.rows[0]?.accountStatus === "suspended") {
+  const accountStatus = statusRes.rows[0]?.accountStatus ?? "active";
+  if (accountStatus === "suspended") {
     return { ok: false, status: 403, error: "account_suspended" };
+  }
+  if (accountStatus === "pending_activation") {
+    return { ok: false, status: 403, error: "account_pending_activation" };
   }
   const tenant = await checkLoginPlatformAndTenantAccess(user.id);
   if (!tenant.allowed) return { ok: false, status: 403, error: tenant.error };
@@ -68,6 +73,14 @@ async function syncUser(userInfo: {
     throw new Error("openId missing from user info");
   }
 
+  // في المنصة الخاصة لا ننشئ حسابات جديدة تلقائياً للزوار عبر OAuth — يُسمح فقط للحسابات المعتمدة مسبقاً من الإدارة
+  if (!isPublicRegistrationAllowed()) {
+    const existing = await getUserByOpenId(userInfo.openId);
+    if (!existing) {
+      return null;
+    }
+  }
+
   const lastSignedIn = new Date();
   await upsertUser({
     openId: userInfo.openId,
@@ -97,7 +110,8 @@ function buildUserResponse(
         email?: string | null;
         loginMethod?: string | null;
         lastSignedIn?: Date | null;
-      },
+      }
+    | null,
 ) {
   return {
     id: (user as any)?.id ?? null,

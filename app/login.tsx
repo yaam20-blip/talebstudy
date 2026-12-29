@@ -28,7 +28,7 @@ const navy = "#102A5C";
 const sky = "#8A6200";
 const danger = "#B42318";
 
-type AuthMode = "login" | "register" | "reset";
+type AuthMode = "login" | "reset";
 
 export default function LoginScreen() {
   const router = useRouter();
@@ -41,7 +41,6 @@ export default function LoginScreen() {
   );
   const portal = ROLE_PORTALS[selectedPortal];
   const [mode, setMode] = useState<AuthMode>("login");
-  const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [mfaRequired, setMfaRequired] = useState(false);
@@ -124,25 +123,14 @@ export default function LoginScreen() {
       setError("يرجى إدخال البريد الإلكتروني وكلمة المرور.");
       return;
     }
-    if (mode === "register" && name.trim().length < 2) {
-      setError("يرجى إدخال الاسم الكامل (حرفان على الأقل).");
-      return;
-    }
-    if (mode === "register" && password.length < 8) {
-      setError("كلمة المرور يجب أن لا تقل عن 8 أحرف.");
-      return;
-    }
 
     setLoading(true);
     try {
-      const result =
-        mode === "register"
-          ? await Api.registerWithEmail({ name: name.trim(), email: trimmedEmail, password })
-          : await Api.loginWithEmail({
-              email: trimmedEmail,
-              password,
-              mfaCode: mfaRequired && mfaCode.trim() ? mfaCode.trim() : undefined,
-            });
+      const result = await Api.loginWithEmail({
+        email: trimmedEmail,
+        password,
+        mfaCode: mfaRequired && mfaCode.trim() ? mfaCode.trim() : undefined,
+      });
 
       if (Platform.OS !== "web" && result.sessionToken) {
         await Auth.setSessionToken(result.sessionToken);
@@ -234,69 +222,24 @@ export default function LoginScreen() {
               <View style={{ flex: 1 }}>
                 <Text style={[styles.schoolEyebrow, { color: brand.accentColor }]}>{brand.displayName}</Text>
                 <Text style={styles.title}>
-                  {mode === "login"
-                    ? `دخول ${portal.portalName}`
-                    : mode === "register"
-                      ? `إنشاء حساب جديد — ${portal.shortName}`
-                      : "استعادة كلمة المرور"}
+                  {mode === "login" ? `دخول ${portal.portalName}` : "استعادة كلمة المرور"}
                 </Text>
                 <Text style={styles.subtitle}>
                   {mode === "login"
-                    ? `${portal.tagline} · ${brand.slogan}`
-                    : mode === "register"
-                      ? "أنشئ حسابًا مستقلاً للطالب أو المعلم أو ولي الأمر في ثوانٍ."
-                      : "أدخل بريدك الإلكتروني لتلقي رمز الاستعادة وتعيين كلمة مرور جديدة."}
+                    ? `${portal.tagline} · دخول الحسابات المعتمدة فقط`
+                    : "أدخل بريدك الإلكتروني لتلقي رمز الاستعادة وتعيين كلمة مرور جديدة."}
                 </Text>
               </View>
             </View>
           </View>
 
-          <View style={styles.modeSwitch}>
-            <Pressable
-              onPress={() => {
-                setMode("login");
-                setError(null);
-                setNotice(null);
-              }}
-              style={[styles.modeTab, mode === "login" && styles.modeTabActive]}
-              accessibilityRole="tab"
-              accessibilityState={{ selected: mode === "login" }}
-            >
-              <Text style={[styles.modeTabText, mode === "login" && styles.modeTabTextActive]}>
-                تسجيل الدخول
-              </Text>
-            </Pressable>
-            <Pressable
-              onPress={() => {
-                setMode("register");
-                setError(null);
-                setNotice(null);
-              }}
-              style={[styles.modeTab, mode === "register" && styles.modeTabActive]}
-              accessibilityRole="tab"
-              accessibilityState={{ selected: mode === "register" }}
-            >
-              <Text style={[styles.modeTabText, mode === "register" && styles.modeTabTextActive]}>
-                حساب جديد
-              </Text>
-            </Pressable>
-          </View>
-
           <View style={styles.card}>
-            {mode === "register" ? (
-              <View style={styles.fieldGroup}>
-                <Text style={styles.label}>الاسم الكامل</Text>
-                <TextInput
-                  value={name}
-                  onChangeText={setName}
-                  placeholder="مثال: أحمد محمد"
-                  placeholderTextColor="#8B9BB0"
-                  style={styles.input}
-                  textAlign="right"
-                  autoComplete="name"
-                />
-              </View>
-            ) : null}
+            <View style={styles.noticeBox}>
+              <MaterialIcons name="lock" size={17} color={navy} />
+              <Text style={[styles.noticeText, { color: navy }]}>
+                منصة تعليمية خاصة — الدخول مقصور على الحسابات المعتمدة من إدارة المدرسة.
+              </Text>
+            </View>
 
             <View style={styles.fieldGroup}>
               <Text style={styles.label}>البريد الإلكتروني</Text>
@@ -351,9 +294,7 @@ export default function LoginScreen() {
                   <TextInput
                     value={password}
                     onChangeText={setPassword}
-                    placeholder={
-                      mode === "register" || mode === "reset" ? "8 أحرف على الأقل" : "أدخل كلمة المرور"
-                    }
+                    placeholder={mode === "reset" ? "8 أحرف على الأقل" : "أدخل كلمة المرور"}
                     placeholderTextColor="#8B9BB0"
                     style={styles.passwordInput}
                     textAlign="right"
@@ -449,13 +390,9 @@ export default function LoginScreen() {
                   style={[styles.primaryBtn, loading && { opacity: 0.7 }]}
                   accessibilityRole="button"
                 >
-                  <MaterialIcons name={mode === "login" ? "login" : "person-add"} size={19} color="#fff" />
+                  <MaterialIcons name="login" size={19} color="#fff" />
                   <Text style={styles.primaryBtnText}>
-                    {loading
-                      ? "جارٍ المعالجة..."
-                      : mode === "login"
-                        ? "تسجيل الدخول"
-                        : "إنشاء الحساب"}
+                    {loading ? "جارٍ تسجيل الدخول..." : "تسجيل الدخول"}
                   </Text>
                 </Pressable>
                 {mode === "login" ? (

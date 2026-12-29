@@ -158,7 +158,7 @@ export function WebSidebar({
             accessibilityRole="button"
           >
             <MaterialIcons name="login" size={17} color={deepNavy} />
-            <Text style={styles.loginBtnText}>تسجيل الدخول / إنشاء حساب</Text>
+            <Text style={styles.loginBtnText}>تسجيل الدخول</Text>
           </Pressable>
 
           <Text style={styles.groupTitle}>بوابات المنصة المستقلة</Text>

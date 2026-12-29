@@ -1,5 +1,5 @@
 import MaterialIcons from "@expo/vector-icons/MaterialIcons";
-import { Tabs } from "expo-router";
+import { Redirect, Tabs, usePathname } from "expo-router";
 import { useEffect, useMemo, useSyncExternalStore } from "react";
 import { Platform, View, useWindowDimensions } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -11,10 +11,12 @@ import { DEMO_MODE } from "@/constants/app-mode";
 import { useStudy } from "@/lib/study-store";
 import { trpc } from "@/lib/trpc";
 import { ROLE_PORTALS, type PortalTabName } from "@/shared/role-portals";
+import { evaluatePrivateRouteAccess } from "@/shared/route-guards";
 
 const emptySubscribe = () => () => {};
 
 export default function TabLayout() {
+  const pathname = usePathname();
   const { role, setRole, dataState } = useStudy();
   const { width } = useWindowDimensions();
   const hydrated = useSyncExternalStore(
@@ -22,7 +24,10 @@ export default function TabLayout() {
     () => true,
     () => false,
   );
-  const isDesktopWeb = hydrated && Platform.OS === "web" && width >= 900;
+  const meQuery = trpc.auth.me.useQuery(undefined, { enabled: !DEMO_MODE, retry: false });
+  const isAuthenticated = DEMO_MODE || Boolean(meQuery.data) || dataState === "ready";
+  const isAuthLoading = !DEMO_MODE && (meQuery.isLoading || dataState === "loading");
+  const isDesktopWeb = hydrated && Platform.OS === "web" && width >= 900 && isAuthenticated;
 
   const roleProfile = trpc.roles.profile.useQuery(undefined, {
     enabled: !DEMO_MODE && (dataState === "ready" || dataState === "loading"),
@@ -63,6 +68,20 @@ export default function TabLayout() {
           ? "القيادة"
           : "اليوم";
 
+  const guardDecision = evaluatePrivateRouteAccess({
+    pathname,
+    isAuthenticated,
+    isAuthLoading,
+    demoMode: DEMO_MODE,
+    canAccessAdmin,
+    canAccessPlatform,
+    allowedTabs: roleProfile.isSuccess ? portal.allowedTabs : undefined,
+  });
+
+  if (!guardDecision.allow) {
+    return <Redirect href={guardDecision.redirectTo} />;
+  }
+
   const tabs = (
     <Tabs
       screenOptions={{
@@ -70,16 +89,17 @@ export default function TabLayout() {
         tabBarInactiveTintColor: "#52657A",
         headerShown: false,
         tabBarButton: HapticTab,
-        tabBarStyle: isDesktopWeb
-          ? { display: "none" }
-          : {
-              paddingTop: 8,
-              paddingBottom: bottomPadding,
-              height: tabBarHeight,
-              backgroundColor: "#FFFFFF",
-              borderTopColor: "#D7E1EC",
-              borderTopWidth: 0.5,
-            },
+        tabBarStyle:
+          isDesktopWeb || !isAuthenticated
+            ? { display: "none" }
+            : {
+                paddingTop: 8,
+                paddingBottom: bottomPadding,
+                height: tabBarHeight,
+                backgroundColor: "#FFFFFF",
+                borderTopColor: "#D7E1EC",
+                borderTopWidth: 0.5,
+              },
       }}
     >
       <Tabs.Screen

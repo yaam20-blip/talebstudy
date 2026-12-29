@@ -34,8 +34,10 @@ describe.skipIf(!hasTestDb)("phase 8: standalone local auth HTTP integration (Po
   const testEmail = `phase8-auth-${Date.now()}@talebstudy.test`;
   let baseUrl = "";
   let closeServer: (() => Promise<void>) | null = null;
+  const prevAllowPublicReg = process.env.ALLOW_PUBLIC_REGISTRATION;
 
   beforeAll(async () => {
+    process.env.ALLOW_PUBLIC_REGISTRATION = "true";
     const app = express();
     app.use(express.json());
     registerLocalAuthRoutes(app);
@@ -52,6 +54,8 @@ describe.skipIf(!hasTestDb)("phase 8: standalone local auth HTTP integration (Po
   });
 
   afterAll(async () => {
+    if (prevAllowPublicReg === undefined) delete process.env.ALLOW_PUBLIC_REGISTRATION;
+    else process.env.ALLOW_PUBLIC_REGISTRATION = prevAllowPublicReg;
     if (closeServer) {
       await closeServer();
     }

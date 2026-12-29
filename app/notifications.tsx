@@ -1,5 +1,5 @@
 import { MaterialIcons } from "@expo/vector-icons";
-import { useRouter } from "expo-router";
+import { Redirect, useRouter } from "expo-router";
 import { useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 
@@ -19,6 +19,9 @@ export default function NotificationsInboxScreen() {
   const { dataState } = useStudy();
   const [page, setPage] = useState(0);
   const canQuery = !DEMO_MODE && dataState === "ready";
+  if (!DEMO_MODE && dataState !== "ready" && dataState !== "loading" && dataState !== "demo") {
+    return <Redirect href="/login" />;
+  }
 
   const inboxQuery = trpc.notifications.inbox.useQuery(
     { limit: PAGE_SIZE, offset: page * PAGE_SIZE },

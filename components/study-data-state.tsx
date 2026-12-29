@@ -1,21 +1,27 @@
 import { MaterialIcons } from "@expo/vector-icons";
 import { useRouter, type Href } from "expo-router";
 import { useState } from "react";
-import { ActivityIndicator, Platform, Pressable, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, Image, Platform, Pressable, StyleSheet, Text, View } from "react-native";
 
+import { AcademicPalette } from "@/constants/colors";
+import { useBrand } from "@/lib/branding-provider";
 import type { StudyDataState } from "@/lib/study-store";
 import { trpc } from "@/lib/trpc";
-import { ROLE_PORTALS, ROLE_PORTAL_ORDER } from "@/shared/role-portals";
 
-const navy = "#102A5C";
-const deepNavy = "#0B1E42";
-const sky = "#1D5FAF";
-const gold = "#C69214";
-const muted = "#4A586E";
+const navy = AcademicPalette.navy;
+const deepNavy = AcademicPalette.navyDark;
+const gold = AcademicPalette.gold;
+const muted = AcademicPalette.muted;
 
+/**
+ * الواجهة العامة المختصرة لمنصة مدارس شام اليمن الحديثة الخاصة:
+ * - تعرض الهوية البصرية للمدرسة ونبذة تعريفية مختصرة وزر تسجيل الدخول فقط.
+ * - لا تعرض أي لوحات تحكم أو بيانات مستخدمين أو محتوى تعليمي داخلي للزوار.
+ */
 export function StudyDataStateCard({ dataState }: { dataState: StudyDataState }) {
   const router = useRouter();
   const utils = trpc.useUtils();
+  const { brand, logoSource } = useBrand();
   const [retrying, setRetrying] = useState(false);
 
   if (dataState === "ready" || dataState === "demo") return null;
@@ -36,10 +42,10 @@ export function StudyDataStateCard({ dataState }: { dataState: StudyDataState })
   if (dataState === "loading") {
     return (
       <View style={styles.loadingCard}>
-        <ActivityIndicator size="small" color={sky} />
+        <ActivityIndicator size="small" color={navy} />
         <View style={styles.loadingCopy}>
-          <Text style={styles.loadingTitle}>جارٍ تجهيز بوابتك التعليمية...</Text>
-          <Text style={styles.loadingText}>نتصل الآن بخادم المدرسة لجلب بياناتك وصلاحياتك المعتمدة بأمان.</Text>
+          <Text style={styles.loadingTitle}>جارٍ التحقق من جلستك الآمنة...</Text>
+          <Text style={styles.loadingText}>نتصل بخادم مدارس شام اليمن الحديثة للتحقق من صلاحياتك المعتمدة.</Text>
         </View>
       </View>
     );
@@ -66,84 +72,76 @@ export function StudyDataStateCard({ dataState }: { dataState: StudyDataState })
           <View style={{ flex: 1 }}>
             <Text style={styles.errorTitle}>تعذر الاتصال بخادم المنصة حالياً</Text>
             <Text style={styles.errorText}>
-              تحقق من تشغيل الخادم واتصال الشبكة ثم اضغط «إعادة المحاولة».
+              تحقق من اتصال الشبكة أو تشغيل الخادم ثم اضغط «إعادة المحاولة».
             </Text>
           </View>
           <MaterialIcons name="cloud-off" size={26} color="#B42318" />
         </View>
       ) : null}
 
-      {/* الترويسة الكحلية والذهبية */}
-      <View style={styles.welcomeHero}>
-        <View style={styles.welcomeTop}>
-          <View style={styles.crest}>
-            <MaterialIcons name="school" size={30} color={deepNavy} />
+      <View style={[styles.welcomeHero, { backgroundColor: brand.primaryDark || deepNavy }]}>
+        <View style={styles.brandRow}>
+          <View style={[styles.logoFrame, { borderColor: brand.accentColor || gold }]}>
+            <Image source={logoSource} style={styles.logoImg} resizeMode="cover" />
           </View>
           <View style={styles.welcomeCopy}>
-            <View style={styles.badge}>
-              <Text style={styles.badgeText}>منصة مساري التعليمي · 4 بوابات مستقلة</Text>
+            <View style={styles.privateBadge}>
+              <MaterialIcons name="verified-user" size={14} color={gold} />
+              <Text style={styles.privateBadgeText}>منصة تعليمية خاصة ومؤمنة</Text>
             </View>
-            <Text style={styles.welcomeTitle}>وقتك منظم، تعلمك مستمر، ومستقبلك أوضح</Text>
+            <Text style={styles.schoolTitle}>{brand.displayName}</Text>
             <Text style={styles.welcomeSub}>
-              اختر بوابتك الخاصة أدناه لتسجيل الدخول إلى واجهتك المستقلة المصممة خصيصاً لدورك داخل المدرسة.
+              بوابة تعليمية خاصة لطلاب ومعلمي وأولياء أمور وإدارة مدارس شام اليمن الحديثة لمتابعة الجدول اليومي، الواجبات، الاختبارات، والفصول المباشرة.
             </Text>
           </View>
         </View>
+
+        <View style={styles.actionsRow}>
+          <Pressable
+            onPress={() => router.push("/login" as Href)}
+            style={({ pressed }) => [styles.loginBtn, pressed && { opacity: 0.9 }]}
+            accessibilityRole="button"
+            accessibilityLabel="تسجيل الدخول إلى المنصة الخاصة"
+          >
+            <MaterialIcons name="login" size={20} color={deepNavy} />
+            <Text style={styles.loginBtnText}>تسجيل الدخول للحسابات المعتمدة</Text>
+          </Pressable>
+        </View>
       </View>
 
-      {/* شبكة البوابات الأربع المستقلة */}
-      <View style={styles.portalsGrid}>
-        {ROLE_PORTAL_ORDER.map((r) => {
-          const p = ROLE_PORTALS[r];
-          return (
-            <Pressable
-              key={r}
-              onPress={() => router.push(`/login?portal=${r}` as Href)}
-              style={({ pressed }) => [
-                styles.portalCard,
-                { borderTopColor: p.accent },
-                pressed && { opacity: 0.9, transform: [{ scale: 0.99 }] },
-              ]}
-              accessibilityRole="button"
-              accessibilityLabel={`الدخول إلى ${p.portalName}`}
-            >
-              <View style={styles.portalCardHead}>
-                <View style={[styles.portalIconBox, { backgroundColor: p.accentSoft }]}>
-                  <MaterialIcons
-                    name={p.icon as keyof typeof MaterialIcons.glyphMap}
-                    size={24}
-                    color={p.accent}
-                  />
-                </View>
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.portalTitle}>{p.portalName}</Text>
-                  <Text style={styles.portalTagline}>{p.tagline}</Text>
-                </View>
-              </View>
+      <View style={styles.noticeCard}>
+        <MaterialIcons name="lock" size={20} color={navy} />
+        <View style={{ flex: 1 }}>
+          <Text style={styles.noticeTitle}>الدخول مقصور على الحسابات المعتمدة من الإدارة</Text>
+          <Text style={styles.noticeText}>
+            حفاظاً على خصوصية الطلاب وبيانات المدرسة، لا يتاح التسجيل العام للزوار. للحصول على بيانات الدخول أو إعادة تفعيل حسابك يرجى التواصل مع إدارة المدرسة.
+          </Text>
+        </View>
+      </View>
 
-              <View style={styles.highlightsList}>
-                {p.highlights.map((h) => (
-                  <View key={h} style={styles.highlightRow}>
-                    <MaterialIcons name="check-circle" size={14} color={p.accent} />
-                    <Text style={styles.highlightText}>{h}</Text>
-                  </View>
-                ))}
-              </View>
-
-              <View style={[styles.portalEnterBtn, { backgroundColor: p.accent }]}>
-                <MaterialIcons name="login" size={16} color="#FFFFFF" />
-                <Text style={styles.portalEnterText}>دخول {p.portalName}</Text>
-              </View>
-            </Pressable>
-          );
-        })}
+      <View style={styles.footerRow}>
+        <Pressable
+          onPress={() => router.push("/privacy" as Href)}
+          style={styles.privacyLink}
+          accessibilityRole="button"
+        >
+          <MaterialIcons name="shield" size={15} color={muted} />
+          <Text style={styles.privacyText}>سياسة الخصوصية والأمان</Text>
+        </Pressable>
       </View>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  portalWrap: { gap: 16, marginBottom: 20 },
+  portalWrap: {
+    gap: 16,
+    marginBottom: 24,
+    maxWidth: 780,
+    width: "100%",
+    alignSelf: "center",
+    paddingTop: 12,
+  },
   loadingCard: {
     flexDirection: "row",
     alignItems: "center",
@@ -159,83 +157,70 @@ const styles = StyleSheet.create({
   loadingTitle: { color: navy, fontSize: 15, fontWeight: "900", textAlign: "right" },
   loadingText: { color: muted, fontSize: 12, lineHeight: 19, marginTop: 3, textAlign: "right" },
   welcomeHero: {
-    backgroundColor: deepNavy,
-    borderRadius: 22,
-    padding: 22,
-    borderWidth: 1,
-    borderColor: "rgba(245, 196, 81, 0.38)",
+    borderRadius: 24,
+    padding: 26,
+    gap: 20,
+    borderWidth: 1.5,
+    borderColor: "rgba(198, 146, 20, 0.45)",
     ...(Platform.OS === "web"
-      ? ({
-          boxShadow: "0 14px 36px rgba(10, 30, 56, 0.16)",
-        } as object)
+      ? ({ boxShadow: "0 16px 40px rgba(10, 30, 56, 0.16)" } as object)
       : {}),
   },
-  welcomeTop: { flexDirection: "row", alignItems: "flex-start", gap: 14 },
-  crest: {
-    width: 56,
-    height: 56,
-    borderRadius: 16,
-    backgroundColor: gold,
+  brandRow: { flexDirection: "row", alignItems: "flex-start", gap: 16 },
+  logoFrame: {
+    width: 68,
+    height: 68,
+    borderRadius: 18,
+    borderWidth: 2,
+    overflow: "hidden",
+    backgroundColor: "#FFFFFF",
+  },
+  logoImg: { width: "100%", height: "100%" },
+  welcomeCopy: { flex: 1, alignItems: "flex-end" },
+  privateBadge: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    backgroundColor: "rgba(198, 146, 20, 0.18)",
+    borderWidth: 1,
+    borderColor: "rgba(198, 146, 20, 0.48)",
+    borderRadius: 999,
+    paddingHorizontal: 11,
+    paddingVertical: 4,
+    marginBottom: 10,
+  },
+  privateBadgeText: { color: gold, fontSize: 11, fontWeight: "800" },
+  schoolTitle: { color: "#FFFFFF", fontSize: 22, fontWeight: "900", textAlign: "right", lineHeight: 32 },
+  welcomeSub: { color: "#C8DAF0", fontSize: 13.5, lineHeight: 22, marginTop: 8, textAlign: "right" },
+  actionsRow: { flexDirection: "row", justifyContent: "flex-end" },
+  loginBtn: {
+    flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
+    gap: 8,
+    backgroundColor: gold,
+    borderRadius: 14,
+    paddingHorizontal: 22,
+    paddingVertical: 14,
+    minHeight: 48,
+    width: "100%",
   },
-  welcomeCopy: { flex: 1, alignItems: "flex-end" },
-  badge: {
-    backgroundColor: "rgba(245, 196, 81, 0.16)",
-    borderWidth: 1,
-    borderColor: "rgba(245, 196, 81, 0.45)",
-    borderRadius: 999,
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    marginBottom: 8,
-  },
-  badgeText: { color: gold, fontSize: 11, fontWeight: "800" },
-  welcomeTitle: { color: "#FFFFFF", fontSize: 20, fontWeight: "900", textAlign: "right", lineHeight: 30 },
-  welcomeSub: { color: "#C6DBF5", fontSize: 13, lineHeight: 21, marginTop: 6, textAlign: "right" },
-  portalsGrid: {
+  loginBtnText: { color: deepNavy, fontSize: 15, fontWeight: "900" },
+  noticeCard: {
     flexDirection: "row",
-    flexWrap: "wrap",
-    gap: 14,
-  },
-  portalCard: {
-    flexGrow: 1,
-    minWidth: 260,
-    flexBasis: "46%",
+    alignItems: "flex-start",
+    gap: 12,
     backgroundColor: "#FFFFFF",
     borderRadius: 18,
-    borderWidth: 1,
-    borderColor: "#DCE6F2",
-    borderTopWidth: 4,
     padding: 18,
-    gap: 14,
-    ...(Platform.OS === "web"
-      ? ({
-          boxShadow: "0 8px 24px rgba(13, 39, 71, 0.06)",
-        } as object)
-      : {}),
+    borderWidth: 1,
+    borderColor: "#D5DFEC",
   },
-  portalCardHead: { flexDirection: "row", alignItems: "flex-start", gap: 12 },
-  portalIconBox: {
-    width: 46,
-    height: 46,
-    borderRadius: 14,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  portalTitle: { color: navy, fontSize: 16, fontWeight: "900", textAlign: "right" },
-  portalTagline: { color: muted, fontSize: 12, lineHeight: 19, marginTop: 3, textAlign: "right" },
-  highlightsList: { gap: 6 },
-  highlightRow: { flexDirection: "row", alignItems: "center", justifyContent: "flex-end", gap: 7 },
-  highlightText: { color: "#273B56", fontSize: 12, fontWeight: "700", textAlign: "right" },
-  portalEnterBtn: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 7,
-    borderRadius: 12,
-    paddingVertical: 11,
-  },
-  portalEnterText: { color: "#FFFFFF", fontSize: 13, fontWeight: "900" },
+  noticeTitle: { color: navy, fontSize: 14, fontWeight: "900", textAlign: "right" },
+  noticeText: { color: muted, fontSize: 12.5, lineHeight: 21, marginTop: 4, textAlign: "right" },
+  footerRow: { alignItems: "center", paddingTop: 4 },
+  privacyLink: { flexDirection: "row", alignItems: "center", gap: 6, paddingVertical: 8, paddingHorizontal: 12 },
+  privacyText: { color: muted, fontSize: 12, fontWeight: "700" },
   errorCard: {
     flexDirection: "row",
     alignItems: "center",
@@ -245,7 +230,6 @@ const styles = StyleSheet.create({
     padding: 16,
     borderWidth: 1,
     borderColor: "#FECDCA",
-    marginBottom: 14,
   },
   errorTitle: { color: "#B42318", fontSize: 14, fontWeight: "900", textAlign: "right" },
   errorText: { color: "#7A271A", fontSize: 12, textAlign: "right", marginTop: 3 },
