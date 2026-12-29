@@ -146,7 +146,17 @@ function proxyApiToServer(req, res, targetBaseUrl) {
       target,
       { method: req.method, headers },
       (proxyRes) => {
-        res.writeHead(proxyRes.statusCode || 502, proxyRes.headers);
+        const outHeaders = { ...proxyRes.headers };
+        // تطبيع كوكيز الجلسة القادمة من خادم HTTPS لتعمل بسلاسة على وكيل 127.0.0.1 المحلي (نفس الأصل)
+        if (Array.isArray(outHeaders["set-cookie"])) {
+          outHeaders["set-cookie"] = outHeaders["set-cookie"].map((cookieStr) =>
+            String(cookieStr)
+              .replace(/;\s*Domain=[^;]+/gi, "")
+              .replace(/;\s*Secure/gi, "")
+              .replace(/;\s*SameSite=None/gi, "; SameSite=Lax"),
+          );
+        }
+        res.writeHead(proxyRes.statusCode || 502, outHeaders);
         proxyRes.pipe(res);
       },
     );

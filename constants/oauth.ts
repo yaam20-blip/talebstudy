@@ -42,6 +42,11 @@ export function getApiBaseUrl(): string {
     if (apiHostname !== hostname) {
       return `${protocol}//${apiHostname}`;
     }
+    // داخل تطبيق سطح المكتب (Electron)، نستخدم المسار النسبي /api/* دائماً ليمر عبر الوكيل المدمج
+    // على نفس الأصل (127.0.0.1) فتعمل كوكيز الجلسة HttpOnly دون أي تعارض CORS أو SameSite.
+    if (Boolean((window as unknown as { masariDesktop?: { isDesktop?: boolean } }).masariDesktop?.isDesktop)) {
+      return "";
+    }
     const configured = API_BASE_URL.replace(/\/$/, "");
     const isLocalExpoWebDev = (hostname === "localhost" || hostname === "127.0.0.1") && port === "8081";
     // في التطوير المحلي على Metro (منفذ 8081) لا يوجد وكيل /api، لذا نتصل مباشرة بخادم Express على المنفذ 3000.
