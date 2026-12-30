@@ -342,19 +342,25 @@ export async function deleteUserAccount(openId: string): Promise<{ deleted: true
       return { deleted: true, mode: "hard" };
     }
 
-    // منع الطالب في المنصة المدرسية الخاصة من حذف حسابه وسجلاته الدراسية ذاتياً.
-    const studentOnlyCheck = await client.query<{ isStudentOnly: boolean }>(
+    // منع الحسابات المدرسية المُدارة (طالب / معلم / ولي أمر) من حذف حساباتها ذاتياً في المنصة الخاصة.
+    const managedMemberCheck = await client.query<{ isManagedMember: boolean }>(
       `SELECT (
-         EXISTS (SELECT 1 FROM school_memberships WHERE user_id = $1 AND role = 'student' AND active = true)
-         AND NOT EXISTS (SELECT 1 FROM school_memberships WHERE user_id = $1 AND role <> 'student' AND active = true)
+         EXISTS (
+           SELECT 1 FROM school_memberships
+           WHERE user_id = $1 AND role IN ('student', 'teacher', 'parent') AND active = true
+         )
+         AND NOT EXISTS (
+           SELECT 1 FROM school_memberships
+           WHERE user_id = $1 AND role = 'school_admin' AND active = true
+         )
          AND (SELECT platform_role FROM app_users WHERE id = $1) IS NULL
-       ) AS "isStudentOnly"`,
+       ) AS "isManagedMember"`,
       [userId],
     );
-    if (studentOnlyCheck.rows[0]?.isStudentOnly) {
+    if (managedMemberCheck.rows[0]?.isManagedMember) {
       throw new TRPCError({
         code: "FORBIDDEN",
-        message: "لا يُسمح لحساب الطالب بحذف حسابه ذاتياً في المنصة المدرسية الخاصة. يرجى التواصل مع إدارة المدرسة.",
+        message: "الحسابات المدرسية مُدارة عبر إدارة المدرسة ولا يمكن حذفها ذاتياً. يرجى التواصل مع إدارة المدرسة.",
       });
     }
 

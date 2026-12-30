@@ -62,6 +62,10 @@ export default function NotificationSettingsScreen() {
     userRoles.includes("student") &&
     !userRoles.some((r) => r !== "student") &&
     !roleProfileQuery.data?.platformRole;
+  const isSchoolManagedNonAdmin =
+    userRoles.length > 0 &&
+    !userRoles.includes("admin") &&
+    !roleProfileQuery.data?.platformRole;
   const preferencesQuery = trpc.notifications.getPreferences.useQuery(undefined, {
     enabled: Boolean(meQuery.data),
     retry: false,
@@ -405,7 +409,7 @@ export default function NotificationSettingsScreen() {
 
         {meQuery.data ? (
           <>
-            {!isStudentOnly ? (
+            {!isSchoolManagedNonAdmin ? (
               <View style={styles.card}>
                 <Text style={styles.cardTitle}>الانضمام إلى مدرسة برمز دعوة</Text>
                 <Text style={styles.cardHint}>أدخل الرمز الذي حصلت عليه من إدارة المدرسة للانضمام الفوري</Text>
@@ -507,9 +511,9 @@ export default function NotificationSettingsScreen() {
               </Text>
             </Pressable>
 
-            {isStudentOnly ? (
+            {isSchoolManagedNonAdmin ? (
               <Text style={[styles.cardHint, { textAlign: "center", marginTop: 6 }]}>
-                حساب الطالب مُدار عبر إدارة المدرسة — لطلب تعديل الصف أو إيقاف الحساب يرجى التواصل مع الإدارة.
+                هذا الحساب مُدار عبر إدارة المدرسة — لطلب تعديل الصلاحيات أو إيقاف الحساب يرجى التواصل مع الإدارة.
               </Text>
             ) : confirmDelete ? (
               <View style={styles.dangerCard}>

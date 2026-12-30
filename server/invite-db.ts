@@ -272,7 +272,7 @@ export async function redeemSchoolInviteCode(
 
     const alreadyMember = wasActiveMember && wasInClass;
 
-    // منع تصعيد الصلاحيات: لا يُسمح لحساب الطالب المرتبط بمدرسة بتفعيل رموز دعوة لأدوار أو صفوف أخرى.
+    // منع تصعيد الصلاحيات: لا يُسمح للحسابات المدرسية (طالب / معلم / ولي أمر) بتفعيل رموز دعوة لأدوار أو صفوف أخرى.
     if (!alreadyMember) {
       const callerRolesRes = await client.query<{ roles: string[]; platformRole: string | null }>(
         `SELECT
@@ -286,15 +286,15 @@ export async function redeemSchoolInviteCode(
       );
       const callerRoles = callerRolesRes.rows[0]?.roles ?? [];
       const callerPlatformRole = callerRolesRes.rows[0]?.platformRole ?? null;
-      const isStudentOnlyAccount =
-        callerRoles.includes("student") &&
-        !callerRoles.some((r) => r !== "student") &&
+      const isSchoolManagedNonAdmin =
+        callerRoles.some((r) => r === "student" || r === "teacher" || r === "parent") &&
+        !callerRoles.includes("school_admin") &&
         !callerPlatformRole;
-      if (isStudentOnlyAccount) {
+      if (isSchoolManagedNonAdmin) {
         throw new TRPCError({
           code: "FORBIDDEN",
           message:
-            "لا يُسمح لحساب الطالب بترقية صلاحياته أو استخدام رموز الدعوة. يتم تعديل الأدوار والصفوف عبر إدارة المدرسة فقط.",
+            "لا يُسمح للحسابات المدرسية بتفعيل رموز دعوة أو ترقية الصلاحيات ذاتياً. يتم تعديل الأدوار والصفوف عبر إدارة المدرسة فقط.",
         });
       }
     }

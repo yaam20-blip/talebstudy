@@ -45,6 +45,18 @@ describe.skipIf(!hasTestDb)("Student account security guards & Admin MFA reset",
     name: "طالب اختبار الأمان",
     email: `student_${suffix}@test.local`,
   };
+  const teacherUser = {
+    id: "",
+    openId: `teacher_${suffix}`,
+    name: "معلم اختبار الأمان",
+    email: `teacher_${suffix}@test.local`,
+  };
+  const parentUser = {
+    id: "",
+    openId: `parent_${suffix}`,
+    name: "ولي أمر اختبار الأمان",
+    email: `parent_${suffix}@test.local`,
+  };
   let schoolId = "";
   let teacherInviteCode = "";
 
@@ -64,6 +76,20 @@ describe.skipIf(!hasTestDb)("Student account security guards & Admin MFA reset",
     );
     studentUser.id = sRes.rows[0]!.id;
 
+    const tRes = await pool.query<{ id: string }>(
+      `INSERT INTO app_users (open_id, name, email, login_method, account_status)
+       VALUES ($1, $2, $3, 'password', 'active') RETURNING id`,
+      [teacherUser.openId, teacherUser.name, teacherUser.email],
+    );
+    teacherUser.id = tRes.rows[0]!.id;
+
+    const pRes = await pool.query<{ id: string }>(
+      `INSERT INTO app_users (open_id, name, email, login_method, account_status)
+       VALUES ($1, $2, $3, 'password', 'active') RETURNING id`,
+      [parentUser.openId, parentUser.name, parentUser.email],
+    );
+    parentUser.id = pRes.rows[0]!.id;
+
     const schRes = await pool.query<{ id: string }>(
       `INSERT INTO schools (name, code) VALUES ($1, $2) RETURNING id`,
       [`مدرسة اختبار ${suffix}`, `sch_${suffix}`],
@@ -77,8 +103,8 @@ describe.skipIf(!hasTestDb)("Student account security guards & Admin MFA reset",
     );
     await pool.query(
       `INSERT INTO school_memberships (school_id, user_id, role, active)
-       VALUES ($1, $2, 'student', true)`,
-      [schoolId, studentUser.id],
+       VALUES ($1, $2, 'student', true), ($1, $3, 'teacher', true), ($1, $4, 'parent', true)`,
+      [schoolId, studentUser.id, teacherUser.id, parentUser.id],
     );
 
     const adminCaller = makeCaller(adminUser);
@@ -99,21 +125,24 @@ describe.skipIf(!hasTestDb)("Student account security guards & Admin MFA reset",
       await pool.query(`DELETE FROM school_memberships WHERE school_id = $1`, [schoolId]).catch(() => undefined);
       await pool.query(`DELETE FROM schools WHERE id = $1`, [schoolId]).catch(() => undefined);
     }
-    const ids = [adminUser.id, studentUser.id].filter(Boolean);
+    const ids = [adminUser.id, studentUser.id, teacherUser.id, parentUser.id].filter(Boolean);
     if (ids.length) {
       await pool.query(`DELETE FROM app_users WHERE id = ANY($1::uuid[])`, [ids]).catch(() => undefined);
     }
   });
 
-  it("blocks a student-only account from self-deleting their account", async () => {
-    const studentCaller = makeCaller(studentUser);
-    await expect(studentCaller.auth.deleteAccount()).rejects.toThrow(/لا يُسمح لحساب الطالب بحذف حسابه/);
+  it("blocks student, teacher, and parent accounts from self-deleting", async () => {
+    await expect(makeCaller(studentUser).auth.deleteAccount()).rejects.toThrow(/الحسابات المدرسية مُدارة عبر إدارة المدرسة/);
+    await expect(makeCaller(teacherUser).auth.deleteAccount()).rejects.toThrow(/الحسابات المدرسية مُدارة عبر إدارة المدرسة/);
+    await expect(makeCaller(parentUser).auth.deleteAccount()).rejects.toThrow(/الحسابات المدرسية مُدارة عبر إدارة المدرسة/);
   });
 
-  it("blocks a student-only account from escalating privileges via a teacher invite code", async () => {
-    const studentCaller = makeCaller(studentUser);
-    await expect(studentCaller.school.redeemInviteCode({ code: teacherInviteCode })).rejects.toThrow(
-      /لا يُسمح لحساب الطالب بترقية صلاحياته/,
+  it("blocks student and parent accounts from escalating privileges via a teacher invite code", async () => {
+    await expect(makeCaller(studentUser).school.redeemInviteCode({ code: teacherInviteCode })).rejects.toThrow(
+      /لا يُسمح للحسابات المدرسية بتفعيل رموز دعوة/,
+    );
+    await expect(makeCaller(parentUser).school.redeemInviteCode({ code: teacherInviteCode })).rejects.toThrow(
+      /لا يُسمح للحسابات المدرسية بتفعيل رموز دعوة/,
     );
   });
 
