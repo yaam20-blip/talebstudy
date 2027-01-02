@@ -78,12 +78,15 @@ export function verifyProductionReadiness(rootDir = process.cwd(), envFilePath =
     }
   });
 
-  // 5. التحقق من خدمات docker-compose.prod.yml الأساسية
+  // 5. التحقق من خدمات وإعدادات docker-compose.prod.yml الأساسية
   const prodCompose = fs.readFileSync(path.join(rootDir, "docker-compose.prod.yml"), "utf8");
-  for (const token of ["  db:", "  api:", "  caddy:", "  backup:", "  cron:", "talebstudy_prod_uploads:"]) {
+  for (const token of ["  db:", "  api:", "  caddy:", "  backup:", "  cron:", "talebstudy_prod_uploads:", "MFA_ENCRYPTION_KEY", "livekit.prod.yaml"]) {
     if (!prodCompose.includes(token)) {
       errors.push(`docker-compose.prod.yml is missing required section: ${token.trim()}`);
     }
+  }
+  if (prodCompose.includes("./deploy/livekit.yaml:")) {
+    errors.push("docker-compose.prod.yml must mount ./deploy/livekit.prod.yaml instead of ./deploy/livekit.yaml");
   }
 
   // 6. فحص ملف .env.production اختياريًا عند تمريره قبل النشر على VPS
@@ -98,6 +101,11 @@ export function verifyProductionReadiness(rootDir = process.cwd(), envFilePath =
       }
       if (!env.JWT_SECRET || env.JWT_SECRET.length < 32 || looksLikePlaceholder(env.JWT_SECRET)) {
         errors.push("JWT_SECRET must be a strong random secret (>= 32 chars, not a placeholder)");
+      }
+      if (!env.MFA_ENCRYPTION_KEY || env.MFA_ENCRYPTION_KEY.length < 32 || looksLikePlaceholder(env.MFA_ENCRYPTION_KEY)) {
+        errors.push("MFA_ENCRYPTION_KEY must be a strong random secret (>= 32 chars, not a placeholder)");
+      } else if (env.JWT_SECRET && env.MFA_ENCRYPTION_KEY === env.JWT_SECRET) {
+        errors.push("MFA_ENCRYPTION_KEY must be distinct from JWT_SECRET");
       }
       if (!env.CRON_SECRET || env.CRON_SECRET.length < 24 || looksLikePlaceholder(env.CRON_SECRET)) {
         errors.push("CRON_SECRET must be a strong random secret (>= 24 chars, not a placeholder)");

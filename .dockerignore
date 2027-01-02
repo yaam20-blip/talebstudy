@@ -3,6 +3,14 @@ node_modules
 .expo
 dist
 web-build
+backups
+desktop
+reports
+uploads
+*.zip
+stitch_*
+certificates
+design-import
 .env
 .env.*
 !.env.example

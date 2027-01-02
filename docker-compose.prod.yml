@@ -1,7 +1,14 @@
+x-logging: &default-logging
+  driver: "json-file"
+  options:
+    max-size: "20m"
+    max-file: "5"
+
 services:
   db:
     image: postgres:16-alpine
     restart: unless-stopped
+    logging: *default-logging
     environment:
       POSTGRES_USER: ${PROD_DB_USER:-talebstudy}
       POSTGRES_PASSWORD: ${PROD_DB_PASSWORD:?PROD_DB_PASSWORD is required}
@@ -19,6 +26,7 @@ services:
     image: edoburu/pgbouncer:v1.23.1-p0
     profiles: ["pooling"]
     restart: unless-stopped
+    logging: *default-logging
     depends_on:
       db:
         condition: service_healthy
@@ -37,6 +45,7 @@ services:
       context: .
       dockerfile: Dockerfile
     restart: unless-stopped
+    logging: *default-logging
     depends_on:
       db:
         condition: service_healthy
@@ -54,8 +63,9 @@ services:
       S3_ACCESS_KEY_ID: "${S3_ACCESS_KEY_ID:-}"
       S3_SECRET_ACCESS_KEY: "${S3_SECRET_ACCESS_KEY:-}"
       PG_POOL_MAX: "${PG_POOL_MAX:-15}"
-      POSTGRES_DATABASE_URL: "postgresql://${PROD_DB_USER:-talebstudy}:${PROD_DB_PASSWORD:?PROD_DB_PASSWORD is required}@db:5432/${PROD_DB_NAME:-talebstudy_prod}"
+      POSTGRES_DATABASE_URL: "postgresql://${PROD_DB_USER:-talebstudy}:${PROD_DB_PASSWORD:?PROD_DB_PASSWORD is required}@${PROD_DB_HOST:-db}:${PROD_DB_PORT:-5432}/${PROD_DB_NAME:-talebstudy_prod}"
       JWT_SECRET: "${JWT_SECRET:?JWT_SECRET (min 32 chars) is required}"
+      MFA_ENCRYPTION_KEY: "${MFA_ENCRYPTION_KEY:?MFA_ENCRYPTION_KEY (min 32 chars) is required}"
       CRON_SECRET: "${CRON_SECRET:?CRON_SECRET (min 24 chars) is required}"
       SESSION_COOKIE_SAMESITE: "${SESSION_COOKIE_SAMESITE:-lax}"
       MAX_SCHOOLS_PER_USER: "${MAX_SCHOOLS_PER_USER:-3}"
@@ -66,7 +76,7 @@ services:
       SENTRY_DSN: "${SENTRY_DSN:-}"
       GEMINI_API_KEY: "${GEMINI_API_KEY:-}"
       OPENAI_API_KEY: "${OPENAI_API_KEY:-}"
-      AI_TUTOR_MODEL: "${AI_TUTOR_MODEL:-gemini-3.5-flash-lite}"
+      AI_TUTOR_MODEL: "${AI_TUTOR_MODEL:-gemini-2.5-flash}"
       AI_TUTOR_RATE_LIMIT_PER_HOUR: "${AI_TUTOR_RATE_LIMIT_PER_HOUR:-40}"
       AI_TUTOR_DAILY_LIMIT: "${AI_TUTOR_DAILY_LIMIT:-120}"
       LIVEKIT_URL: "${LIVEKIT_URL:-}"
@@ -88,6 +98,7 @@ services:
   caddy:
     image: caddy:2-alpine
     restart: unless-stopped
+    logging: *default-logging
     depends_on:
       api:
         condition: service_healthy
@@ -108,6 +119,7 @@ services:
       context: ./deploy
       dockerfile: Dockerfile.backup
     restart: unless-stopped
+    logging: *default-logging
     depends_on:
       db:
         condition: service_healthy
@@ -121,17 +133,27 @@ services:
       BACKUP_RETENTION_DAYS: "${BACKUP_RETENTION_DAYS:-30}"
       S3_BACKUP_BUCKET: "${S3_BACKUP_BUCKET:-}"
       S3_BACKUP_ENDPOINT: "${S3_BACKUP_ENDPOINT:-}"
+      S3_ACCESS_KEY_ID: "${S3_ACCESS_KEY_ID:-}"
+      S3_SECRET_ACCESS_KEY: "${S3_SECRET_ACCESS_KEY:-}"
+      S3_REGION: "${S3_REGION:-auto}"
+      RCLONE_CONFIG_R2_TYPE: "s3"
+      RCLONE_CONFIG_R2_PROVIDER: "Cloudflare"
+      RCLONE_CONFIG_R2_ACCESS_KEY_ID: "${S3_ACCESS_KEY_ID:-}"
+      RCLONE_CONFIG_R2_SECRET_ACCESS_KEY: "${S3_SECRET_ACCESS_KEY:-}"
+      RCLONE_CONFIG_R2_ENDPOINT: "${S3_BACKUP_ENDPOINT:-${S3_ENDPOINT:-}}"
+      RCLONE_CONFIG_R2_ACL: "private"
     volumes:
       - ./backups:/backups
       - ./deploy/pg-backup.sh:/usr/local/bin/pg-backup.sh:ro
     entrypoint:
       - /bin/sh
       - -c
-      - "while true; do /bin/sh /usr/local/bin/pg-backup.sh || true; sleep 86400; done"
+      - "while true; do if ! /bin/sh /usr/local/bin/pg-backup.sh; then echo \"[backup] ERROR: backup failed at $(date -u +%FT%TZ)\" >&2; fi; sleep 86400; done"
 
   cron:
     image: alpine:3.20
     restart: unless-stopped
+    logging: *default-logging
     depends_on:
       api:
         condition: service_healthy
@@ -140,12 +162,13 @@ services:
     entrypoint:
       - /bin/sh
       - -c
-      - "while true; do sleep 300; wget -qO- --header=\"Authorization: Bearer $${CRON_SECRET}\" --post-data=\"\" http://api:3000/api/scheduled/notifications >/dev/null 2>&1 || true; done"
+      - "while true; do sleep 300; if ! wget -qO- --header=\"Authorization: Bearer $${CRON_SECRET}\" --post-data=\"\" http://api:3000/api/scheduled/notifications >/dev/null; then echo \"[cron] ERROR: scheduled notification trigger failed at $(date -u +%FT%TZ)\" >&2; fi; done"
 
   livekit:
     image: livekit/livekit-server:v1.8
     profiles: ["sfu"]
     restart: unless-stopped
+    logging: *default-logging
     command: --config /etc/livekit.yaml
     environment:
       LIVEKIT_KEYS: "${LIVEKIT_API_KEY:?LIVEKIT_API_KEY is required for sfu}: ${LIVEKIT_API_SECRET:?LIVEKIT_API_SECRET is required for sfu}"
@@ -155,7 +178,7 @@ services:
       - "3478:3478/udp"
       - "50000-50100:50000-50100/udp"
     volumes:
-      - ./deploy/livekit.yaml:/etc/livekit.yaml:ro
+      - ./deploy/livekit.prod.yaml:/etc/livekit.yaml:ro
 
 volumes:
   talebstudy_prod_pgdata:
